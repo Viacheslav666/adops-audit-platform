@@ -10,11 +10,13 @@ import java.util.Map;
 @RestController
 class CatalogController {
     private final CatalogStore store;
-    CatalogController(CatalogStore store) { this.store=store; }
+    private final AdopsRuntimeMode mode;private final PlanOnlyService projects;
+    CatalogController(CatalogStore store,AdopsRuntimeMode mode,PlanOnlyService projects) { this.store=store;this.mode=mode;this.projects=projects; }
     @GetMapping("/api/v1/catalog/versions/current/rules")
     CatalogSnapshot rules() { return store.readCurrent(); }
     @GetMapping("/api/v1/me")
     Map<String,Object> me(Authentication auth) {
+        if(mode.staging())return Map.of("username",auth.getName(),"roles",projects.workspaces(auth.getName()).items().stream().map(PlanOnlyModels.Workspace::role).distinct().sorted().toList());
         return Map.of("username",auth.getName(),
                 "roles",auth.getAuthorities().stream().map(a->a.getAuthority().replaceFirst("^ROLE_","")).distinct().sorted().toList());
     }
@@ -23,3 +25,4 @@ class CatalogController {
         return Map.of("headerName",token.getHeaderName(),"parameterName",token.getParameterName(),"token",token.getToken());
     }
 }
+

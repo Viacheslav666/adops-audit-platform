@@ -84,8 +84,10 @@ jobs:
           for i in $(seq 1 120); do
             if [ "$(curl --noproxy '*' --max-time 3 -sS -o /dev/null -w '%{http_code}' "$ADOPS_SMOKE_WEB_URL/")" = 200 ] &&
               [ "$(curl --noproxy '*' --max-time 3 -sS -o /dev/null -w '%{http_code}' "$ADOPS_SMOKE_WEB_URL/login")" = 200 ] &&
-              [ "$(curl --noproxy '*' --max-time 3 -sS -o /dev/null -w '%{http_code}' "$ADOPS_SMOKE_WEB_URL/api/v1/me")" = 401 ]; then
-              echo 'nginx and authenticated API entrypoint ready'
+              [ "$(curl --noproxy '*' --max-time 3 -sS -o /dev/null -w '%{http_code}' "$ADOPS_SMOKE_WEB_URL/api/v1/me")" = 401 ] &&
+              docker compose exec -T web wget -T 3 -qO- http://api:8080/actuator/health/readiness 2>/dev/null |
+                python -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("status") == "UP" else 1)' 2>/dev/null; then
+              echo 'nginx and authenticated API startup readiness (including DB) ready'
               exit 0
             fi
             sleep 2
@@ -120,8 +122,10 @@ jobs:
           for i in $(seq 1 120); do
             if [ "$(curl --noproxy '*' --max-time 3 -sS -o /dev/null -w '%{http_code}' "$ADOPS_SMOKE_WEB_URL/")" = 200 ] &&
               [ "$(curl --noproxy '*' --max-time 3 -sS -o /dev/null -w '%{http_code}' "$ADOPS_SMOKE_WEB_URL/login")" = 200 ] &&
-              [ "$(curl --noproxy '*' --max-time 3 -sS -o /dev/null -w '%{http_code}' "$ADOPS_SMOKE_WEB_URL/api/v1/me")" = 401 ]; then
-              echo 'nginx and authenticated API entrypoint ready'
+              [ "$(curl --noproxy '*' --max-time 3 -sS -o /dev/null -w '%{http_code}' "$ADOPS_SMOKE_WEB_URL/api/v1/me")" = 401 ] &&
+              docker compose exec -T web wget -T 3 -qO- http://api:8080/actuator/health/readiness 2>/dev/null |
+                python -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("status") == "UP" else 1)' 2>/dev/null; then
+              echo 'nginx and authenticated API startup readiness (including DB) ready'
               exit 0
             fi
             sleep 2
@@ -158,8 +162,10 @@ jobs:
           for i in $(seq 1 120); do
             if [ "$(curl --noproxy '*' --max-time 3 -sS -o /dev/null -w '%{http_code}' "$ADOPS_SMOKE_WEB_URL/")" = 200 ] &&
               [ "$(curl --noproxy '*' --max-time 3 -sS -o /dev/null -w '%{http_code}' "$ADOPS_SMOKE_WEB_URL/login")" = 200 ] &&
-              [ "$(curl --noproxy '*' --max-time 3 -sS -o /dev/null -w '%{http_code}' "$ADOPS_SMOKE_WEB_URL/api/v1/me")" = 401 ]; then
-              echo 'nginx and authenticated API entrypoint ready'
+              [ "$(curl --noproxy '*' --max-time 3 -sS -o /dev/null -w '%{http_code}' "$ADOPS_SMOKE_WEB_URL/api/v1/me")" = 401 ] &&
+              docker compose exec -T web wget -T 3 -qO- http://api:8080/actuator/health/readiness 2>/dev/null |
+                python -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("status") == "UP" else 1)' 2>/dev/null; then
+              echo 'nginx and authenticated API startup readiness (including DB) ready'
               exit 0
             fi
             sleep 2
@@ -198,6 +204,8 @@ jobs:
         env:
           ADOPS_DASHBOARD_CANONRY_UI_MOCK: fixture
         run: python scripts/browser_smoke_s4b_fixture.py
+      - name: S5a dev session logout and expiry browser smoke
+        run: python scripts/browser_smoke_s5a_session.py
       - name: Compose logs on failure (fixture stack only)
         if: failure()
         run: |
@@ -206,7 +214,3 @@ jobs:
       - name: Remove isolated fixture stack and data
         if: always()
         run: docker compose down -v --remove-orphans
-
-
-
-

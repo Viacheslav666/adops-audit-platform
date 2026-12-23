@@ -1,0 +1,156 @@
+\set ON_ERROR_STOP on
+-- Apply only after one-shot Flyway V013 and catalog import, as adops_migrator.
+-- This file is intentionally version-pinned; review grants with every new migration.
+SET ROLE adops_owner;
+BEGIN;
+DO $$
+DECLARE expected_tables text[] := ARRAY['catalog_rule', 'catalog_version', 's1_config', 's1_evidence', 's1_fixture_result', 's1_fixture_result_evidence', 's1_job', 's1_job_attempt', 's1_member', 's1_plan', 's1_project', 's1_run', 's1_workspace', 's2_controlled_txt_proof', 's2_domain_claim', 's2_domain_proof', 's2_domain_revocation', 's2_fixture_blob', 's2_fixture_blob_ref', 's2_future_audit_draft', 's2_future_audit_revocation', 's2_live_artifact', 's2_live_consent', 's2_live_consent_revocation', 's2_live_evidence', 's2_live_intent', 's2_live_intent_completion', 's2_live_job', 's2_live_job_attempt', 's2_live_preview', 's2_live_result', 's2_live_run', 's2_live_v2_completion', 's2_live_v2_intent', 's2_live_v2_rule_evidence', 's2_live_v2_walk', 's2_live_v2_walk_evidence', 's2_scope_version', 's2_sim_completion', 's2_sim_intent', 's2_sim_session', 's2_txt_verification_attempt', 's2_txt_verification_result', 's3_canonry_event', 's3_canonry_import', 's3_canonry_intent', 's3_canonry_response', 's3_canonry_result', 's3_crawlseo_event', 's3_crawlseo_import', 's3_crawlseo_intent', 's3_crawlseo_result', 'flyway_schema_history'];
+DECLARE expected_functions text[] := ARRAY['reject_catalog_mutation', 's1_evidence_insert_guard', 's1_fixture_code_list_valid', 's1_fixture_result_commit_guard', 's1_fixture_result_evidence_insert_guard', 's1_fixture_result_insert_guard', 's1_job_guard', 's1_reject_evidence_mutation', 's1_reject_immutable', 's1_reject_terminal', 's1_run_guard', 's2_check_sim_session', 's2_claim_insert_guard', 's2_fixture_blob_commit_guard', 's2_fixture_blob_guard', 's2_fixture_ref_guard', 's2_immutable', 's2_lock_fixture_claim', 's2_lock_project', 's2_proof_insert_guard', 's2_public_name_shape', 's2_require_current_fixture_scope', 's2_revocation_insert_guard', 's2_scope_digest', 's2_scope_insert_guard', 's2_sim_completion_guard', 's2_sim_intent_guard', 's2_sim_open_guard', 's2c_active_claim', 's2c_attempt_guard', 's2c_controlled_disabled', 's2c_draft_digest', 's2c_draft_guard', 's2c_draft_revoke_guard', 's2c_result_guard', 's2d_artifact_reference', 's2d_claim', 's2d_completion_guard', 's2d_consent_digest', 's2d_consent_guard', 's2d_consent_is_current', 's2d_consent_revoke_guard', 's2d_controlled_gate', 's2d_current_consent', 's2d_current_draft', 's2d_current_proofs', 's2d_evidence_guard', 's2d_intent_guard', 's2d_job_event', 's2d_job_guard', 's2d_live_artifact_bytes', 's2d_live_artifact_guard', 's2d_live_gate', 's2d_match_has_proof', 's2d_pilot_policy', 's2d_preview_current', 's2d_preview_digest', 's2d_preview_guard', 's2d_proof_expiry', 's2d_result_guard', 's2d_result_terminal_commit', 's2d_run_guard', 's2d_seed_jobs', 's2e_body_used', 's2e_claim', 's2e_completion_guard', 's2e_intent_guard', 's2e_link_guard', 's2e_result_evidence_commit', 's2e_validate_preview', 's2e_walk_evidence_guard', 's2e_walk_guard', 's3_canonry_binding_gate', 's3_canonry_claim', 's3_canonry_current', 's3_canonry_import_guard', 's3_canonry_request_digest', 's3_canonry_status_event', 's3_crawlseo_binding_gate', 's3_crawlseo_claim', 's3_crawlseo_current', 's3_crawlseo_import_guard', 's3_crawlseo_intent_event', 's3_crawlseo_intent_guard', 's3_crawlseo_normalized', 's3_crawlseo_request_digest', 's3_crawlseo_result_commit', 's3_crawlseo_result_guard', 's3_crawlseo_status_event', 's3b_body_used', 's3b_bool', 's3b_count', 's3b_coverage', 's3b_intent_event', 's3b_intent_guard', 's3b_response_guard', 's3b_result_commit', 's3b_result_guard', 's3b_score', 's3b_sha', 's3b_shape', 's3b_time', 's3b_token'];
+BEGIN
+ IF current_database()<>'adops_staging' OR current_user<>'adops_owner' THEN RAISE EXCEPTION 'Wrong staging database or role'; END IF;
+ IF (SELECT count(*) FROM flyway_schema_history WHERE success AND version IN ('1','2','3','4','5','6','7','8','9','10','11','12','13','001','002','003','004','005','006','007','008','009','010','011','012','013'))<>13 OR EXISTS(SELECT 1 FROM flyway_schema_history WHERE NOT success OR (version IS NOT NULL AND version NOT IN ('1','2','3','4','5','6','7','8','9','10','11','12','13','001','002','003','004','005','006','007','008','009','010','011','012','013'))) THEN RAISE EXCEPTION 'Expected exact successful Flyway V001-V013'; END IF;
+ IF EXISTS(SELECT 1 FROM unnest(expected_tables) t WHERE NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles r ON r.oid=c.relowner WHERE n.nspname='public' AND c.relname=t AND c.relkind='r' AND r.rolname='adops_owner')) THEN RAISE EXCEPTION 'Missing or foreign-owned expected table'; END IF;
+ IF EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f') AND NOT c.relname=ANY(expected_tables)) THEN RAISE EXCEPTION 'Unexpected staging relation; review grants'; END IF;
+ IF EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[123]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)) THEN RAISE EXCEPTION 'Tenant table missing FORCE RLS'; END IF;
+ IF EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN pg_roles r ON r.oid=p.proowner WHERE n.nspname='public' AND (r.rolname<>'adops_owner' OR p.prosecdef OR NOT p.proname=ANY(expected_functions||ARRAY['s5_staging_workspace_lock_only']))) THEN RAISE EXCEPTION 'Unexpected/privileged staging function; review grants'; END IF;
+ IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='adops_runtime' AND (NOT rolcanlogin OR rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolinherit OR rolreplication)) OR EXISTS(SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.member WHERE r.rolname='adops_runtime') THEN RAISE EXCEPTION 'Unsafe runtime role flags/membership'; END IF;
+END $$;
+-- SELECT FOR UPDATE OF workspace is required by controlled verification workspace rate cap;
+-- give exactly one lockable column, but reject all actual runtime workspace mutations.
+CREATE OR REPLACE FUNCTION s5_staging_workspace_lock_only() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF current_user='adops_runtime' THEN RAISE EXCEPTION 'Runtime workspace is preprovisioned and immutable'; END IF;RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS s5_staging_workspace_lock_only ON s1_workspace;
+CREATE TRIGGER s5_staging_workspace_lock_only BEFORE UPDATE ON s1_workspace FOR EACH ROW EXECUTE FUNCTION s5_staging_workspace_lock_only();
+REVOKE ALL ON SCHEMA public FROM PUBLIC,adops_runtime;
+GRANT USAGE ON SCHEMA public TO adops_runtime;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC,adops_runtime;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC,adops_runtime;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC,adops_runtime;
+GRANT SELECT ON TABLE
+ catalog_rule,
+ catalog_version,
+ s1_config,
+ s1_evidence,
+ s1_fixture_result,
+ s1_fixture_result_evidence,
+ s1_job,
+ s1_job_attempt,
+ s1_member,
+ s1_plan,
+ s1_project,
+ s1_run,
+ s1_workspace,
+ s2_controlled_txt_proof,
+ s2_domain_claim,
+ s2_domain_proof,
+ s2_domain_revocation,
+ s2_fixture_blob,
+ s2_fixture_blob_ref,
+ s2_future_audit_draft,
+ s2_future_audit_revocation,
+ s2_live_artifact,
+ s2_live_consent,
+ s2_live_consent_revocation,
+ s2_live_evidence,
+ s2_live_intent,
+ s2_live_intent_completion,
+ s2_live_job,
+ s2_live_job_attempt,
+ s2_live_preview,
+ s2_live_result,
+ s2_live_run,
+ s2_live_v2_completion,
+ s2_live_v2_intent,
+ s2_live_v2_rule_evidence,
+ s2_live_v2_walk,
+ s2_live_v2_walk_evidence,
+ s2_scope_version,
+ s2_sim_completion,
+ s2_sim_intent,
+ s2_sim_session,
+ s2_txt_verification_attempt,
+ s2_txt_verification_result,
+ s3_canonry_event,
+ s3_canonry_import,
+ s3_canonry_intent,
+ s3_canonry_response,
+ s3_canonry_result,
+ s3_crawlseo_event,
+ s3_crawlseo_import,
+ s3_crawlseo_intent,
+ s3_crawlseo_result,
+ flyway_schema_history TO adops_runtime;
+GRANT INSERT ON TABLE
+ s1_config,
+ s1_evidence,
+ s1_fixture_result,
+ s1_fixture_result_evidence,
+ s1_job,
+ s1_job_attempt,
+ s1_plan,
+ s1_project,
+ s1_run,
+ s2_controlled_txt_proof,
+ s2_domain_claim,
+ s2_domain_proof,
+ s2_domain_revocation,
+ s2_fixture_blob,
+ s2_fixture_blob_ref,
+ s2_future_audit_draft,
+ s2_future_audit_revocation,
+ s2_live_artifact,
+ s2_live_consent,
+ s2_live_consent_revocation,
+ s2_live_evidence,
+ s2_live_intent,
+ s2_live_intent_completion,
+ s2_live_job,
+ s2_live_job_attempt,
+ s2_live_preview,
+ s2_live_result,
+ s2_live_run,
+ s2_live_v2_completion,
+ s2_live_v2_intent,
+ s2_live_v2_rule_evidence,
+ s2_live_v2_walk,
+ s2_live_v2_walk_evidence,
+ s2_scope_version,
+ s2_sim_completion,
+ s2_sim_intent,
+ s2_sim_session,
+ s2_txt_verification_attempt,
+ s2_txt_verification_result,
+ s3_canonry_event,
+ s3_canonry_import,
+ s3_canonry_intent,
+ s3_canonry_response,
+ s3_canonry_result,
+ s3_crawlseo_event,
+ s3_crawlseo_import,
+ s3_crawlseo_intent,
+ s3_crawlseo_result TO adops_runtime;
+GRANT UPDATE(current_config_id) ON s1_project TO adops_runtime;
+GRANT UPDATE(status) ON s1_run TO adops_runtime;
+GRANT UPDATE(status,attempt,lease_until,verdict,reason) ON s1_job TO adops_runtime;
+GRANT UPDATE(workspace_id) ON s1_workspace TO adops_runtime;
+-- Existing immutable claim trigger rejects any update; column grant enables row locking only.
+GRANT UPDATE(id) ON s2_domain_claim TO adops_runtime;
+GRANT UPDATE(status) ON s2_live_run TO adops_runtime;
+GRANT UPDATE(status,verdict,reason) ON s2_live_job TO adops_runtime;
+GRANT UPDATE(status,reason) ON s3_crawlseo_import TO adops_runtime;
+GRANT UPDATE(status,reason) ON s3_canonry_import TO adops_runtime;
+-- Every application function is invoker-only and narrowly version-pinned above.
+-- Trigger functions are also granted so invoker helper calls and trigger paths work;
+-- none can be called as a trigger outside a trigger or bypass RLS/ACL.
+DO $$ DECLARE f record;BEGIN
+ FOR f IN SELECT n.nspname,p.proname,pg_get_function_identity_arguments(p.oid) AS args FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' LOOP
+  EXECUTE format('GRANT EXECUTE ON FUNCTION %I.%I(%s) TO adops_runtime',f.nspname,f.proname,f.args);
+ END LOOP;
+END $$;
+-- No sequence is used by application UUID keys. Do not blanket grant future sequences.
+ALTER DEFAULT PRIVILEGES FOR ROLE adops_owner REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+ALTER DEFAULT PRIVILEGES FOR ROLE adops_owner REVOKE ALL ON TABLES FROM PUBLIC,adops_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE adops_owner REVOKE ALL ON SEQUENCES FROM PUBLIC,adops_runtime;
+COMMIT;
+RESET ROLE;

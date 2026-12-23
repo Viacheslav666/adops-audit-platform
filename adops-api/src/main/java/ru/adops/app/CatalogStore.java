@@ -34,6 +34,13 @@ public class CatalogStore {
     }
 
     @Transactional(readOnly=true)
+    public void verifyBaseline(CatalogSnapshot expected,String sha256){
+        var matches=db.queryForList("SELECT source_sha256 FROM catalog_version WHERE version=?",String.class,expected.version());
+        if(matches.size()!=1||!sha256.equals(matches.getFirst())||!expected.equals(readCurrent()))
+            throw new IllegalStateException("PostgreSQL baseline catalog verification failed");
+    }
+
+    @Transactional(readOnly=true)
     public CatalogSnapshot readCurrent() {
         var version=CatalogSnapshot.BASELINE;
         Integer expected=db.queryForObject("SELECT rule_count FROM catalog_version WHERE version=?",Integer.class,version);
@@ -49,3 +56,4 @@ public class CatalogStore {
         try { return json.readValue(payload,CatalogRule.class); } catch (Exception e) { throw new IllegalStateException("Catalog decoding failed",e); }
     }
 }
+

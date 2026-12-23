@@ -1,0 +1,65 @@
+package ru.adops.app;
+
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/** Mandatory runtime role assertion before startup runners authorize polling or catalog reads. */
+@Component
+@Profile("staging")
+final class StagingDatabaseRoleGuard {
+    private final JdbcTemplate db;
+    StagingDatabaseRoleGuard(JdbcTemplate db){this.db=db;}
+    void verify(){
+        require("""
+            SELECT session_user='adops_runtime' AND current_user='adops_runtime' AND current_database()='adops_staging'
+               AND r.rolcanlogin AND NOT r.rolinherit AND NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreatedb AND NOT r.rolcreaterole AND NOT r.rolreplication
+               AND NOT EXISTS(SELECT 1 FROM pg_auth_members m WHERE m.member=r.oid)
+            FROM pg_roles r WHERE r.rolname=current_user
+            """);
+        require("""
+            SELECT NOT has_database_privilege(current_user,current_database(),'CREATE,TEMP')
+              AND NOT has_schema_privilege(current_user,'public','CREATE')
+              AND (SELECT pg_get_userbyid(datdba)='adops_owner' FROM pg_database WHERE datname=current_database())
+              AND (SELECT pg_get_userbyid(nspowner)='adops_owner' FROM pg_namespace WHERE nspname='public')
+            """);
+        require("""
+            SELECT count(*)>0 AND bool_and(pg_get_userbyid(c.relowner)='adops_owner' AND c.relrowsecurity AND c.relforcerowsecurity)
+              FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+             WHERE n.nspname='public' AND c.relkind IN ('r','p') AND EXISTS(
+                 SELECT 1 FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attname='workspace_id' AND a.attnum>0 AND NOT a.attisdropped)
+            """);
+        require("""
+            SELECT NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+               WHERE n.nspname='public' AND c.relkind IN ('r','p','S','v','m','f') AND pg_get_userbyid(c.relowner)<>'adops_owner')
+               AND NOT EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                WHERE n.nspname='public' AND (pg_get_userbyid(p.proowner)<>'adops_owner' OR p.prosecdef AND has_function_privilege(current_user,p.oid,'EXECUTE')))
+            """);
+        require("""
+            SELECT has_table_privilege(current_user,'catalog_version','SELECT') AND has_table_privilege(current_user,'catalog_rule','SELECT')
+               AND has_table_privilege(current_user,'s1_member','SELECT') AND has_table_privilege(current_user,'flyway_schema_history','SELECT')
+               AND NOT has_table_privilege(current_user,'catalog_version','INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+               AND NOT has_table_privilege(current_user,'catalog_rule','INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+               AND NOT has_table_privilege(current_user,'s1_member','INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+               AND NOT has_table_privilege(current_user,'s1_workspace','INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+               AND NOT has_table_privilege(current_user,'flyway_schema_history','INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+            """);
+        require("""
+            SELECT NOT EXISTS(SELECT 1 FROM information_schema.column_privileges
+              WHERE grantee=current_user AND table_schema='public' AND table_name IN ('catalog_version','catalog_rule','s1_member','flyway_schema_history')
+                AND privilege_type IN ('INSERT','UPDATE','REFERENCES'))
+             AND NOT EXISTS(SELECT 1 FROM information_schema.column_privileges
+              WHERE grantee=current_user AND table_schema='public' AND table_name='s1_workspace'
+                AND privilege_type IN ('INSERT','UPDATE','REFERENCES') AND NOT(column_name='workspace_id' AND privilege_type='UPDATE'))
+             AND NOT EXISTS(SELECT 1 FROM information_schema.role_table_grants WHERE grantee=current_user AND is_grantable='YES')
+             AND EXISTS(SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+               JOIN pg_proc p ON p.oid=t.tgfoid WHERE n.nspname='public' AND c.relname='s1_workspace' AND t.tgname='s5_staging_workspace_lock_only'
+               AND t.tgenabled IN ('O','A') AND NOT t.tgisinternal AND p.proname='s5_staging_workspace_lock_only' AND NOT p.prosecdef)
+            """);
+        require("""
+            SELECT count(*)=13 AND bool_and(success) AND min(CAST(version AS int))=1 AND max(CAST(version AS int))=13
+              FROM flyway_schema_history WHERE version IS NOT NULL
+            """);
+    }
+    private void require(String query){if(!Boolean.TRUE.equals(db.queryForObject(query,Boolean.class)))throw new IllegalStateException("Unsafe staging database role/schema");}
+}

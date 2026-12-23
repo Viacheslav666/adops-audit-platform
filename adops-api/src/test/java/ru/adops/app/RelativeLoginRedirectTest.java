@@ -15,11 +15,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(controllers=CatalogController.class, properties={
     "ADOPS_DEV_ROLE=OWNER","ADOPS_DEV_USERNAME=redirect-test-owner","ADOPS_DEV_PASSWORD=test-password-1234"})
-@Import(SecurityConfig.class)
+@Import({SecurityConfig.class,AdopsRuntimeMode.class})
 @ActiveProfiles("test")
 class RelativeLoginRedirectTest {
     @Autowired MockMvc mvc;
     @MockitoBean CatalogStore store;
+    @MockitoBean PlanOnlyService projects;
 
     @Test void relativeFixedRedirectsAndSessionRoles() throws Exception {
         mvc.perform(post("/login").param("username","redirect-test-owner").param("password","bad-password")
@@ -42,7 +43,7 @@ class RelativeLoginRedirectTest {
         mvc.perform(post("/logout").session(session)).andExpect(status().isForbidden());
         mvc.perform(post("/logout").session(session).param("redirect","https://untrusted.invalid")
             .header("X-Forwarded-Host","untrusted.invalid").with(csrf()))
-            .andExpect(status().isFound()).andExpect(header().string("Location","/login?logout"));
+            .andExpect(status().isFound()).andExpect(header().string("Location","/"));
         mvc.perform(get("/api/v1/me")).andExpect(status().isUnauthorized());
     }
 }

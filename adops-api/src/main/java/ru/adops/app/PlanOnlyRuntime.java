@@ -20,25 +20,30 @@ class PlanOnlyRuntime {
     private final String username;
     private final String role;
     private final boolean enabled;
-    private volatile UUID seeded;
+    private final AdopsRuntimeMode mode;
+    private final org.springframework.beans.factory.ObjectProvider<StagingReadiness> readiness;
+    private volatile java.util.List<UUID> polled=java.util.List.of();
+    private final java.util.concurrent.atomic.AtomicInteger cursor=new java.util.concurrent.atomic.AtomicInteger();
     PlanOnlyRuntime(PlanOnlyService service,PlanOnlyQueue queue,FixtureWorker worker,
         @Value("${ADOPS_DEV_USERNAME:}") String username,@Value("${ADOPS_DEV_ROLE:OWNER}") String role,
-        @Value("${ADOPS_PLAN_WORKER_ENABLED:true}") boolean enabled) {
-        this.service=service;this.queue=queue;this.worker=worker;this.username=username;this.role=role;this.enabled=enabled;
+        @Value("${ADOPS_PLAN_WORKER_ENABLED:true}") boolean enabled,AdopsRuntimeMode mode,org.springframework.beans.factory.ObjectProvider<StagingReadiness> readiness) {
+        this.service=service;this.queue=queue;this.worker=worker;this.username=username;this.role=role;this.enabled=mode.staging()?mode.planWorkerEnabled():enabled;this.mode=mode;this.readiness=readiness;
     }
     @Bean ApplicationRunner seedS1a() {
-        return args -> {service.seed(username,role);seeded=PlanOnlyService.workspaceFor(username);};
+        return args -> {if(mode.staging()){readiness.getObject().requireVerified();polled=mode.workspaces();return;}service.seed(username,role);if(role.equals("OWNER"))polled=java.util.List.of(PlanOnlyService.workspaceFor(username));};
     }
     @Scheduled(fixedDelayString="${ADOPS_PLAN_WORKER_DELAY_MS:200}")
     public void tick() {
-        UUID ws=seeded;
-        if(!enabled || ws==null || !role.equals("OWNER")) return;
+        var current=polled;if(!enabled||current.isEmpty())return;
+        UUID ws=current.get(Math.floorMod(cursor.getAndIncrement(),current.size()));
         try {
             // Fixed internal no-network action; never invokes an adapter, scanner, model, or provider.
-            queue.claim(ws).ifPresent(worker::process);
+            if(mode.staging())queue.claimPlanOnly(ws).ifPresent(queue::skipUnsupported);
+            else queue.claim(ws).ifPresent(worker::process);
         } catch (RuntimeException e) {
             log.warn("Offline queue temporarily unavailable ({})",e.getClass().getSimpleName());
         }
     }
 }
+
 

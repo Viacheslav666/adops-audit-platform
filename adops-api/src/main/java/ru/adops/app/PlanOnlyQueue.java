@@ -16,16 +16,18 @@ public class PlanOnlyQueue {
     private void tenant(UUID ws) { db.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws.toString()); }
 
     @Transactional
-    public Optional<Claim> claim(UUID ws) {
+    public Optional<Claim> claim(UUID ws) {return claimInternal(ws,false);}
+    @Transactional public Optional<Claim> claimPlanOnly(UUID ws){return claimInternal(ws,true);}
+    private Optional<Claim> claimInternal(UUID ws,boolean planOnly) {
         tenant(ws);
         // Lock order: run then its job rows. One run per transaction; independent runs scale safely.
         var runs=db.queryForList("""
             SELECT r.id FROM s1_run r
-             WHERE r.workspace_id=? AND r.status IN ('QUEUED','RUNNING')
+             WHERE r.workspace_id=? AND r.status IN ('QUEUED','RUNNING') AND (NOT ? OR r.execution_mode='PLAN_ONLY')
               AND EXISTS(SELECT 1 FROM s1_job j WHERE j.workspace_id=r.workspace_id AND j.run_id=r.id
                 AND (j.status='QUEUED' OR (j.status='RUNNING' AND j.lease_until<=now())))
              ORDER BY r.created_at,r.id LIMIT 1 FOR UPDATE SKIP LOCKED
-            """,UUID.class,ws);
+            """,UUID.class,ws,planOnly);
         if(runs.isEmpty()) return Optional.empty();
         UUID runId=runs.getFirst();
         var rows=db.query("""
@@ -60,3 +62,4 @@ public class PlanOnlyQueue {
         return true;
     }
 }
+
