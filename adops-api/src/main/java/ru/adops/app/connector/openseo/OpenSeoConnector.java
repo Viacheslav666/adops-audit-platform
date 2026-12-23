@@ -169,7 +169,7 @@ public final class OpenSeoConnector {
             try{var envelope=JSON.readTree(raw);if(!"2.0".equals(text(envelope,"jsonrpc",8))||count(envelope,"id")!=ordinal)invalid();
                 if(envelope.has("error"))fail(Reason.MCP_ERROR);var result=object(envelope,"result");if(result.has("isError")&&(bool(result,"isError")))fail(Reason.MCP_ERROR);
                 var payload=object(result,"structuredContent");meta(payload,phase,request);
-                sources.add(new SourceEvidence(phase,tool,ordinal,sha(wire),sha(raw),raw.length,reply.fetchedAt()));return payload;
+                sources.add(new SourceEvidence(phase,tool,ordinal,sha(wire),sha(raw),raw.length,reply.fetchedAt().truncatedTo(java.time.temporal.ChronoUnit.MICROS)));return payload;
             }catch(Failure e){throw e;}catch(Exception e){throw new Failure(Reason.INVALID_RESPONSE);}
         }
     }

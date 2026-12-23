@@ -96,6 +96,12 @@ class StagingDatabaseRolesPostgresTest {
         var controlled=new ControlledTxtVerificationRepository(runtime,manager);String intent=UUID.randomUUID().toString();var attempt=controlled.reserve(ws1,project,claim.id(),principal,intent,new ResolverIdentity(Source.CONTROLLED_DNS_TXT,"lab","v1"));assertNotNull(attempt);in(ws1,()->scopes.revoke(ws1,project,claim.id(),principal));assertEquals(Decision.REVOKED,controlled.recoverExpired(ws1,project,claim.id(),principal,intent).orElseThrow().decision());
         var imports=new CrawlSeoImportRepository(runtime,new ObjectMapper(),manager);var binding=new CrawlSeoConnector.Binding(ws1,project,UUID.randomUUID(),URI.create("https://provider.example.com"),"lab-ref",CrawlSeoConnector.VERSION,"site1","example.com");var run=imports.create(binding,HASH,principal,"crawl1",UUID.randomUUID().toString(),config,binding.siteId(),binding.expectedDomain(),HASH);assertEquals("QUEUED",run.status());assertEquals("CANCELLED",imports.cancel(ws1,project,run.id(),principal).status());
     }
+    // Deterministic half-microsecond tie: JDBC half-up and SQL text cast half-even disagree at this exact timestamp.
+    private static java.time.Instant halfMicroFixture(java.time.Instant now){
+        var half=now.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        if((half.getNano()/1000)%2!=0)half=half.minusNanos(1000);
+        return half.minusNanos(2000).plusNanos(500);
+    }
     @Test void openseoV015RuntimePrivilegesAndScopedDurableWrites(){
         UUID project=UUID.randomUUID(),config=UUID.randomUUID();in(ws1,()->{runtime.update("INSERT INTO s1_project(workspace_id,id,name) VALUES(?,?,'OpenSEO Stage project')",ws1,project);runtime.update("INSERT INTO s1_config(workspace_id,project_id,id,version,payload) VALUES(?,?,?,1,'{\"siteUrl\":\"https://example.com/\"}')",ws1,project,config);runtime.update("UPDATE s1_project SET current_config_id=? WHERE workspace_id=? AND id=?",config,ws1,project);return true;});
         var manager=new DataSourceTransactionManager(runtimeSource);var repo=new OpenSeoImportRepository(runtime,new ObjectMapper(),manager);
@@ -105,8 +111,10 @@ class StagingDatabaseRolesPostgresTest {
         // Internal test fixture only, no staging gate activation/network. Durable repository runs under exact restricted runtime role.
         var connector=new ru.adops.app.connector.openseo.OpenSeoConnector(b,request->{
             var intent=repo.reserveRead(claim,b,HASH,request);assertTrue(intent.allowed());assertTrue(intent.newlyIssued());
-            var reply=ru.adops.app.connector.openseo.OpenSeoWorkflowFixture.response(request);
-            assertTrue(repo.completeRead(claim,intent.intentId(),b,HASH,"COMPLETE",FixtureRegistry.sha(reply.rawJsonRpc()),reply.rawJsonRpc().length,reply.fetchedAt()));return reply;
+            var original=ru.adops.app.connector.openseo.OpenSeoWorkflowFixture.response(request);
+            var reply=new ru.adops.app.connector.openseo.OpenSeoConnector.Reply(original.httpStatus(),original.mediaType(),original.contentEncoding(),original.rawJsonRpc(),halfMicroFixture(original.fetchedAt()));
+            assertTrue(repo.completeRead(claim,intent.intentId(),b,HASH,"COMPLETE",FixtureRegistry.sha(reply.rawJsonRpc()),reply.rawJsonRpc().length,reply.fetchedAt()));
+            assertEquals(reply.fetchedAt().truncatedTo(java.time.temporal.ChronoUnit.MICROS),in(ws1,()->runtime.queryForObject("SELECT observed_at FROM s3_openseo_response WHERE intent_id=?",java.time.OffsetDateTime.class,intent.intentId()).toInstant()));return reply;
         },java.time.Clock.systemUTC());
         var receipt=connector.importCompletedExisting(new ru.adops.app.connector.openseo.OpenSeoConnector.Request(ws1,project,b.connectorId(),queued.id(),"audit1"));
         assertTrue(repo.finish(claim,b,HASH,receipt));assertEquals("COMPLETED",repo.get(ws1,project,queued.id(),principal).orElseThrow().run().status());
@@ -131,8 +139,10 @@ class StagingDatabaseRolesPostgresTest {
         // Internal test fixture only, no staging gate activation/network. Durable repository runs under exact restricted runtime role.
         var connector=new ru.adops.app.connector.elmo.ElmoConnector(b,request->{
             var intent=repo.reserveRead(claim,b,HASH,request);assertTrue(intent.allowed());assertTrue(intent.newlyIssued());
-            var reply=ru.adops.app.connector.elmo.ElmoWorkflowFixture.response(request);
-            assertTrue(repo.completeRead(claim,intent.intentId(),b,HASH,"COMPLETE",FixtureRegistry.sha(reply.body()),reply.body().length,reply.fetchedAt()));return reply;
+            var original=ru.adops.app.connector.elmo.ElmoWorkflowFixture.response(request);
+            var reply=new ru.adops.app.connector.elmo.ElmoConnector.Reply(original.status(),original.mediaType(),original.contentEncoding(),original.body(),halfMicroFixture(original.fetchedAt()));
+            assertTrue(repo.completeRead(claim,intent.intentId(),b,HASH,"COMPLETE",FixtureRegistry.sha(reply.body()),reply.body().length,reply.fetchedAt()));
+            assertEquals(reply.fetchedAt().truncatedTo(java.time.temporal.ChronoUnit.MICROS),in(ws1,()->runtime.queryForObject("SELECT observed_at FROM s3_elmo_response WHERE intent_id=?",java.time.OffsetDateTime.class,intent.intentId()).toInstant()));return reply;
         },java.time.Clock.systemUTC());
         var receipt=connector.importExisting(new ru.adops.app.connector.elmo.ElmoConnector.Request(ws1,project,b.connectorId(),queued.id(),ru.adops.app.connector.elmo.ElmoWorkflowFixture.runId()));
         assertTrue(repo.finish(claim,b,HASH,receipt));assertEquals("COMPLETED",repo.get(ws1,project,queued.id(),principal).orElseThrow().run().status());
