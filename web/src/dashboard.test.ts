@@ -1,9 +1,10 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {ageMs,assembleDashboard,exportDashboard,findings,liveMetrics,loadDashboard,observations,type DashboardLive} from './dashboard';
+import {ageMs,assembleDashboard,exportDashboard,findings,liveMetrics,loadDashboard,observations,type DashboardLive,selectedCanonry} from './dashboard';
 import {rule} from './test-fixture';
 import type {Rule} from './model';
 import type {LiveRule,LiveRun,LiveEvidence} from './livePilot';
 import type {ImportRun,Receipt} from './crawlseo';
+import type {ImportRun as CanonryImport,Receipt as CanonryReceipt} from './canonry';
 
 const w='10000000-0000-0000-0000-000000000001',p='20000000-0000-0000-0000-000000000001',c='30000000-0000-0000-0000-000000000001',s='40000000-0000-0000-0000-000000000001',pv='50000000-0000-0000-0000-000000000001',co='60000000-0000-0000-0000-000000000001',cv='70000000-0000-0000-0000-000000000001',r='80000000-0000-0000-0000-000000000001',e='90000000-0000-0000-0000-000000000001',i='a0000000-0000-0000-0000-000000000001';
 const catalog:Rule[]=['M-01','M-02','M-03','M-04','M-08',...Array.from({length:179},(_,j)=>'X-'+(j+1))].map(id=>({...rule,id,title:'Правило '+id,level:'базовый'}));
@@ -61,6 +62,44 @@ describe('S4a in-memory exact dashboard, no new audit or provider requests',()=>
   const snapshot=await loadDashboard(w,p,catalog,r,i,signal);expect(snapshot.comparison).toBe('SAME_CONFIG');expect(snapshot.live?.run.runId).toBe(r);expect(snapshot.crawlseo?.import.importId).toBe(i);
   expect(new Set(f.mock.calls.map(x=>x[0]))).toEqual(new Set([path+'/live-runs/'+r,path+'/live-runs/'+r+'/rules',path+'/live-runs/'+r+'/evidence',path+'/crawlseo-imports/'+i]));expect(f.mock.calls).toHaveLength(4);
   for(const args of f.mock.calls){const opts=args[1] as RequestInit;expect(opts.method??'GET').toBe('GET');expect(new Headers(opts.headers).get('X-Workspace-Id')).toBe(w)}
+ })
+});
+
+
+const canonryReceipt:CanonryReceipt={fetchedAt:'2026-12-23T12:20:02Z',runStatus:'PARTIAL',score:{hasData:true,aggregateScore:82.5,auditedAt:'2026-12-22T11:00:00Z',pagesDiscovered:12,pagesAudited:3,pagesSkipped:4,pagesErrored:1,historicalDomainVerified:true},crawl:{hasCrawlData:true,complete:false,termination:'limit',detailsAvailable:true,schemaVersion:'1',engineVersion:'1',pagesDiscovered:12,pagesFetched:4,pagesEligible:3,findings:2,inventoryTotal:null},pageCoverage:{state:'UNAVAILABLE',total:1,returned:1},pages:[{nodeKeySha256:'a'.repeat(64),urlSha256:'b'.repeat(64),sameDomain:false,fetchState:'fetched',httpStatus:200,indexabilityState:'unknown',auditState:'audited',auditScore:82.5,inventoryEligible:false,healthState:'unknown',healthReason:null,canonicalSameUrl:null}],issueListCoverage:{state:'COMPLETE_RETAINED',total:1,returned:1},issueCoverage:{state:'PARTIAL',pageFindings:'PARTIAL',crossPage:'UNAVAILABLE',auditedPages:3,pagesWithFindingEvidence:1,pagesWithoutFindingEvidence:2,omittedFindings:1,attemptIdSha256:'a'.repeat(64),observedAt:'2026-12-22T11:00:00Z'},issues:[{idSha256:'a'.repeat(64),stableIdentity:false,code:'READINESS',source:'PAGE_FINDING',severity:null,factorId:null,findingType:'TIMEOUT',disposition:'UNVERIFIED',affectedPages:1,exampleUrlSha256:['a'.repeat(64)],examplesTruncated:false}],sources:(['PROJECT','SCORE','CRAWL','PAGES','ISSUES','PROJECT_RECHECK'] as const).map(endpoint=>({endpoint,requestSha256:'a'.repeat(64),rawResponseSha256:'a'.repeat(64),rawResponseBytes:100,fetchedAt:'2026-12-23T12:20:02Z'})),normalizerRevision:'canonry-readiness-v1'};
+const canonryId='b0000000-0000-0000-0000-000000000001';
+const canonry:CanonryImport={importId:canonryId,projectId:p,connectorId:c,configVersionId:cv,providerProjectId:'project-1',providerProjectName:'project-name',expectedDomain:'example.com',bindingRevision:'a'.repeat(64),providerRunId:'run_1',sourceVersion:'v7.200.0',status:'COMPLETED',createdAt:'2026-12-23T12:20:00Z',startedAt:'2026-12-23T12:20:01Z',finishedAt:'2026-12-23T12:20:03Z',reason:null,authorizesMetricPass:false,result:canonryReceipt};
+describe('S4b optional exact stored Canonry source',()=>{
+ it('v1 export remains byte-identical with omitted or null Canonry; no automatic schema upgrade',()=>{
+  const legacy=assembleDashboard(p,catalog,live,provider,assembledAt);
+  expect(exportDashboard(legacy)).toBe(JSON.stringify({schemaVersion:'adops-dashboard-v1',projectId:p,assembledAt,live:legacy.live,crawlseo:legacy.crawlseo,catalogVersion:'2026-12-23-v1',comparison:'SAME_CONFIG'},null,2));
+  expect(exportDashboard(assembleDashboard(p,catalog,live,provider,assembledAt,null))).toBe(exportDashboard(legacy));expect(selectedCanonry(legacy)).toBeNull()
+ });
+ it('v2 exact immutable all-three snapshot, independent scores and stable unclassified Canonry finding',()=>{
+  const snapshot=assembleDashboard(p,catalog,live,provider,assembledAt,canonry);expect(snapshot.schemaVersion).toBe('adops-dashboard-v2');expect(snapshot.comparison).toBe('SAME_CONFIG');expect(selectedCanonry(snapshot)).toEqual(canonry);
+  expect(Object.isFrozen(selectedCanonry(snapshot)?.result?.sources)).toBe(true);
+  expect(liveMetrics(snapshot.live!).quality).toBe(1);expect(snapshot.crawlseo?.import.result?.healthScore).toBe(88);expect(selectedCanonry(snapshot)?.result?.score.aggregateScore).toBe(82.5);
+  const bytes=exportDashboard(snapshot);expect(JSON.parse(bytes)).toEqual({...snapshot,canonry:{import:canonry}});
+  const rows=findings(snapshot,catalog);expect(rows).toHaveLength(5);expect(rows.find(f=>f.source==='CANONRY')).toMatchObject({id:'canonry:'+canonryId+':'+canonryReceipt.issues[0]?.idSha256,source:'CANONRY',status:'UNVERIFIED',level:'UNCLASSIFIED'});
+  expect(exportDashboard(snapshot)).toBe(bytes);
+  expect(assembleDashboard(p,catalog,live,provider,assembledAt,{...canonry,configVersionId:c}).comparison).toBe('DIFFERENT_CONFIG');
+  expect(assembleDashboard(p,catalog,null,provider,assembledAt,{...canonry,configVersionId:c}).comparison).toBe('DIFFERENT_CONFIG');
+  expect(assembleDashboard(p,catalog,null,null,assembledAt,canonry).comparison).toBe('SINGLE_SOURCE')
+ });
+ it('legacy unverified score remains null and no fabricated empty page/issue evidence; failed/foreign/malformed source rejects entire snapshot',()=>{
+  const legacy:CanonryReceipt={...canonryReceipt,score:{hasData:true,aggregateScore:null,auditedAt:'2026-12-22T11:00:00Z',pagesDiscovered:0,pagesAudited:0,pagesSkipped:0,pagesErrored:0,historicalDomainVerified:false},crawl:{hasCrawlData:false,complete:false,termination:null,detailsAvailable:false,schemaVersion:null,engineVersion:null,pagesDiscovered:0,pagesFetched:0,pagesEligible:0,findings:0,inventoryTotal:null},pages:[],issues:[],pageCoverage:{state:'UNAVAILABLE',total:null,returned:0},issueListCoverage:{state:'UNAVAILABLE',total:null,returned:0},issueCoverage:null,sources:canonryReceipt.sources.filter(s=>!['PAGES','ISSUES'].includes(s.endpoint))};
+  const source=selectedCanonry(assembleDashboard(p,catalog,null,null,assembledAt,{...canonry,result:legacy}));expect(source?.result?.score.aggregateScore).toBeNull();expect(source?.result?.pageCoverage.total).toBeNull();expect(source?.result?.issueCoverage).toBeNull();
+  expect(()=>assembleDashboard(p,catalog,live,provider,assembledAt,{...canonry,status:'FAILED',result:null,reason:'AUTH_DENIED'})).toThrow();
+  expect(()=>assembleDashboard(p,catalog,live,provider,assembledAt,{...canonry,projectId:w})).toThrow();
+  expect(()=>assembleDashboard(p,catalog,live,provider,assembledAt,{...canonry,result:{...canonryReceipt,issueCoverage:{...canonryReceipt.issueCoverage!,pagesWithoutFindingEvidence:9}}})).toThrow()
+ });
+ it('only explicit exact Canonry GET and all-or-nothing snapshot; bad UUID rejected before request',async()=>{
+  const path='/api/v1/projects/'+p;
+  const f=vi.fn().mockImplementation((input:string,_opts?:RequestInit)=>Promise.resolve(json(input===path+'/canonry-imports/'+canonryId?canonry:input===path+'/crawlseo-imports/'+i?provider:null)));vi.stubGlobal('fetch',f);
+  await expect(loadDashboard(w,p,catalog,null,i,signal,'bad')).rejects.toThrow();expect(f).not.toHaveBeenCalled();
+  const result=await loadDashboard(w,p,catalog,null,i,signal,canonryId);expect(result.schemaVersion).toBe('adops-dashboard-v2');expect(f.mock.calls.map(x=>x[0])).toEqual([path+'/crawlseo-imports/'+i,path+'/canonry-imports/'+canonryId]);for(const args of f.mock.calls){const opts=args[1] as RequestInit;expect(opts.method??'GET').toBe('GET');expect(new Headers(opts.headers).get('X-Workspace-Id')).toBe(w)}
+  f.mockImplementation((input:string)=>Promise.resolve(json(input===path+'/canonry-imports/'+canonryId?{...canonry,importId:c}:provider)));
+  await expect(loadDashboard(w,p,catalog,null,i,signal,canonryId)).rejects.toThrow()
  })
 });
 
