@@ -35,7 +35,7 @@ mandatory = {"LIVE_MODE_UNAVAILABLE", "PRODUCTION_OWNERSHIP_UNAVAILABLE"}
 
 def read(page, project_id, endpoint=""):
     assert re.fullmatch(uuid_pattern, project_id)
-    assert endpoint in ("", "domain-claims", "scope-versions", "live-readiness", "audit-drafts", "live-capability", "live-runs", "crawlseo-connection", "crawlseo-imports", "canonry-connection", "canonry-imports") or re.fullmatch(r"domain-claims/"+uuid_pattern+r"/verification-attempts", endpoint)
+    assert endpoint in ("", "domain-claims", "scope-versions", "live-readiness", "audit-drafts", "live-capability", "live-runs", "crawlseo-connection", "crawlseo-imports", "canonry-connection", "canonry-imports", "openseo-connection", "openseo-imports") or re.fullmatch(r"domain-claims/"+uuid_pattern+r"/verification-attempts", endpoint)
     url = base+"/api/v1/projects/"+project_id+("/"+endpoint if endpoint else "")
     response = page.request.get(url, headers={"Accept":"application/json","X-Workspace-Id":workspace_id}, max_redirects=0, timeout=10000)
     assert response.status == 200
@@ -109,6 +109,24 @@ def assert_default_canonry_denied(page, project_id):
     expect(panel.get_by_text("Импортов Canonry пока нет.", exact=True)).to_be_visible(timeout=20000)
     assert read(page, project_id, "canonry-imports") == {"items": [], "total": 0}
 
+def assert_default_openseo_denied(page, project_id):
+    connection = read(page, project_id, "openseo-connection")
+    assert set(connection) == {"available","connectorId","sourceVersion","providerProjectId","expectedDomain","configVersionId","bindingRevision","blockers"}
+    assert connection["available"] is False
+    assert connection["sourceVersion"] == "v0.1.37"
+    assert all(connection[key] is None for key in ("connectorId","providerProjectId","expectedDomain","bindingRevision"))
+    assert connection["configVersionId"] == read(page, project_id)["configVersionId"]
+    assert "OPENSEO_DISABLED" in connection["blockers"]
+    panel = page.get_by_role("region", name="OpenSEO — импорт существующего аудита", exact=True)
+    expect(panel).to_be_visible(timeout=20000)
+    expect(panel.get_by_text("Подключение к OpenSEO недоступно", exact=True)).to_be_visible(timeout=20000)
+    expect(panel.get_by_text("Только чтение завершённого исторического аудита", exact=True)).to_be_visible()
+    expect(panel.get_by_label("Точный ID аудита OpenSEO", exact=True)).to_have_count(0)
+    for name in ("Подготовить чтение существующего аудита", "Импортировать существующий аудит OpenSEO"):
+        expect(panel.get_by_role("button", name=name, exact=True)).to_have_count(0)
+    expect(panel.get_by_text("Импортов OpenSEO пока нет.", exact=True)).to_be_visible(timeout=20000)
+    assert read(page, project_id, "openseo-imports") == {"items": [], "total": 0}
+
 def assert_default_dashboard_empty(page):
     dashboard = page.get_by_role("region", name="Сводный аудит", exact=True)
     expect(dashboard).to_be_visible(timeout=20000)
@@ -152,7 +170,7 @@ with sync_playwright() as pw:
             elif route.request.method != "GET" and (url.path.endswith("/live-preview") or url.path.endswith("/live-preview-v2") or "/live-consents" in url.path or "/live-runs" in url.path):
                 live_mutations.append(url.path)
                 route.abort()
-            elif route.request.method != "GET" and ("/crawlseo-imports" in url.path or url.path.endswith("/crawlseo-connection") or "/canonry-imports" in url.path or url.path.endswith("/canonry-connection")):
+            elif route.request.method != "GET" and ("/crawlseo-imports" in url.path or url.path.endswith("/crawlseo-connection") or "/canonry-imports" in url.path or url.path.endswith("/canonry-connection") or "/openseo-imports" in url.path or url.path.endswith("/openseo-connection")):
                 crawlseo_mutations.append(url.path)
                 route.abort()
             else:
@@ -196,6 +214,7 @@ with sync_playwright() as pw:
         assert_default_crawlseo_denied(page, project_id)
         assert_default_dashboard_empty(page)
         assert_default_canonry_denied(page, project_id)
+        assert_default_openseo_denied(page, project_id)
         if args.mode=="disabled":
             assert "SCOPE_SETUP_DISABLED" in initial
             expect(setup.get_by_text("Настройка отключена для этой рабочей области",exact=True)).to_be_visible()
@@ -281,8 +300,10 @@ with sync_playwright() as pw:
         assert_default_crawlseo_denied(page, project_id)
         assert_default_dashboard_empty(page)
         assert_default_canonry_denied(page, project_id)
+        assert_default_openseo_denied(page, project_id)
         assert not blocked and not verify_requests and not live_mutations and not crawlseo_mutations, f"Unexpected origins/verifier/live/import calls: {blocked}, {verify_requests}, {live_mutations}, {crawlseo_mutations}"
         print("Browser S3a default denied: PASS (masked unavailable connection, no import controls or results, no mutation or provider call).")
+        print("Browser S3c OpenSEO default denied: PASS (exact masked descriptor, no read controls or results, no mutation or MCP call).")
         print("Browser S3b Canonry default denied: PASS (exact masked descriptor, no read controls or results, no mutation or provider call).")
         print("Browser S4a default empty: PASS (no automatically selected source, no score/export, invalid manual UUID blocked).")
         print("Browser S2d/S2e default denied: PASS (actual capability false, v1/v2 supported catalog, no preview/consent/launch controls, empty real runs, no verification or live mutation request).")
