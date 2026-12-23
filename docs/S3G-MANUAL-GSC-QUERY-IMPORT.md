@@ -1,0 +1,11 @@
+# S3g — manual Search Console Queries CSV import
+
+Independent OWNER-uploaded property-level QUERY export, not Google-authenticated access. No OAuth, real Google/network call, raw query retention, search query×page join, page attribution, or S6 audit result. Existing PAGE import remains isolated. Same bounded UTF-8 JSON canonical padded base64 upload (1 MiB decoded, 1.5 MiB HTTP, 1000 rows); no filenames or raw uploads persisted. Exact preview routes only permit base64 overhead at nginx.
+
+Owner reviews and declares current config, exact DOMAIN or URL_PREFIX property for current configured host, OVERALL scope, WEB/IMAGE/VIDEO/NEWS type, Pacific inclusive date range, optional country/device, final flag and only declared filters, locale/delimiter/decimal/CTR formats, distinct zero-based query/clicks/impressions/CTR/position five-column mapping. No pageEquals or page property in a query row.
+
+POST `/api/v1/projects/{id}/gsc-query-import-previews` returns immutable 15-minute exact creator-owned preview, GET by previewId. POST `/gsc-query-imports` explicitly confirms previewId/hash and owner-upload=true with idempotency key (201 immutable terminal); same key exact replay precedes stale conflict, new key cannot reuse preview. GET list/detail member scoped. No worker/network.
+
+Receipt sourceTrust OWNER_UPLOADED_UNVERIFIED, normalizerRevision gsc-query-csv-v1, attribution PROPERTY_LEVEL_ONLY, coverage OWNER_EXPORTED_TOP_ROWS_UNKNOWN, no verified population coverage/pass. Query rows retain only exact SHA256 of query UTF-8, numeric positive retained metrics or null, explicit zero markers, ordinal and candidate marker. N07 candidate flag is WEB with known positive impressions and average position 4..20 inclusive. This is candidate evidence at property level, not verified ranking, traffic, page targeting, threshold 100, completeness, query×page or audit verdict. AI scope/non-supported types rejected and IMAGE/VIDEO/NEWS never N07 candidate. All uploaded source values remain owner declarations.
+
+Synthetic actual HTTP/PG test exercises separate QUERY history, no PAGE rows, raw-query privacy in persisted receipt, expected candidate flag, malformed/scope/filter/size refusal, explicit confirmation, stale config, exact idempotency and large valid upload. Tests require integration CI after cloud reset; no actual user file/provider.
