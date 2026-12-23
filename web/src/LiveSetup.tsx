@@ -1,5 +1,7 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {ApiError,errorMessage} from './api';
+import {PreparationPanel} from './PreparationPanel';
+import type {Rule} from './model';
 import {createClaim,createScope,loadSetup,revokeClaim,type SetupData,type ScopeInput,type DomainClaim,type ScopeVersion} from './setup';
 import type {Project,Workspace} from './s1';
 
@@ -16,7 +18,7 @@ function ClaimCard({claim,canWrite,onRevoke,confirm,onConfirm,onCancel}:{claim:D
 }
 function ScopeCard({scope,current}:{scope:ScopeVersion;current:boolean}){return <li><h5>Версия области №{scope.version}{current?' · текущая':''}</h5><p>Создано {dateLabel(scope.createdAt)} · не допущено к реальному аудиту</p><dl className="s1-dl"><dt>Хеш области</dt><dd style={{overflowWrap:'anywhere'}}>{scope.scopeSha256}</dd><dt>Политики</dt><dd>{scope.canonicalPolicyRevision} / {scope.quotaPolicyRevision}</dd><dt>Предельные параметры</dt><dd>{scope.limits.maxRequests} запросов; {scope.limits.maxDnsQueries} DNS-запросов; {scope.limits.maxBodyBytes} байт тела; {scope.limits.maxHeaderBytes} байт заголовков; {scope.limits.maxRedirects} редиректа; параллельность {scope.limits.maxConcurrency}; {scope.limits.totalTimeoutMs/1000} сек. всего</dd></dl><p>Это зафиксированные лимиты для будущих этапов, сейчас запросы не выполняются.</p><ul>{scope.targets.map(target=><li key={target.url} style={{overflowWrap:'anywhere'}}><strong>{target.url}</strong><p>Заявка: {target.claimId} · {target.proofId?'Синтетическое подтверждение '+target.proofId:'Без подтверждения'}</p></li>)}</ul></li>}
 type State={kind:'loading'}|{kind:'ready';data:SetupData}|{kind:'error';error:unknown};
-export function LiveSetup({workspace,project,locked,onBusy}:{workspace:Workspace;project:Project;locked:boolean;onBusy:(busy:boolean)=>void}){
+export function LiveSetup({workspace,project,rules,locked,onBusy}:{workspace:Workspace;project:Project;rules:Rule[];locked:boolean;onBusy:(busy:boolean)=>void}){
  const [state,setState]=useState<State>({kind:'loading'}),[revision,setRevision]=useState(0),[host,setHost]=useState(''),[targets,setTargets]=useState<ScopeInput[]>([{url:project.config.siteUrl,claimId:''}]),[busy,setBusy]=useState(false),[error,setError]=useState<unknown>(),[notice,setNotice]=useState(''),[confirmClaim,setConfirmClaim]=useState(''),[ambiguous,setAmbiguous]=useState(false);
  const action=useRef(false),controller=useRef<AbortController|null>(null);
  useEffect(()=>{const c=new AbortController();setState({kind:'loading'});loadSetup(workspace.id,project.id,c.signal).then(data=>{if(!c.signal.aborted){setState({kind:'ready',data});setAmbiguous(false)}}).catch(error=>{if(!c.signal.aborted)setState({kind:'error',error})});return ()=>c.abort()},[workspace.id,project.id,revision]);
@@ -41,8 +43,9 @@ export function LiveSetup({workspace,project,locked,onBusy}:{workspace:Workspace
  {activeClaims.length===0&&<p>Для добавления области сначала подготовьте заявку на домен.</p>}
  {targets.map((t,i)=><div className="s1-grid" key={i}><label>URL {i+1}<input type="url" required value={t.url} onChange={e=>modifyTarget(i,{url:e.target.value})}/></label><div><label htmlFor={'scope-claim-'+i}>Заявка {i+1}</label><select id={'scope-claim-'+i} style={{display:'block',width:'100%'}} required value={t.claimId} onChange={e=>modifyTarget(i,{claimId:e.target.value})}><option value="">Выберите заявку</option>{activeClaims.map(c=><option key={c.claimId} value={c.claimId}>{c.host} · {claimLabels[c.status]}</option>)}</select></div><button type="button" className="secondary" disabled={targets.length===1} onClick={()=>setTargets(prev=>prev.filter((_,idx)=>idx!==i))}>Удалить URL {i+1}</button></div>)}
  <div className="s1-actions"><button type="button" className="secondary" disabled={targets.length>=100} onClick={()=>setTargets(prev=>[...prev,{url:'',claimId:''}])}>Добавить URL</button><button type="submit" disabled={!activeClaims.length||targets.some(t=>!activeClaims.some(c=>c.claimId===t.claimId))}>Сохранить версию области</button></div></fieldset></form>}
- <ul className="run-rules">{scopes.items.map(scope=><ScopeCard key={scope.scopeVersionId} scope={scope} current={scope.scopeVersionId===readiness.scopeVersionId}/>)}</ul></>})()}
+ <ul className="run-rules">{scopes.items.map(scope=><ScopeCard key={scope.scopeVersionId} scope={scope} current={scope.scopeVersionId===readiness.scopeVersionId}/>)}</ul><PreparationPanel workspace={workspace} project={project} claims={claims.items} scopes={scopes.items} currentScopeId={readiness.scopeVersionId} rules={rules} setupDisabled={setupDisabled} locked={locked||busy} onBusy={onBusy}/></>})()}
  {busy&&<p role="status">Сохранение…</p>}{notice&&<p role="status">{notice}</p>}{error!==undefined&&<Alert error={error}/>}
  </section>
 }
+
 
