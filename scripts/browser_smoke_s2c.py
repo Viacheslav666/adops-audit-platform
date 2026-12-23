@@ -61,12 +61,14 @@ def assert_default_live_denied(page, project_id):
     assert capability["liveHttpAvailable"] is False
     assert capability["supportedRuleIds"] == ["M-08"]
     assert sorted(capability["v2SupportedRuleIds"]) == ["M-01","M-02","M-03","M-04","M-08","M-10","M-26","M-27","M-28"]
+    assert capability["v3LiveHttpAvailable"] is False
+    assert sorted(capability["v3SupportedRuleIds"]) == sorted(["M-01","M-02","M-03","M-04","M-08","M-10","M-26","M-27","M-28","X-01","M-X1","M-15","M-21","M-37","M-48a"])
     assert isinstance(capability["blockers"], list) and capability["blockers"]
     pilot = page.get_by_role("region", name="Пилот фактической HTTP-проверки", exact=True)
     expect(pilot).to_be_visible(timeout=20000)
     expect(pilot.locator("strong").filter(has_text=re.compile(r"^HTTP-пилот отключён$"))).to_have_count(1)
     expect(pilot.get_by_role("combobox", name="Режим HTTP-проверки", exact=True)).to_have_count(0)
-    for name in ("Сформировать HTTP-предпросмотр", "Сформировать серверный HTTP-предпросмотр v2", "Дать согласие на этот HTTP-пилот", "Запустить один HTTP GET (M-08)", "Запустить HTTP-аудит по предпросмотру (v2)"):
+    for name in ("Сформировать HTTP-предпросмотр", "Сформировать серверный HTTP-предпросмотр v2", "Сформировать серверный HTTP-предпросмотр v3", "Дать согласие на этот HTTP-пилот", "Запустить один HTTP GET (M-08)", "Запустить HTTP-аудит по предпросмотру (v2)", "Запустить HTTP-аудит по предпросмотру (v3)"):
         expect(pilot.get_by_role("button", name=name, exact=True)).to_have_count(0)
     expect(pilot.get_by_text("Нет зарегистрированных HTTP-пилотов.", exact=True)).to_be_visible(timeout=20000)
     assert read(page, project_id, "live-runs") == {"items": [], "total": 0}
@@ -207,7 +209,7 @@ with sync_playwright() as pw:
             elif route.request.method != "GET" and url.path.endswith("/verify"):
                 verify_requests.append(url.path)
                 route.abort()
-            elif route.request.method != "GET" and (url.path.endswith("/live-preview") or url.path.endswith("/live-preview-v2") or "/live-consents" in url.path or "/live-runs" in url.path):
+            elif route.request.method != "GET" and (url.path.endswith("/live-preview") or url.path.endswith("/live-preview-v2") or url.path.endswith("/live-preview-v3") or "/live-consents" in url.path or "/live-runs" in url.path):
                 live_mutations.append(url.path)
                 route.abort()
             elif route.request.method != "GET" and ("/crawlseo-imports" in url.path or url.path.endswith("/crawlseo-connection") or "/canonry-imports" in url.path or url.path.endswith("/canonry-connection") or "/openseo-imports" in url.path or url.path.endswith("/openseo-connection") or "/elmo-imports" in url.path or url.path.endswith("/elmo-connection") or "/stored-import-plans" in url.path or "/stored-import-runs" in url.path):
@@ -352,7 +354,7 @@ with sync_playwright() as pw:
         print("Browser S3c OpenSEO default denied: PASS (exact masked descriptor, no read controls or results, no mutation or MCP call).")
         print("Browser S3b Canonry default denied: PASS (exact masked descriptor, no read controls or results, no mutation or provider call).")
         print("Browser S4a default empty: PASS (no automatically selected source, no score/export, invalid manual UUID blocked).")
-        print("Browser S2d/S2e default denied: PASS (actual capability false, v1/v2 supported catalog, no preview/consent/launch controls, empty real runs, no verification or live mutation request).")
+        print("Browser S2d/S2e/S2f default denied: PASS (actual capability false, v1/v2/v3 supported catalog, no preview/consent/launch controls, empty real runs, no verification or live mutation request).")
     finally:
         browser.close()
 

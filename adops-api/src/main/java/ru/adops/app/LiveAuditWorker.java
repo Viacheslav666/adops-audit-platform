@@ -21,11 +21,16 @@ import static ru.adops.domain.http.transport.GuardedHttpWalk.*;
 class LiveAuditWorker {
     private static final Logger log=LoggerFactory.getLogger(LiveAuditWorker.class);
     private final LivePilotGate gate;private final ScopeSetupGate setup;private final LiveAuditRepository repo;
-    private final ObjectMapper json;
+    private final ObjectMapper json;private final StaticLiveEvidenceRepository staticEvidence;
     private final String username,role;
     LiveAuditWorker(LivePilotGate gate,ScopeSetupGate setup,LiveAuditRepository repo,ObjectMapper json,
         @org.springframework.beans.factory.annotation.Value("${ADOPS_DEV_USERNAME:}") String username,@org.springframework.beans.factory.annotation.Value("${ADOPS_DEV_ROLE:OWNER}") String role){
-        this.gate=gate;this.setup=setup;this.repo=repo;this.json=json.copy().enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);this.username=username;this.role=role;
+        this(gate,setup,repo,json,username,role,null);
+    }
+    @org.springframework.beans.factory.annotation.Autowired
+    LiveAuditWorker(LivePilotGate gate,ScopeSetupGate setup,LiveAuditRepository repo,ObjectMapper json,
+        @org.springframework.beans.factory.annotation.Value("${ADOPS_DEV_USERNAME:}") String username,@org.springframework.beans.factory.annotation.Value("${ADOPS_DEV_ROLE:OWNER}") String role,StaticLiveEvidenceRepository staticEvidence){
+        this.staticEvidence=staticEvidence;this.gate=gate;this.setup=setup;this.repo=repo;this.json=json.copy().enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).setSerializationInclusion(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS);this.username=username;this.role=role;
     }
     private final java.util.concurrent.atomic.AtomicInteger pilotCursor=new java.util.concurrent.atomic.AtomicInteger();
     @Scheduled(fixedDelayString="${ADOPS_LIVE_V2_WORKER_DELAY_MS:200}")
@@ -48,15 +53,45 @@ class LiveAuditWorker {
         try{repo.claim(ws).ifPresent(c->process(c,gate.resolver(ws),gate.connector(ws),available));}
         catch(RuntimeException denied){log.warn("Live audit v2 queue unavailable ({})",denied.getClass().getSimpleName());}
     }
+    private final java.util.concurrent.atomic.AtomicInteger v3Cursor=new java.util.concurrent.atomic.AtomicInteger();
+    @Scheduled(fixedDelayString="${ADOPS_LIVE_V3_WORKER_DELAY_MS:200}")
+    public void tickV3(){
+        if(staticEvidence==null)return;
+        if(gate.controlledStage()){
+            var pairs=gate.v3Projects();if(pairs.isEmpty())return;
+            var pair=pairs.get(Math.floorMod(v3Cursor.getAndIncrement(),pairs.size()));UUID ws=pair.workspaceId(),p=pair.projectId();
+            if(!setup.pairEnabled(ws,p))return;
+            try{repo.claim(ws,p,LiveV3Policy.REVISION).ifPresent(c->{
+                BooleanSupplier available=()->gate.v3BoundAvailable(ws,p,c.runId())&&setup.pairEnabled(ws,p);
+                Runnable hook=()->{if(!available.getAsBoolean())throw new IllegalStateException("Static pilot authorization denied");gate.requireV3Bound(ws,p,c.runId());};
+                process(c,gate.resolver(ws,hook),gate.connector(ws,hook),available);
+            });}catch(RuntimeException denied){log.warn("Staging static pilot queue unavailable ({})",denied.getClass().getSimpleName());}
+            return;
+        }
+        if(username.isBlank()||!"OWNER".equals(role))return;
+        UUID ws=PlanOnlyService.workspaceFor(username);BooleanSupplier available=()->gate.v3Available(ws)&&setup.enabled(ws);
+        if(!available.getAsBoolean())return;
+        try{repo.claim(ws,LiveV3Policy.REVISION).ifPresent(c->process(c,gate.resolver(ws),gate.connector(ws),available));}
+        catch(RuntimeException denied){log.warn("Live audit v3 queue unavailable ({})",denied.getClass().getSimpleName());}
+    }
+    private record StaticObservation(UUID evidenceId,StaticHtmlEvidence.Result facts){}
     /** Test-only seam is supplied fake or loopback adapters in test code; no request payload can select it. */
     void process(LiveAuditRepository.Claim claim,Resolver resolver,PinnedConnector connector,BooleanSupplier available){
         try{
             var compiler=new LiveV2PolicyCompiler();
-            List<RuleRow> rows=json.readValue(claim.rulePolicyJson(),new TypeReference<>(){});
+            boolean v3=LiveV3Policy.REVISION.equals(claim.quotaRevision());
+            if(v3&&staticEvidence==null)throw new IllegalStateException("Static repository missing");
+            var allRows=json.readTree(claim.rulePolicyJson());
             List<RootRow> roots=json.readValue(claim.acquisitionRootsJson(),new TypeReference<>(){});
+            var baseRows=new ArrayList<RuleRow>();
+            for(var r:allRows)if(!v3||!LiveV3Policy.STATIC.contains(r.path("ruleId").asText()))baseRows.add(json.treeToValue(r,RuleRow.class));
             var input=new Input(claim.workspaceId(),claim.projectId(),claim.scopeVersionId(),claim.scopeSha256(),claim.configVersionId(),claim.catalogVersion(),
-                Set.copyOf(claim.scopeUrls()),Set.copyOf(claim.selectedRuleIds()),rows.stream().map(RuleRow::policy).filter(Objects::nonNull).toList());
-            Frozen frozen=compiler.restore(input,rows,roots);
+                Set.copyOf(claim.scopeUrls()),Set.copyOf(claim.selectedRuleIds()),baseRows.stream().map(RuleRow::policy).filter(Objects::nonNull).toList());
+            final LiveV3Policy.Frozen staticPlan=v3?new LiveV3Policy(json).restore(input,allRows,roots):null;
+            Frozen frozen=v3?staticPlan.base():compiler.restore(input,baseRows,roots);
+            List<RuleRow> rows=frozen.rules();
+            var staticResults=new HashMap<String,StaticObservation>();
+            var v2Roots=frozen.acquisitionRoots().stream().map(RootRow::rootUrl).collect(java.util.stream.Collectors.toSet());
             var acquisitions=new ArrayList<AcquiredAuditEvaluator.Acquisition>();
             var planBinding=new PlanBinding(claim.workspaceId().toString(),claim.projectId().toString(),claim.runId().toString(),claim.previewSha256());
             long start=System.nanoTime();
@@ -65,7 +100,7 @@ class LiveAuditWorker {
                     Math.min(Duration.between(Instant.now(),claim.leaseUntil()).toMillis(),LiveV2PolicyCompiler.MAX_RUN_TIMEOUT_MS-(System.nanoTime()-start)/1_000_000)));
                 if(!available.getAsBoolean()||remaining<=0)break;
                 int body=repo.remainingBodyBudget(claim);if(body<=0)break;
-                var approved=compiler.guardFor(frozen,claim.runId(),claim.previewSha256(),root.ordinal(),body,remaining);
+                var approved=v3?LiveV3Policy.guardFor(staticPlan,claim.runId(),claim.previewSha256(),root.ordinal(),body,remaining):compiler.guardFor(frozen,claim.runId(),claim.previewSha256(),root.ordinal(),body,remaining);
                 var walk=repo.openWalk(claim,root.ordinal());
                 if(walk==null||!root.rootUrl().equals(walk.rootUrl())||!root.allowedUrls().equals(walk.allowedUrls())||root.maxRedirects()!=walk.maxRedirects())throw new IllegalStateException("Frozen walk mismatch");
                 var state=new IntentState(approved.limits().maxBodyBytes());
@@ -106,7 +141,19 @@ class LiveAuditWorker {
                             request.pin().toString(),redirectTarget,redirectHash,observed);
                         state.dialComplete=repo.completeDial(claim,state.dial,receipt);
                         if(!state.dialComplete)throw new Unavailable();
-                        state.observedAt=observed;state.remainingBody-=ex.bodySize();return ex;
+                        state.observedAt=observed;state.remainingBody-=ex.bodySize();
+                        if(v3&&state.hop==0&&staticPlan.byUrl().containsKey(root.rootUrl())){
+                            try{
+                                var selected=staticPlan.byUrl().get(root.rootUrl());
+                                var response=new StaticHtmlEvidence.Response(request.url().getScheme().equals("https"),ex.tlsVerified(),ex.status(),true,ex.completeBody(),
+                                    ex.headers().stream().map(h->new StaticHtmlEvidence.Header(h.name(),h.value())).toList(),ex.body());
+                                var facts=LiveV3Policy.filtered(StaticHtmlEvidence.extract(response,LiveV3Policy.extractionPolicy(selected)),selected.keySet());
+                                if(!receipt.responseBodySha256().equals(facts.bodySha256()))throw new IllegalStateException("Static body hash mismatch");
+                                UUID eid=staticEvidence.append(claim,state.dial,facts);
+                                if(eid!=null)staticResults.put(root.rootUrl(),new StaticObservation(eid,facts));
+                            }catch(RuntimeException rejected){log.warn("Static normalization unavailable ({})",rejected.getClass().getSimpleName());}
+                        }
+                        return ex;
                     }catch(Unavailable|RuntimeException ex){if(!state.dialComplete)state.dialSettled=repo.failIntent(claim,state.dial,"UNAVAILABLE");throw new Unavailable();}
                 };
                 var result=new GuardedHttpWalk(fencedDns,fencedHttp,durable).get(approved,URI.create(root.rootUrl()));
@@ -116,7 +163,7 @@ class LiveAuditWorker {
                 var observed=state.observedAt==null?Instant.now():state.observedAt;
                 var e=repo.finishWalk(claim,walk.id(),result.end().name(),observed);
                 if(e==null)throw new IllegalStateException("Live evidence fence lost");
-                acquisitions.add(new AcquiredAuditEvaluator.Acquisition(URI.create(root.rootUrl()),observed,
+                if(v2Roots.contains(root.rootUrl()))acquisitions.add(new AcquiredAuditEvaluator.Acquisition(URI.create(root.rootUrl()),observed,
                     new EvidenceBinding(planBinding,"HTTP",e.id().toString()),e.artifactSha256(),result));
             }
             var plan=compiler.materialize(frozen,claim.runId(),claim.previewSha256(),claim.startedAt(),Instant.now());
@@ -147,6 +194,24 @@ class LiveAuditWorker {
                 if((verdict==Verdict.PASS||verdict==Verdict.FAIL||verdict==Verdict.PARTIAL)&&ids.isEmpty()){verdict=Verdict.NO_DATA;complete=false;}
                 if(reasons.isEmpty())reasons.add("OBSERVATION_MISSING");
                 outcomes.add(new LiveAuditRepository.RuleOutcome(row.ruleId(),verdict.name(),complete,reasons.stream().limit(32).toList(),List.copyOf(missing),List.copyOf(ids)));
+            }
+            if(v3)for(var row:staticPlan.rules()){
+                String id=row.path("ruleId").asText();if(!LiveV3Policy.STATIC.contains(id)||row.path("policy").isNull())continue;
+                var reasons=new LinkedHashSet<String>();var failureReasons=new LinkedHashSet<String>();var missing=new TreeSet<String>(LiveV3Policy.sources(id));missing.remove("HTTP");var links=new LinkedHashSet<UUID>();
+                StaticHtmlEvidence.LocalVerdict verdict=StaticHtmlEvidence.LocalVerdict.NO_DATA;
+                for(var target:row.path("targetUrls")){
+                    var obs=staticResults.get(target.asText());
+                    if(obs==null){reasons.add("SOURCE_UNAVAILABLE");missing.add("HTTP");continue;}
+                    var f=obs.facts().findings().get(id);
+                    if(f==null){reasons.add("SOURCE_UNAVAILABLE");missing.add("HTTP");continue;}
+                    f.reasons().forEach(x->reasons.add(x.name()));f.missingSources().forEach(x->missing.add(x.name()));
+                    if(f.verdict()==StaticHtmlEvidence.LocalVerdict.FAIL){verdict=f.verdict();f.reasons().forEach(x->failureReasons.add(x.name()));links.add(obs.evidenceId());}
+                    else if(f.verdict()==StaticHtmlEvidence.LocalVerdict.PARTIAL){if(verdict!=StaticHtmlEvidence.LocalVerdict.FAIL)verdict=f.verdict();links.add(obs.evidenceId());}
+                    else missing.add("HTTP");
+                }
+                if(reasons.isEmpty())reasons.add("SOURCE_UNAVAILABLE");
+                failureReasons.addAll(reasons);
+                outcomes.add(new LiveAuditRepository.RuleOutcome(id,verdict.name(),false,List.copyOf(failureReasons),List.copyOf(missing),List.copyOf(links)));
             }
             if(!repo.finishRun(claim,outcomes))log.warn("Live audit v2 finalization rejected (fence or evidence policy)");
         }catch(Exception invalid){

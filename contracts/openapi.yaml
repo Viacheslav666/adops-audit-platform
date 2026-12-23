@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: AdOps Audit Platform
-  version: 0.17.0-s3h
-  description: Dev/test form-login and explicit staging-only OIDC. PLAN_ONLY default; synthetic pilots only in dev/test, and controlled live/provider execution only in dev/test or individually approved S5b staging pilot.
+  version: 0.18.0-s2f
+  description: Dev/test form-login and explicit staging-only OIDC. PLAN_ONLY default; explicit v3 static HTTP policy and typed first-hop evidence, no static PASS; synthetic pilots only in dev/test, and controlled live/provider execution only in dev/test or individually approved S5b staging pilot.
     Read-only S4c dashboard, local S6a/S6b stored import evaluation and owner-uploaded
     unverified GSC PAGE CSV (explicit v2 offline evidence only) and separate QUERY CSV (property-level candidates only), plus separate owner-declared GA4 session landing CSV (no rule evaluation). Ordinary staging new provider/network disabled, local offline imports allowed; S5b requires separate exact expiring admin policy, current OWNER and per-feature concrete binding. Existing API DTO/routes unchanged. No
     production deployment.
@@ -1350,6 +1350,41 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/LiveV2PreviewRequest'
+  /api/v1/projects/{id}/audit-drafts/{draftId}/live-preview-v3:
+    post:
+      operationId: previewStaticLiveAudit
+      summary: Freeze explicit v2 and six static policies and exact shared roots without network; separate owner consent
+        and launch follow
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/DraftId'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveV3Preview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiveV3PreviewRequest'
   /api/v1/projects/{id}/canonry-connection:
     get:
       operationId: getCanonryConnection
@@ -3756,6 +3791,8 @@ components:
       - blockers
       - supportedRuleIds
       - v2SupportedRuleIds
+      - v3SupportedRuleIds
+      - v3LiveHttpAvailable
       properties:
         dnsVerificationAvailable:
           type: boolean
@@ -3783,6 +3820,11 @@ components:
           - M-26
           - M-27
           - M-28
+        v3SupportedRuleIds:
+          const: ["M-01","M-02","M-03","M-04","M-08","M-10","M-15","M-21","M-26","M-27","M-28","M-37","M-48a","M-X1","X-01"]
+        v3LiveHttpAvailable:
+          type: boolean
+          description: Independent v3 feature/descriptor/owner gate, not inferred from v2 capability.
     ControlledProof:
       type: object
       additionalProperties: false
@@ -4224,8 +4266,9 @@ components:
           enum:
           - live-http-pilot-v1
           - live-http-audit-v2
+          - live-http-audit-v3
       description: Separate live graph. V1 M-08 only; V2 typed explicitly selected policies for nine HTTP/indexing
-        rules. Unsupported and missing policies NO_DATA; complete PASS+FAIL informative; explicit M04
+        rules; V3 adds six incomplete static rules. Unsupported and missing policies NO_DATA; complete PASS+FAIL informative; explicit M04
         empty alias policy only NOT_APPLICABLE, denominator excludes N/A. Provider/render/cert metadata
         gaps do not become PASS.
     LiveRunList:
@@ -4309,6 +4352,17 @@ components:
           minItems: 0
           maxItems: 32
           uniqueItems: true
+      allOf:
+      - if:
+          properties:
+            ruleId:
+              enum: ["M-15","M-21","M-37","M-48a","M-X1","X-01"]
+        then:
+          properties:
+            complete:
+              enum: [false, null]
+            verdict:
+              enum: [null, FAIL, PARTIAL, NO_DATA]
     LiveRuleList:
       type: object
       additionalProperties: false
@@ -4329,6 +4383,7 @@ components:
       oneOf:
       - $ref: '#/components/schemas/LiveEvidenceV1'
       - $ref: '#/components/schemas/LiveEvidenceV2'
+      - $ref: '#/components/schemas/LiveStaticEvidence'
     LiveEvidenceList:
       type: object
       additionalProperties: false
@@ -4341,7 +4396,7 @@ components:
           items:
             $ref: '#/components/schemas/LiveEvidence'
           minItems: 0
-          maxItems: 8
+          maxItems: 16
         total:
           type: integer
           minimum: 0
@@ -8888,6 +8943,156 @@ components:
         total:
           type: integer
           minimum: 0
+    LiveStaticPolicy: {"oneOf":[{"type":"object","additionalProperties":false,"required":["ruleId","targets"],"properties":{"ruleId":{"const":"X-01"},"targets":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["url","minHstsSeconds","requireIncludeSubdomains"],"properties":{"url":{"type":"string","format":"uri","pattern":"^https://"},"minHstsSeconds":{"type":"integer","minimum":1,"maximum":315360000},"requireIncludeSubdomains":{"type":"boolean"}}},"minItems":1,"maxItems":8,"uniqueItems":true}}},{"type":"object","additionalProperties":false,"required":["ruleId","targets"],"properties":{"ruleId":{"const":"M-X1"},"targets":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["url"],"properties":{"url":{"type":"string","format":"uri"}}},"minItems":1,"maxItems":8,"uniqueItems":true}}},{"type":"object","additionalProperties":false,"required":["ruleId","targets"],"properties":{"ruleId":{"const":"M-15"},"targets":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["url","maxCommentBytes","maxCommentBasisPoints"],"properties":{"url":{"type":"string","format":"uri"},"maxCommentBytes":{"type":"integer","minimum":0,"maximum":1048576},"maxCommentBasisPoints":{"type":"integer","minimum":0,"maximum":10000}}},"minItems":1,"maxItems":8,"uniqueItems":true}}},{"type":"object","additionalProperties":false,"required":["ruleId","targets"],"properties":{"ruleId":{"const":"M-21"},"targets":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["url"],"properties":{"url":{"type":"string","format":"uri"}}},"minItems":1,"maxItems":8,"uniqueItems":true}}},{"type":"object","additionalProperties":false,"required":["ruleId","targets"],"properties":{"ruleId":{"const":"M-37"},"targets":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["url","prohibitKeywordLists"],"properties":{"url":{"type":"string","format":"uri"},"prohibitKeywordLists":{"const":true}}},"minItems":1,"maxItems":8,"uniqueItems":true}}},{"type":"object","additionalProperties":false,"required":["ruleId","targets"],"properties":{"ruleId":{"const":"M-48a"},"targets":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["url","expectedTypes"],"properties":{"url":{"type":"string","format":"uri"},"expectedTypes":{"type":"array","items":{"enum":["Organization","BreadcrumbList"]},"minItems":1,"maxItems":2,"uniqueItems":true}}},"minItems":1,"maxItems":8,"uniqueItems":true}}}],"description":"One explicit policy per selected static rule; exact approved canonical targets, unique and sorted by URL."}
+    LiveV3PreviewRequest: {"type":"object","additionalProperties":false,"required":["policies","staticPolicies"],"properties":{"policies":{"type":"array","items":{"$ref":"#/components/schemas/LiveTypedPolicy"},"minItems":0,"maxItems":9,"uniqueItems":true},"staticPolicies":{"type":"array","items":{"$ref":"#/components/schemas/LiveStaticPolicy"},"minItems":0,"maxItems":6,"uniqueItems":true}},"anyOf":[{"properties":{"policies":{"minItems":1}}},{"properties":{"staticPolicies":{"minItems":1}}}],"description":"Explicit selected policies, at least one overall; no discovery or additional resource fetch."}
+    LiveStaticRulePolicy: {"type":"object","additionalProperties":false,"required":["ruleId","targetUrls","evaluatorRevision","requiredSources","policy"],"properties":{"ruleId":{"enum":["M-15","M-21","M-37","M-48a","M-X1","X-01"]},"targetUrls":{"type":"array","items":{"type":"string","format":"uri"},"minItems":0,"maxItems":8,"uniqueItems":true},"evaluatorRevision":{"const":"static-html-evidence-v1"},"requiredSources":{"type":"array","items":{"type":"string","minLength":1},"minItems":1,"maxItems":16,"uniqueItems":true},"policy":{"anyOf":[{"$ref":"#/components/schemas/LiveStaticPolicy"},{"type":"null"}]}}}
+    LiveStaticFinding: {"type":"object","additionalProperties":false,"required":["verdict","complete","reasons","missingSources"],"properties":{"verdict":{"enum":["FAIL","PARTIAL","NO_DATA"]},"complete":{"const":false},"reasons":{"type":"array","items":{"enum":["HSTS_MISSING","HSTS_INVALID","HSTS_MAX_AGE_BELOW_POLICY","HSTS_SUBDOMAINS_REQUIRED","HSTS_OBSERVED","HTML_BYTES_OVER_LIMIT","ICON_DECLARATIONS_OBSERVED","HTML_SIZE_OBSERVED","COMMENT_BUDGET_EXCEEDED","COMMENT_METRICS_OBSERVED","HTML_UTF8_INVALID","CHARSET_CONFLICT","CHARSET_OBSERVED","META_KEYWORD_LIST","META_KEYWORDS_OBSERVED","JSON_LD_INVALID","EXPECTED_SCHEMA_TYPE_UNCONFIRMED","SCHEMA_TYPE_OBSERVED","SOURCE_UNAVAILABLE","BODY_INCOMPLETE","UNSUPPORTED_MEDIA","PARSER_LIMIT","POLICY_MISSING"]},"minItems":1,"maxItems":1,"uniqueItems":true},"missingSources":{"type":"array","items":{"enum":["TEMPLATE_INVENTORY","RENDERED_DOM","NU_VALIDATOR","SCHEMA_VALIDATOR","ICON_HTTP_TARGETS","PRIOR_RELEASE","EXPLICIT_HSTS_SCOPE"]},"minItems":1,"maxItems":7,"uniqueItems":true}}}
+    LiveStaticResult: {"type":"object","additionalProperties":false,"required":["revision","bodyState","bodySha256","hsts","sizeIcons","comments","encoding","keywords","jsonLd","findings","parentMetricPassAuthorized"],"properties":{"revision":{"const":"static-html-evidence-v1"},"bodyState":{"enum":["COMPLETE_UTF8_HTML","INCOMPLETE","NON_HTML","NON_IDENTITY","INVALID_UTF8","UNSUPPORTED_CHARSET","INVALID_HEADERS","NON_SUCCESS"]},"bodySha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"hsts":{"type":"object","additionalProperties":false,"required":["state","localVerdict","reason","fieldCount","maxAgeSeconds","includeSubdomains"],"properties":{"state":{"enum":["OBSERVED","ABSENT","INVALID","PARTIAL","UNSUPPORTED","NO_DATA"]},"localVerdict":{"enum":["FAIL","PARTIAL","NO_DATA"]},"reason":{"enum":["HSTS_OBSERVED","HSTS_MISSING","HSTS_MAX_AGE_BELOW_POLICY","HSTS_SUBDOMAINS_REQUIRED","HSTS_INVALID","SOURCE_UNAVAILABLE","BODY_INCOMPLETE","POLICY_MISSING","PARSER_LIMIT"]},"fieldCount":{"type":"integer","minimum":0,"maximum":128},"maxAgeSeconds":{"anyOf":[{"type":"integer","minimum":0,"maximum":9007199254740991},{"type":"null"}]},"includeSubdomains":{"type":"boolean"}}},"sizeIcons":{"type":"object","additionalProperties":false,"required":["state","localVerdict","identityHtmlBytes","iconDeclarations","appleIconDeclarations","iconAvailabilityKnown"],"properties":{"state":{"enum":["OBSERVED","ABSENT","INVALID","PARTIAL","UNSUPPORTED","NO_DATA"]},"localVerdict":{"enum":["FAIL","PARTIAL","NO_DATA"]},"identityHtmlBytes":{"anyOf":[{"type":"integer","minimum":0,"maximum":1048576},{"type":"null"}]},"iconDeclarations":{"type":"integer","minimum":0,"maximum":10000},"appleIconDeclarations":{"type":"integer","minimum":0,"maximum":10000},"iconAvailabilityKnown":{"const":false}}},"comments":{"type":"object","additionalProperties":false,"required":["state","localVerdict","observedComments","commentBytes","bodyBytes","basisPoints"],"properties":{"state":{"enum":["OBSERVED","ABSENT","INVALID","PARTIAL","UNSUPPORTED","NO_DATA"]},"localVerdict":{"enum":["FAIL","PARTIAL","NO_DATA"]},"observedComments":{"type":"integer","minimum":0,"maximum":10000},"commentBytes":{"anyOf":[{"type":"integer","minimum":0,"maximum":1048576},{"type":"null"}]},"bodyBytes":{"anyOf":[{"type":"integer","minimum":0,"maximum":1048576},{"type":"null"}]},"basisPoints":{"anyOf":[{"type":"integer","minimum":0,"maximum":10000},{"type":"null"}]}}},"encoding":{"type":"object","additionalProperties":false,"required":["state","localVerdict","header","meta","utf8Bom","strictUtf8","charsetDeclarations","first1024","nuValidationAvailable"],"properties":{"state":{"enum":["OBSERVED","ABSENT","INVALID","PARTIAL","UNSUPPORTED","NO_DATA"]},"localVerdict":{"enum":["FAIL","PARTIAL","NO_DATA"]},"header":{"enum":["UTF8","OTHER","ABSENT","INVALID","CONFLICT"]},"meta":{"enum":["UTF8","OTHER","ABSENT","INVALID","CONFLICT"]},"utf8Bom":{"type":"boolean"},"strictUtf8":{"anyOf":[{"type":"boolean"},{"type":"null"}]},"charsetDeclarations":{"type":"integer","minimum":0,"maximum":10000},"first1024":{"type":"boolean"},"nuValidationAvailable":{"const":false}}},"keywords":{"type":"object","additionalProperties":false,"required":["state","localVerdict","tags","phrases","repeatedPhrases","largestList","manualSpamJudgmentAvailable"],"properties":{"state":{"enum":["OBSERVED","ABSENT","INVALID","PARTIAL","UNSUPPORTED","NO_DATA"]},"localVerdict":{"enum":["FAIL","PARTIAL","NO_DATA"]},"tags":{"type":"integer","minimum":0,"maximum":10000},"phrases":{"type":"integer","minimum":0,"maximum":10000},"repeatedPhrases":{"type":"integer","minimum":0,"maximum":10000},"largestList":{"type":"integer","minimum":0,"maximum":10000},"manualSpamJudgmentAvailable":{"const":false}}},"jsonLd":{"type":"object","additionalProperties":false,"required":["state","localVerdict","blocks","validBlocks","invalidBlocks","unsupportedContexts","jsonBytes","nodes","matchedExpectedTypes","externalValidationAvailable"],"properties":{"state":{"enum":["OBSERVED","ABSENT","INVALID","PARTIAL","UNSUPPORTED","NO_DATA"]},"localVerdict":{"enum":["FAIL","PARTIAL","NO_DATA"]},"blocks":{"type":"integer","minimum":0,"maximum":10000},"validBlocks":{"type":"integer","minimum":0,"maximum":10000},"invalidBlocks":{"type":"integer","minimum":0,"maximum":10000},"unsupportedContexts":{"type":"integer","minimum":0,"maximum":10000},"jsonBytes":{"type":"integer","minimum":0,"maximum":65536},"nodes":{"type":"integer","minimum":0,"maximum":10000},"matchedExpectedTypes":{"type":"array","items":{"enum":["Organization","BreadcrumbList"]},"minItems":0,"maxItems":2,"uniqueItems":true},"externalValidationAvailable":{"const":false}}},"findings":{"type":"object","minProperties":1,"maxProperties":6,"additionalProperties":false,"properties":{"M-15":{"$ref":"#/components/schemas/LiveStaticFinding"},"M-21":{"$ref":"#/components/schemas/LiveStaticFinding"},"M-37":{"$ref":"#/components/schemas/LiveStaticFinding"},"M-48a":{"$ref":"#/components/schemas/LiveStaticFinding"},"M-X1":{"$ref":"#/components/schemas/LiveStaticFinding"},"X-01":{"$ref":"#/components/schemas/LiveStaticFinding"}}},"parentMetricPassAuthorized":{"const":false}}}
+    LiveStaticFacts: {"type":"object","additionalProperties":false,"required":["rootOrdinal","hopIndex","walkId","dialIntentId","targetUrl","bodySha256","bodyBytes","status","tlsVerified","bodyComplete","facts"],"properties":{"rootOrdinal":{"type":"integer","minimum":1,"maximum":8},"hopIndex":{"const":0},"walkId":{"type":"string","format":"uuid"},"dialIntentId":{"type":"string","format":"uuid"},"targetUrl":{"type":"string","format":"uri"},"bodySha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"bodyBytes":{"type":"integer","minimum":0,"maximum":1048576},"status":{"type":"integer","minimum":200,"maximum":599},"tlsVerified":{"type":"boolean"},"bodyComplete":{"type":"boolean"},"facts":{"$ref":"#/components/schemas/LiveStaticResult"}},"description":"Exact committed first-hop DIAL of approved target; normalized enum/count/hash only."}
+    LiveStaticEvidence: {"type":"object","additionalProperties":false,"required":["evidenceId","ruleId","ruleIds","source","observedAt","fetchedAt","artifactSha256","artifactType","artifactBytes","normalizerRevision","staticFacts"],"properties":{"evidenceId":{"type":"string","format":"uuid"},"ruleId":{"anyOf":[{"enum":["M-15","M-21","M-37","M-48a","M-X1","X-01"]},{"type":"null"}]},"ruleIds":{"type":"array","items":{"enum":["M-15","M-21","M-37","M-48a","M-X1","X-01"]},"minItems":0,"maxItems":6,"uniqueItems":true},"source":{"const":"HTTP_STATIC"},"observedAt":{"type":"string","format":"date-time"},"fetchedAt":{"type":"string","format":"date-time"},"artifactSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"artifactType":{"const":"JSON"},"artifactBytes":{"type":"integer","minimum":1,"maximum":65536},"normalizerRevision":{"const":"static-html-evidence-v1"},"staticFacts":{"$ref":"#/components/schemas/LiveStaticFacts"}},"description":"Shared append-only static evidence, canonical artifact digest distinct from body SHA; no raw HTML/header/contents."}
+    LiveV3Preview:
+      type: object
+      additionalProperties: false
+      required:
+      - previewId
+      - previewSha256
+      - draftId
+      - scopeVersionId
+      - scopeSha256
+      - configVersionId
+      - catalogVersionId
+      - ruleIds
+      - supportedRuleIds
+      - unsupportedRuleIds
+      - targets
+      - missingUrl
+      - proofs
+      - limits
+      - expectedMaxRequests
+      - expectedMaxDnsQueries
+      - expiresAt
+      - eligible
+      - blockers
+      - estimatedMaxCost
+      - currency
+      - quotaRevision
+      - rulePolicy
+      - acquisitionRoots
+      properties:
+        previewId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        previewSha256:
+          anyOf:
+          - type: string
+            pattern: ^[0-9a-f]{64}$
+          - type: 'null'
+        draftId:
+          type: string
+          format: uuid
+        scopeVersionId:
+          type: string
+          format: uuid
+        scopeSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        configVersionId:
+          type: string
+          format: uuid
+        catalogVersionId:
+          type: string
+          minLength: 1
+        ruleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 0
+          maxItems: 184
+          uniqueItems: true
+        supportedRuleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 0
+          maxItems: 184
+          uniqueItems: true
+        unsupportedRuleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 0
+          maxItems: 184
+          uniqueItems: true
+        targets:
+          type: array
+          items:
+            type: string
+            format: uri
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+        missingUrl:
+          type: 'null'
+        proofs:
+          type: array
+          items:
+            $ref: '#/components/schemas/LiveProofBinding'
+          minItems: 0
+          maxItems: 100
+        limits:
+          $ref: '#/components/schemas/LivePilotLimits'
+        expectedMaxRequests:
+          type: integer
+          minimum: 1
+          maximum: 32
+        expectedMaxDnsQueries:
+          type: integer
+          minimum: 2
+          maximum: 64
+        expiresAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        eligible:
+          type: boolean
+        blockers:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          minItems: 0
+          maxItems: 32
+          uniqueItems: true
+        estimatedMaxCost:
+          const: 0
+        currency:
+          const: USD
+        quotaRevision:
+          const: live-http-audit-v3
+        rulePolicy:
+          type: array
+          items:
+            oneOf:
+            - $ref: '#/components/schemas/LiveV2RulePolicy'
+            - $ref: '#/components/schemas/LiveStaticRulePolicy'
+          minItems: 1
+          maxItems: 184
+        acquisitionRoots:
+          type: array
+          items:
+            $ref: '#/components/schemas/LiveV2AcquisitionRoot'
+          minItems: 1
+          maxItems: 8
+      description: Explicit owner policy only, exact current scope, no network during preview. Maximum
+        eight distinct shared acquisition roots, per-walk exact allowlist (no discovery), 32 GET, 64 wire
+        DNS questions, 4 MiB aggregate body, 1 MiB per exchange, 120s per run, 30s per walk. Missing selected
+        policies honest NO_DATA; M04 explicit empty pairs N/A if other acquisition root exists. Static policy applies only to first exact root response, no additional resource acquisition; six static rules never PASS. Provider dependencies remain missing unless actual trusted evidence available.
   parameters:
     WorkspaceId:
       name: X-Workspace-Id

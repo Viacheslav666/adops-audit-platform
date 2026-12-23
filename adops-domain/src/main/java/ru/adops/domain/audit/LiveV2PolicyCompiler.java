@@ -51,9 +51,12 @@ public final class LiveV2PolicyCompiler {
     }
     private static final class Root { String destination;boolean knownMissing; }
     /** Normalize selected policy rows, exact root allowlists, and deterministic auxiliary digest. */
-    public Frozen freeze(Input input){
+    public Frozen freeze(Input input){return freeze(input,false);}
+    /** v3 shares acquisition roots with independently validated static policies. */
+    public Frozen freezeShared(Input input){return freeze(input,true);}
+    private Frozen freeze(Input input,boolean shared){
         Objects.requireNonNull(input);
-        if(input.approvedUrls().isEmpty()||input.approvedUrls().size()>100||input.selectedRuleIds().isEmpty()||input.selectedRuleIds().size()>184||input.policies().isEmpty()||input.policies().size()>SUPPORTED.size())bad("Policy inventory limit");
+        if(input.approvedUrls().isEmpty()||input.approvedUrls().size()>100||input.selectedRuleIds().isEmpty()||input.selectedRuleIds().size()>184||(!shared&&input.policies().isEmpty())||input.policies().size()>SUPPORTED.size())bad("Policy inventory limit");
         input.approvedUrls().forEach(LiveV2PolicyCompiler::uri);input.selectedRuleIds().forEach(LiveV2PolicyCompiler::token);
         var requested=new TreeMap<String,PolicyInput>();
         for(var p:input.policies()){
@@ -66,7 +69,7 @@ public final class LiveV2PolicyCompiler {
             var targets=new TreeSet<String>();PolicyInput normalized=normalize(input,p,targets,roots);
             rows.add(new RuleRow(id,List.copyOf(targets),AcquiredAuditEvaluator.REVISION,sources(id,id.equals("M-04")&&normalized.pairs().isEmpty()),normalized));
         }
-        if(roots.isEmpty()||roots.size()>MAX_ROOTS)bad("Need 1..8 independent acquisition roots");
+        if((!shared&&roots.isEmpty())||roots.size()>MAX_ROOTS)bad("Need 1..8 independent acquisition roots");
         var rootRows=new ArrayList<RootRow>();int ordinal=0;
         for(var entry:roots.entrySet()){
             String root=entry.getKey(),dest=entry.getValue().destination;
