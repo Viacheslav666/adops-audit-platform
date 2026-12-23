@@ -19,7 +19,7 @@ import org.springframework.mock.web.MockHttpSession;
 import java.nio.file.Path;
 
 @Testcontainers(disabledWithoutDocker=true)
-@SpringBootTest(properties={"ADOPS_DEV_USERNAME=s0-test-viewer","ADOPS_DEV_PASSWORD=test-password-1234"})
+@SpringBootTest(properties={"ADOPS_DEV_ROLE=VIEWER","ADOPS_DEV_USERNAME=s0-test-viewer","ADOPS_DEV_PASSWORD=test-password-1234"})
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
 class CatalogIntegrationTest {

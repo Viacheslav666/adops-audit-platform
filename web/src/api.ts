@@ -1,5 +1,30 @@
 import {parseCatalog,parseSession} from './model';
-export class ApiError extends Error{constructor(public readonly status:number){super('HTTP '+status)}}
-export async function fetchJson(path:string,signal:AbortSignal):Promise<unknown>{const response=await fetch(path,{credentials:'same-origin',headers:{Accept:'application/json'},cache:'no-store',signal});if(!response.ok)throw new ApiError(response.status);if(!response.headers.get('content-type')?.includes('application/json'))throw Error('Сервис вернул не JSON');return response.json() as Promise<unknown>}
+export class ApiError extends Error{constructor(public readonly status:number,public readonly problemCode?:string){super('HTTP '+status)}}
+function isRecord(value:unknown):value is Record<string,unknown>{return typeof value==='object'&&value!==null&&!Array.isArray(value)}
+async function decode(response:Response):Promise<unknown>{
+ if(!response.ok){
+  let problemCode:string|undefined;
+  if(response.headers.get('content-type')?.includes('json')){
+   try{const p:unknown=await response.json();if(isRecord(p)&&typeof p.code==='string')problemCode=p.code;}catch{/* HTTP status remains authoritative */}
+  }
+  throw new ApiError(response.status,problemCode);
+ }
+ if(!response.headers.get('content-type')?.includes('application/json'))throw Error('Сервис вернул не JSON');
+ return response.json() as Promise<unknown>;
+}
+function workspaceHeaders(workspaceId?:string):Record<string,string>{if(workspaceId===undefined)return {};if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(workspaceId))throw Error('Некорректная рабочая область');return {'X-Workspace-Id':workspaceId}}
+function ensureApiPath(path:string){if(!path.startsWith('/api/v1/')||path.startsWith('//')||path.includes('\\'))throw Error('Некорректный адрес API')}
+export async function fetchJson(path:string,signal:AbortSignal,workspaceId?:string):Promise<unknown>{
+ ensureApiPath(path);return decode(await fetch(path,{credentials:'same-origin',headers:{Accept:'application/json',...workspaceHeaders(workspaceId)},cache:'no-store',signal}));
+}
+export async function postJson(path:string,body:unknown,signal:AbortSignal,idempotencyKey?:string,workspaceId?:string):Promise<unknown>{
+ ensureApiPath(path);
+ const csrf=await fetchJson('/api/v1/csrf',signal);
+ if(!isRecord(csrf)||typeof csrf.headerName!=='string'||!['x-csrf-token','x-xsrf-token'].includes(csrf.headerName.toLowerCase())||typeof csrf.token!=='string'||!csrf.token||typeof csrf.parameterName!=='string')throw Error('Некорректный CSRF ответ');
+ if(idempotencyKey!==undefined&&!/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey))throw Error('Некорректный ключ идемпотентности');
+ const headers=new Headers({Accept:'application/json','Content-Type':'application/json',...workspaceHeaders(workspaceId),[csrf.headerName]:csrf.token});
+ if(idempotencyKey)headers.set('Idempotency-Key',idempotencyKey);
+ return decode(await fetch(path,{method:'POST',headers,body:JSON.stringify(body),credentials:'same-origin',cache:'no-store',signal}));
+}
 export async function loadData(signal:AbortSignal){const session=parseSession(await fetchJson('/api/v1/me',signal));const catalog=parseCatalog(await fetchJson('/api/v1/catalog/versions/current/rules',signal));return{session,catalog}}
-export function errorMessage(e:unknown){if(e instanceof ApiError){if(e.status===401)return 'Войдите в систему, чтобы открыть каталог.';if(e.status===403)return 'Недостаточно прав для просмотра каталога.';if(e.status===503)return 'Сервис временно недоступен. Повторите запрос позже.';return 'Не удалось получить данные (HTTP '+e.status+').'}return 'Не удалось получить или проверить данные сервера. Повторите запрос.'}
+export function errorMessage(e:unknown){if(e instanceof ApiError){if(e.status===401)return 'Войдите в систему, чтобы продолжить.';if(e.status===403)return 'Недостаточно прав для этого действия или сессия изменилась.';if(e.status===404)return 'Объект не найден или недоступен в выбранной рабочей области.';if(e.status===409)return 'Данные изменились или действие конфликтует с предыдущим. Проверьте актуальные данные.';if(e.status===422||e.status===400)return 'Проверьте параметры: сервер отклонил запрос.';if(e.status===503)return 'Сервис временно недоступен. Повторите запрос позже.';return 'Не удалось получить данные (HTTP '+e.status+').'}return 'Не удалось получить или проверить данные сервера. Повторите запрос.'}

@@ -26,19 +26,27 @@ class SecurityConfig {
         String password=env.getProperty("ADOPS_DEV_PASSWORD","");
         if (user.isBlank() || password.length()<12)
             throw new IllegalStateException("Explicit dev bootstrap username/password required (password minimum 12 characters)");
+        var role=env.getProperty("ADOPS_DEV_ROLE","OWNER");
+        if (!role.equals("OWNER") && !role.equals("VIEWER")) throw new IllegalStateException("Unsupported S1a bootstrap role");
         var encoder=new BCryptPasswordEncoder();
         return new InMemoryUserDetailsManager(User.withUsername(user)
-            .password("{bcrypt}" + encoder.encode(password)).roles("VIEWER").build());
+            .password("{bcrypt}" + encoder.encode(password)).roles(role).build());
     }
 
     @Bean SecurityFilterChain web(HttpSecurity http) throws Exception {
         http.authorizeHttpRequests(auth -> auth
             .requestMatchers("/login","/error","/actuator/health","/actuator/health/**").permitAll()
-            .requestMatchers("/api/v1/**").hasRole("VIEWER")
+            .requestMatchers("/api/v1/**").hasAnyRole("OWNER","VIEWER")
             .anyRequest().denyAll())
             .exceptionHandling(e -> e.defaultAuthenticationEntryPointFor(
                 new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),new AntPathRequestMatcher("/api/**")))
-            .formLogin(f -> f.defaultSuccessUrl("/",true).permitAll())
+            // Explicit relative Location prevents redirects to a reverse proxy upstream
+            // host. No request parameter or untrusted forwarded header is used.
+            .formLogin(f -> f
+                .successHandler((req,res,auth)->{res.setStatus(302);res.setHeader("Location","/");})
+                .failureHandler((req,res,error)->{res.setStatus(302);res.setHeader("Location","/login?error");})
+                .permitAll())
+            .logout(l -> l.logoutSuccessHandler((req,res,auth)->{res.setStatus(302);res.setHeader("Location","/login?logout");}))
             .requestCache(c -> c.disable());
         // CSRF protection stays enabled, including the default form-login and logout requests.
         return http.build();
