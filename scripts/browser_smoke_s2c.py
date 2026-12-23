@@ -91,6 +91,24 @@ def assert_default_crawlseo_denied(page, project_id):
     expect(panel.get_by_text("Импортов CrawlSEO пока нет.", exact=True)).to_be_visible(timeout=20000)
     assert read(page, project_id, "crawlseo-imports") == {"items": [], "total": 0}
 
+def assert_default_dashboard_empty(page):
+    dashboard = page.get_by_role("region", name="Сводный аудит", exact=True)
+    expect(dashboard).to_be_visible(timeout=20000)
+    dashboard.get_by_role("button", name="Открыть сводный аудит", exact=True).click()
+    live = dashboard.get_by_role("combobox", name="Терминальный HTTP-запуск", exact=True)
+    provider = dashboard.get_by_role("combobox", name="Завершённый импорт CrawlSEO (необязательно)", exact=True)
+    expect(live).to_have_value("")
+    expect(provider).to_have_value("")
+    assemble = dashboard.get_by_role("button", name="Собрать сводку из выбранных данных", exact=True)
+    expect(assemble).to_be_disabled()
+    expect(dashboard.get_by_text("Сводка не собрана. Нет данных для оценки.", exact=True)).to_be_visible()
+    expect(dashboard.get_by_role("button", name="Скачать JSON-снимок сводного аудита", exact=True)).to_have_count(0)
+    live.select_option(value="__manual")
+    dashboard.get_by_label("Точный ID источника (Терминальный HTTP-запуск)", exact=True).fill("not-a-uuid")
+    expect(assemble).to_be_disabled()
+    live.select_option(value="")
+    dashboard.get_by_role("button", name="Закрыть сводный аудит", exact=True).click()
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(**({"executable_path":browser_path} if browser_path else {}), timeout=20000)
     try:
@@ -152,6 +170,7 @@ with sync_playwright() as pw:
         initial = ready(read(page,project_id,"live-readiness"))
         assert_default_live_denied(page, project_id)
         assert_default_crawlseo_denied(page, project_id)
+        assert_default_dashboard_empty(page)
         if args.mode=="disabled":
             assert "SCOPE_SETUP_DISABLED" in initial
             expect(setup.get_by_text("Настройка отключена для этой рабочей области",exact=True)).to_be_visible()
@@ -235,8 +254,10 @@ with sync_playwright() as pw:
             print("Browser S2c enabled: PASS (no verification, pending scope, zero-cost immutable PREPARATION_ONLY draft, historical config, revoke, no authority, 390px).")
         assert_default_live_denied(page, project_id)
         assert_default_crawlseo_denied(page, project_id)
+        assert_default_dashboard_empty(page)
         assert not blocked and not verify_requests and not live_mutations and not crawlseo_mutations, f"Unexpected origins/verifier/live/import calls: {blocked}, {verify_requests}, {live_mutations}, {crawlseo_mutations}"
         print("Browser S3a default denied: PASS (masked unavailable connection, no import controls or results, no mutation or provider call).")
+        print("Browser S4a default empty: PASS (no automatically selected source, no score/export, invalid manual UUID blocked).")
         print("Browser S2d/S2e default denied: PASS (actual capability false, v1/v2 supported catalog, no preview/consent/launch controls, empty real runs, no verification or live mutation request).")
     finally:
         browser.close()
