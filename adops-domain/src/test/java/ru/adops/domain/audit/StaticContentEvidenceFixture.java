@@ -69,6 +69,7 @@ public final class StaticContentEvidenceFixture {
             +"<a href='mailto:Case%2Btag@example.com'> E</a><a href='mailto:case+tag@example.com'>F</a><a href='mailto:Case+tag@example.com?subject=x'>G</a><a href='mailto:no-at'>H</a>",p);
         eq(new ContactFacts(4,1,1,1,1),r.telephone());eq(new ContactFacts(4,1,1,1,1),r.mailto());verdict(r,"M-54",LocalVerdict.PARTIAL);verdict(r,"M-55",LocalVerdict.PARTIAL);
         check(!r.toString().contains("202555"));check(!r.toString().contains("example.com"));
+        throwsIllegal(()->canonicalMailtoSha256("mailto:a@\u212A.example"));throwsIllegal(()->canonicalMailtoSha256("mailto:a@%E2%84%AA.example"));
         throwsIllegal(()->canonicalMailtoSha256("mailto:a@example.com/path"));throwsIllegal(()->canonicalMailtoSha256("mailto:a@example.com:443"));
         throwsIllegal(()->canonicalMailtoSha256("mailto:a@example.com%3Fquery"));throwsIllegal(()->canonicalMailtoSha256("mailto:a@example.com%23fragment"));
         throwsIllegal(()->canonicalTelephoneSha256("tel:5551234"));throwsIllegal(()->canonicalMailtoSha256("mailto:test@example.com?body=private"));

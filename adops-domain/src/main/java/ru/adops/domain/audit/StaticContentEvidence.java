@@ -520,7 +520,7 @@ public final class StaticContentEvidence {
         if(raw==null||raw.contains("?")||raw.contains("&")||raw.contains(",")||raw.contains(";"))return new ContactValue(RefState.UNSUPPORTED,null);
         Decoded d=percent(raw);if(d.state()!=RefState.VALID)return new ContactValue(d.state(),null);
         String v=d.text();int at=v.lastIndexOf('@');if(at<1||at!=v.indexOf('@'))return new ContactValue(RefState.INVALID,null);
-        String local=v.substring(0,at),domain=v.substring(at+1).toLowerCase(Locale.ROOT);
+        String local=v.substring(0,at),rawDomain=v.substring(at+1);if(rawDomain.chars().anyMatch(c->c>127))return new ContactValue(RefState.UNSUPPORTED,null);String domain=rawDomain.toLowerCase(Locale.ROOT);
         if(local.length()>64||!local.matches("[A-Za-z0-9!#$%&'*+/=^_{|}~.-]+")||local.startsWith(".")||local.endsWith(".")||local.contains("..")
             ||!Objects.equals("https://"+domain,origin(parseUri("https://"+domain))))return new ContactValue(RefState.UNSUPPORTED,null);
         return new ContactValue(RefState.VALID,"mailto:"+local+"@"+domain);

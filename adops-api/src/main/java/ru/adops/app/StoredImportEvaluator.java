@@ -127,7 +127,7 @@ final class StoredImportEvaluator {
     private static String nullableText(JsonNode o,String key){var v=field(o,key);return v.isNull()?null:str(o,key);}
     private static boolean full28(SourceSnapshot s){return s.startDate()!=null&&s.endDate()!=null&&java.time.temporal.ChronoUnit.DAYS.between(s.startDate(),s.endDate())==27;}
     private static final List<String> QUERY_MISSING=List.of("VERIFIED_GSC","QUERY_PAGE_REPORT","PEER_CTR","CURRENT_RANK","COMPARABLE_PERIODS");
-    private static final List<String> LANDING_MISSING=List.of("VERIFIED_GA4","POPULATION_COVERAGE","SEO_ATTRIBUTION","GSC");
+    private static final List<String> LANDING_MISSING=List.of("VERIFIED_GA4","POPULATION_COVERAGE","SEO_ATTRIBUTION","GSC","EVENT_CALENDAR");
     private static Outcome analyticsNoData(String id,List<String> missing){var m=new ArrayList<>(missing);m.add("FRESH_COMPATIBLE_IMPORT");return outcome(id,"COMPLETED","NO_DATA",List.of("SOURCE_MISSING_OR_STALE"),m,List.of(),List.of());}
     private static Outcome queryOutcome(Analytics a){
         if(a==null||!a.fresh()||!"WEB".equals(a.snapshot().searchType())||!"OVERALL".equals(a.snapshot().scope())||!full28(a.snapshot())||!Boolean.TRUE.equals(a.snapshot().ownerDeclaredFinal()))return analyticsNoData("N-07",QUERY_MISSING);
