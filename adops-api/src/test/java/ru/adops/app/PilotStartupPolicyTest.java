@@ -53,4 +53,13 @@ class PilotStartupPolicyTest {
         Files.setPosixFilePermissions(f,PosixFilePermissions.fromString("rw-------"));Files.writeString(f,policy(Instant.now().plusSeconds(600)));
         Files.setPosixFilePermissions(f,PosixFilePermissions.fromString("r--r--r--"));assertFalse(policy.stillSame());
     }
+    @Test void v3AloneForbiddenInOrdinaryStaging(){
+        var e=new MockEnvironment().withProperty("ADOPS_STAGING_WORKSPACE_IDS",ws.toString())
+            .withProperty("ADOPS_OIDC_ISSUER_URI","https://issuer.example.com/realm").withProperty("ADOPS_OIDC_CLIENT_ID","fixture-client")
+            .withProperty("ADOPS_OIDC_CLIENT_SECRET","fixture-secret").withProperty("ADOPS_PUBLIC_BASE_URL","https://stage.example.com")
+            .withProperty("spring.datasource.username","adops_runtime").withProperty("spring.flyway.enabled","false").withProperty("server.servlet.session.cookie.secure","true");
+        e.setActiveProfiles("staging");assertTrue(new AdopsRuntimeMode(e).staging());
+        assertThrows(IllegalStateException.class,()->new AdopsRuntimeMode(e.withProperty("ADOPS_LIVE_V3_ENABLED","true")));
+        assertNotEquals(LivePilotGate.liveDescriptor(digest),LivePilotGate.v3Descriptor(digest));
+    }
 }

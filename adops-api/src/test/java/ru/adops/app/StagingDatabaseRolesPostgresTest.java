@@ -66,6 +66,8 @@ class StagingDatabaseRolesPostgresTest {
         seedQueryBeforeV021(ownerSource);
         assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("21").load().migrate();
+        assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
+        Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("22").load().migrate();
         // Run exact grant script twice to confirm repeatable privilege reconciliation.
         execute(migratorSource,read("grants.sql"));execute(migratorSource,read("grants.sql"));runtime=new JdbcTemplate(runtimeSource);tx=new TransactionTemplate(new DataSourceTransactionManager(runtimeSource));
         principal=principal(ISSUER,SUB);provision(ws1,principal,"OWNER","Lab One");provision(ws2,principal,"VIEWER","Lab Two",true); // explicit owner creates second workspace, then viewer separately
@@ -123,7 +125,7 @@ class StagingDatabaseRolesPostgresTest {
         assertTrue(runtime.queryForObject("SELECT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication FROM pg_roles WHERE rolname=current_user",Boolean.class));
         assertFalse(runtime.queryForObject("SELECT pg_has_role(current_user,'adops_owner','MEMBER')",Boolean.class));assertFalse(runtime.queryForObject("SELECT has_schema_privilege(current_user,'public','CREATE') OR has_database_privilege(current_user,current_database(),'CREATE,TEMP')",Boolean.class));
         assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles r ON r.oid=c.relowner WHERE n.nspname='public' AND c.relkind='r' AND r.rolname<>'adops_owner'",Integer.class));
-        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(20,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
+        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(21,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
         for(String sql:List.of("CREATE TABLE public.forbidden(id int)","CREATE TEMP TABLE forbidden(id int)","CREATE SCHEMA forbidden","CREATE ROLE forbidden","SET ROLE adops_owner","ALTER TABLE s1_workspace DISABLE ROW LEVEL SECURITY","TRUNCATE s1_workspace","DELETE FROM catalog_rule","INSERT INTO catalog_version(version,source_sha256,rule_count) VALUES('bad','"+HASH+"',184)"))assertThrows(DataAccessException.class,()->runtime.execute(sql),sql);
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("INSERT INTO s1_member(workspace_id,principal,role) VALUES(?,?,'OWNER')",ws1,"oidc:"+HASH)));
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("UPDATE s1_member SET role='OWNER' WHERE principal=?",principal)));
@@ -367,6 +369,94 @@ class StagingDatabaseRolesPostgresTest {
         assertEquals(imported,repo.confirm(ws1,project,principal,preview.previewId(),preview.previewHash(),key));assertEquals("GA4_LANDING_PREVIEW_STALE",assertThrows(Ga4LandingImportRepository.Problem.class,()->repo.confirm(ws1,project,principal,max.previewId(),max.previewHash(),UUID.randomUUID().toString())).code());
         assertEquals(1,repo.listImports(ws1,project,viewer).total());assertEquals(0,in(ws2,()->runtime.queryForObject("SELECT count(*)::int FROM s3_ga4_landing_preview",Integer.class)));assertEquals(0,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3_gsc_page_import WHERE project_id=?",Integer.class,project)));assertEquals(0,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3_gsc_query_import WHERE project_id=?",Integer.class,project)));
         for(String sql:List.of("UPDATE s3_ga4_landing_preview SET receipt='{}'","DELETE FROM s3_ga4_landing_import","TRUNCATE s3_ga4_landing_preview"))assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update(sql)));
+    }
+    @Test void v022StaticSharedRedirectRequiresActualMirrorSourceAndExactDestination()throws Exception{
+        UUID project=UUID.randomUUID(),config=UUID.randomUUID();
+        in(ws1,()->{runtime.update("INSERT INTO s1_project(workspace_id,id,name) VALUES(?,?,'V3 topology fixture')",ws1,project);runtime.update("INSERT INTO s1_config(workspace_id,project_id,id,version,payload) VALUES(?,?,?,1,'{\"siteUrl\":\"https://example.com/\"}')",ws1,project,config);runtime.update("UPDATE s1_project SET current_config_id=? WHERE workspace_id=? AND id=?",config,ws1,project);return true;});
+        var scopes=new DomainScopeRepository(runtime,new ObjectMapper());
+        var main=in(ws1,()->scopes.createClaim(ws1,project,principal,"example.com"));
+        var www=in(ws1,()->scopes.createClaim(ws1,project,principal,"www.example.com"));
+        String canonical="https://example.com/",mirror="http://example.com/",other="http://www.example.com/",fourth="https://www.example.com/";
+        in(ws1,()->scopes.createScope(ws1,project,principal,List.of(new DomainScopeRepository.Target(canonical,main.id(),null),new DomainScopeRepository.Target(mirror,main.id(),null),new DomainScopeRepository.Target(other,www.id(),null),new DomainScopeRepository.Target(fourth,www.id(),null))));
+        UUID scope=in(ws1,()->runtime.queryForObject("SELECT id FROM s2_scope_version WHERE workspace_id=? AND project_id=?",UUID.class,ws1,project));
+        var json=new ObjectMapper();
+        String draft=json.writeValueAsString(Map.of("workspace_id",ws1,"project_id",project,"scope_version_id",scope,"selected_rule_ids",List.of("M-01","M-X1")));
+        String rules="""
+              [{"ruleId":"M-01","targetUrls":["http://example.com/","http://www.example.com/","https://example.com/","https://www.example.com/"],"evaluatorRevision":"acquired-audit-v1","requiredSources":["HTTP"],"policy":{"canonicalUrl":"https://example.com/","mirrorUrls":["http://example.com/","http://www.example.com/","https://www.example.com/"]}},
+               {"ruleId":"M-X1","targetUrls":["http://example.com/","https://example.com/"],"evaluatorRevision":"static-html-evidence-v1","requiredSources":["HTTP"],"policy":{"ruleId":"M-X1","targets":[{"url":"http://example.com/"},{"url":"https://example.com/"}]}}]
+              """;
+        String roots="""
+              [{"ordinal":1,"rootUrl":"http://example.com/","allowedUrls":["http://example.com/","https://example.com/"],"maxRedirects":3},
+               {"ordinal":2,"rootUrl":"http://www.example.com/","allowedUrls":["http://www.example.com/","https://example.com/"],"maxRedirects":3},
+               {"ordinal":3,"rootUrl":"https://example.com/","allowedUrls":["https://example.com/"],"maxRedirects":0},
+               {"ordinal":4,"rootUrl":"https://www.example.com/","allowedUrls":["https://example.com/","https://www.example.com/"],"maxRedirects":3}]
+              """;
+        String sql="SELECT s2e_validate_preview(jsonb_populate_record(NULL::s2_live_preview,?::jsonb),jsonb_populate_record(NULL::s2_future_audit_draft,?::jsonb))";
+        var preview=json.createObjectNode();preview.put("quota_revision","live-http-audit-v3");preview.set("rule_policy",json.readTree(rules));preview.set("acquisition_roots",json.readTree(roots));
+        assertDoesNotThrow(()->in(ws1,()->runtime.queryForObject(sql,Object.class,preview.toString(),draft)));
+        var badCanonical=preview.deepCopy();var badRoot=(com.fasterxml.jackson.databind.node.ObjectNode)badCanonical.path("acquisition_roots").get(2);badRoot.put("maxRedirects",3);badRoot.putArray("allowedUrls").add(mirror).add(canonical);
+        assertThrows(DataAccessException.class,()->in(ws1,()->runtime.queryForObject(sql,Object.class,badCanonical.toString(),draft)));
+        var extra=preview.deepCopy();((com.fasterxml.jackson.databind.node.ArrayNode)extra.path("acquisition_roots").get(0).path("allowedUrls")).add(other);
+        assertThrows(DataAccessException.class,()->in(ws1,()->runtime.queryForObject(sql,Object.class,extra.toString(),draft)));
+        var wrong=preview.deepCopy();((com.fasterxml.jackson.databind.node.ObjectNode)wrong.path("acquisition_roots").get(0)).putArray("allowedUrls").add(mirror).add(other);
+        assertThrows(DataAccessException.class,()->in(ws1,()->runtime.queryForObject(sql,Object.class,wrong.toString(),draft)));
+    }
+    @Test void v022StaticTypedFactsIndependentGuardAndRestrictedPrivileges()throws Exception{
+        byte[] body="<html><head><meta name=\"keywords\" content=\"seo, test\"><script type=\"application/ld+json\">{bad}</script></head><!-- private comment --></html>".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var policy=new ru.adops.domain.audit.StaticHtmlEvidence.Policy(31536000L,true,0,0,true,Set.of(ru.adops.domain.audit.StaticHtmlEvidence.SchemaType.Organization));
+        var facts=ru.adops.domain.audit.StaticHtmlEvidence.extract(new ru.adops.domain.audit.StaticHtmlEvidence.Response(true,true,200,true,true,List.of(
+            new ru.adops.domain.audit.StaticHtmlEvidence.Header("Content-Type","text/html; charset=UTF-8"),
+            new ru.adops.domain.audit.StaticHtmlEvidence.Header("Strict-Transport-Security","max-age=1")),body),policy);
+        var json=new ObjectMapper();String payload=json.writeValueAsString(facts);
+        String policies="""
+            [{"ruleId":"X-01","target":{"url":"https://example.com/","minHstsSeconds":31536000,"requireIncludeSubdomains":true}},
+             {"ruleId":"M-X1","target":{"url":"https://example.com/"}},{"ruleId":"M-15","target":{"url":"https://example.com/","maxCommentBytes":0,"maxCommentBasisPoints":0}},
+             {"ruleId":"M-21","target":{"url":"https://example.com/"}},{"ruleId":"M-37","target":{"url":"https://example.com/","prohibitKeywordLists":true}},
+             {"ruleId":"M-48a","target":{"url":"https://example.com/","expectedTypes":["Organization"]}}]
+            """;
+        String completion=json.writeValueAsString(Map.of("receipt_sha256",facts.bodySha256(),"body_bytes",body.length,"http_status",200,"tls_verified",true,"complete_body",true));
+        String sql="SELECT s2f_validate_facts(?::jsonb,?::jsonb,jsonb_populate_record(NULL::s2_live_v2_completion,?::jsonb),true)";
+        assertDoesNotThrow(()->runtime.queryForObject(sql,Object.class,payload,policies,completion));
+        assertEquals(ru.adops.domain.audit.StaticHtmlEvidence.LocalVerdict.FAIL,facts.findings().get("X-01").verdict());
+        assertEquals(ru.adops.domain.audit.StaticHtmlEvidence.LocalVerdict.FAIL,facts.findings().get("M-15").verdict());
+        assertEquals(ru.adops.domain.audit.StaticHtmlEvidence.LocalVerdict.FAIL,facts.findings().get("M-37").verdict());
+        assertEquals(ru.adops.domain.audit.StaticHtmlEvidence.LocalVerdict.FAIL,facts.findings().get("M-48a").verdict());
+        var forged=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(payload);
+        ((com.fasterxml.jackson.databind.node.ObjectNode)forged.path("keywords")).put("largestList",1);
+        assertThrows(DataAccessException.class,()->runtime.queryForObject(sql,Object.class,forged.toString(),policies,completion));
+        // A missing includeSubDomains witness needs a known max-age meeting the frozen minimum.
+        var sub=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(payload);
+        var subFacts=(com.fasterxml.jackson.databind.node.ObjectNode)sub.path("hsts");
+        subFacts.put("reason","HSTS_SUBDOMAINS_REQUIRED");
+        ((com.fasterxml.jackson.databind.node.ArrayNode)sub.path("findings").path("X-01").path("reasons")).set(0,json.getNodeFactory().textNode("HSTS_SUBDOMAINS_REQUIRED"));
+        assertThrows(DataAccessException.class,()->runtime.queryForObject(sql,Object.class,sub.toString(),policies,completion));
+        subFacts.putNull("maxAgeSeconds");
+        assertThrows(DataAccessException.class,()->runtime.queryForObject(sql,Object.class,sub.toString(),policies,completion));
+        subFacts.put("maxAgeSeconds",31536000);
+        assertDoesNotThrow(()->runtime.queryForObject(sql,Object.class,sub.toString(),policies,completion));
+        var partial=(com.fasterxml.jackson.databind.node.ObjectNode)sub.deepCopy();
+        var partialFact=(com.fasterxml.jackson.databind.node.ObjectNode)partial.path("hsts");
+        var partialFinding=(com.fasterxml.jackson.databind.node.ObjectNode)partial.path("findings").path("X-01");
+        partialFact.put("localVerdict","PARTIAL").put("reason","HSTS_OBSERVED");
+        partialFinding.put("verdict","PARTIAL");
+        ((com.fasterxml.jackson.databind.node.ArrayNode)partialFinding.path("reasons")).set(0,json.getNodeFactory().textNode("HSTS_OBSERVED"));
+        assertThrows(DataAccessException.class,()->runtime.queryForObject(sql,Object.class,partial.toString(),policies,completion));
+        partialFact.put("includeSubdomains",true);
+        assertDoesNotThrow(()->runtime.queryForObject(sql,Object.class,partial.toString(),policies,completion));
+        partialFact.put("maxAgeSeconds",1);
+        assertThrows(DataAccessException.class,()->runtime.queryForObject(sql,Object.class,partial.toString(),policies,completion));
+        partialFact.putNull("maxAgeSeconds").put("state","UNSUPPORTED").put("reason","PARSER_LIMIT");
+        ((com.fasterxml.jackson.databind.node.ArrayNode)partialFinding.path("reasons")).set(0,json.getNodeFactory().textNode("PARSER_LIMIT"));
+        assertDoesNotThrow(()->runtime.queryForObject(sql,Object.class,partial.toString(),policies,completion));
+        partialFact.put("maxAgeSeconds",31536000);
+        assertThrows(DataAccessException.class,()->runtime.queryForObject(sql,Object.class,partial.toString(),policies,completion));
+        var raw=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(payload);raw.put("rawHtml","secret");
+        assertThrows(DataAccessException.class,()->runtime.queryForObject(sql,Object.class,raw.toString(),policies,completion));
+        var fakePass=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(payload);fakePass.put("parentMetricPassAuthorized",true);
+        assertThrows(DataAccessException.class,()->runtime.queryForObject(sql,Object.class,fakePass.toString(),policies,completion));
+        assertFalse(payload.contains("private comment"));assertFalse(payload.contains("seo, test"));
+        new StagingDatabaseRoleGuard(runtime).verify();
+        for(String mutation:List.of("UPDATE s2_live_v3_static_evidence SET normalized_payload='{}'","DELETE FROM s2_live_v3_rule_evidence","TRUNCATE s2_live_v3_static_evidence"))assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update(mutation)));
     }
     @Test void exactVersionAndOpenSeoColumnGrantDriftFailsStartup(){
         var guard=new StagingDatabaseRoleGuard(runtime);guard.verify();

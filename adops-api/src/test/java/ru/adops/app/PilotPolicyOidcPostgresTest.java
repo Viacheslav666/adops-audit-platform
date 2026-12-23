@@ -129,6 +129,8 @@ class PilotPolicyOidcPostgresTest {
         String create="{\"name\":\"Pilot fixture project\",\"config\":{\"siteUrl\":\"https://example.com/\",\"market\":\"US\",\"language\":\"en\",\"device\":\"DESKTOP\",\"timezone\":\"UTC\",\"maxPages\":10,\"maxDepth\":2}}";
         var projectResponse=post(b,"/api/v1/projects",create,csrf,workspace,null);assertEquals(201,projectResponse.statusCode());
         UUID project=UUID.fromString(body(projectResponse).path("id").asText()),connector=UUID.randomUUID();
+        var v3ProjectResponse=post(b,"/api/v1/projects",create.replace("Pilot fixture project","Pilot v3 fixture project"),csrf,workspace,null);assertEquals(201,v3ProjectResponse.statusCode());
+        UUID v3Project=UUID.fromString(body(v3ProjectResponse).path("id").asText()),v3Config=UUID.fromString(body(v3ProjectResponse).path("configVersionId").asText());
         var binding=new ElmoConnector.Binding(workspace,project,connector,URI.create("https://elmo.internal:8443"),"credential1",ElmoConnector.VERSION,"org1","brand1",ElmoWorkflowFixture.promptId(),"example.com");
         String digest=ElmoGate.digest(binding,"10.1.2.3");
         var feature=PilotAuthorization.Feature.ELMO;var initial=app.getBean(PilotAuthorization.class);
@@ -139,6 +141,7 @@ class PilotPolicyOidcPostgresTest {
         var doc=json.createObjectNode();doc.put("revision","pilot-v1").put("expiresAt",Instant.now().plusSeconds(1200).toString());
         var entry=doc.putArray("entries").addObject();entry.put("workspaceId",workspace.toString()).put("projectId",project.toString());entry.putArray("ownerPrincipals").add(actor).add(viewer);String dnsDigest=LivePilotGate.dnsDescriptor("8.8.8.8","example.com","pilot-resolver","v1"),liveDigest=LivePilotGate.liveDescriptor(dnsDigest);
         entry.putObject("features").put("ELMO",digest).put("SCOPE_SETUP",PilotAuthorization.SCOPE_DIGEST).put("DNS_PROOF",dnsDigest).put("LIVE_HTTP",liveDigest);
+        String v3Digest=LivePilotGate.v3Descriptor(dnsDigest);var v3Entry=doc.withArray("entries").addObject();v3Entry.put("workspaceId",workspace.toString()).put("projectId",v3Project.toString());v3Entry.putArray("ownerPrincipals").add(actor);v3Entry.putObject("features").put("SCOPE_SETUP",PilotAuthorization.SCOPE_DIGEST).put("DNS_PROOF",dnsDigest).put("LIVE_HTTP",v3Digest);
         pilotPolicy=readOnly(temp.resolve("pilot-policy.json"),doc.toString());Path secret=readOnly(temp.resolve("elmo.key"),"elmo_fixture-123");
         int port;try(var ss=new ServerSocket(0,1,InetAddress.getByAddress(new byte[]{127,0,0,1}))){port=ss.getLocalPort();}
         origin="http://127.0.0.1:"+port;app=startApp(stageUrl,port,origin,catalogPath);
@@ -147,7 +150,7 @@ class PilotPolicyOidcPostgresTest {
         var disabledElmo=signed.http().send(HttpRequest.newBuilder(URI.create(origin+route+"/elmo-connection")).header("X-Workspace-Id",workspace.toString()).GET().build(),HttpResponse.BodyHandlers.ofString());
         assertEquals(200,disabledElmo.statusCode());assertFalse(body(disabledElmo).path("available").asBoolean());
         var disabledLive=signed.http().send(HttpRequest.newBuilder(URI.create(origin+route+"/live-capability")).header("X-Workspace-Id",workspace.toString()).GET().build(),HttpResponse.BodyHandlers.ofString());
-        assertEquals(200,disabledLive.statusCode());assertFalse(body(disabledLive).path("liveHttpAvailable").asBoolean());assertFalse(body(disabledLive).path("dnsVerificationAvailable").asBoolean());
+        assertEquals(200,disabledLive.statusCode());assertFalse(body(disabledLive).path("liveHttpAvailable").asBoolean());assertFalse(body(disabledLive).path("dnsVerificationAvailable").asBoolean());assertFalse(body(disabledLive).path("v3LiveHttpAvailable").asBoolean());
         var policy=app.getBean(PilotAuthorization.class);assertTrue(policy.pilot());assertTrue(policy.permits(workspace,project,actor,feature,digest,Instant.now()));
         assertFalse(policy.permits(workspace,project,viewer,feature,digest,Instant.now()));
         assertFalse(policy.permits(unlisted,project,actor,feature,digest,Instant.now()));
@@ -180,6 +183,7 @@ class PilotPolicyOidcPostgresTest {
         }finally{role(actor,"OWNER");}
         var failed=service.get(workspace,project,second.importId(),actor);assertEquals("FAILED",failed.status());assertNull(failed.result());
         assertTrue(repo.claim(ready.binding(),digest).isEmpty());
+        liveV3OwnerRevokedBetweenAddressFamilies(actor,v3Project,policy,dnsDigest,v3Digest,v3Config);
         liveWithRealTxtAndHttp(actor,project,policy,dnsDigest,liveDigest,preview.configVersionId());
         // Removing the administrator file must fail closed with no future capability, independent of DB OWNER.
         Files.deleteIfExists(pilotPolicy);
@@ -235,6 +239,54 @@ class PilotPolicyOidcPostgresTest {
             }
             var denied=service.run(workspace,project,run2.runId(),actor);assertEquals(0,denied.verdictCounts().getOrDefault("PASS",0));
             assertTrue(runs.claim(workspace,project).isEmpty());
+        }
+    }
+
+    private void liveV3OwnerRevokedBetweenAddressFamilies(String actor,UUID project,PilotAuthorization policy,String dnsDigest,String v3Digest,UUID config)throws Exception{
+        var env=new MockEnvironment().withProperty("ADOPS_SCOPE_SETUP_ENABLED","true").withProperty("ADOPS_SCOPE_SETUP_WORKSPACE_IDS",workspace.toString())
+           .withProperty("ADOPS_LIVE_V3_ENABLED","true").withProperty("ADOPS_REAL_PROOF_ENABLED","true").withProperty("ADOPS_LIVE_HTTP_ENABLED","true").withProperty("ADOPS_LIVE_HTTP_WORKER_ENABLED","true")
+           .withProperty("ADOPS_LIVE_EGRESS_APPROVED","true").withProperty("ADOPS_LIVE_HTTP_WORKSPACE_IDS",workspace.toString())
+           .withProperty("ADOPS_CONTROLLED_DNS_PIN","8.8.8.8").withProperty("ADOPS_CONTROLLED_DNS_TLS_HOST","example.com")
+           .withProperty("ADOPS_CONTROLLED_DNS_ID","pilot-resolver").withProperty("ADOPS_CONTROLLED_DNS_REVISION","v1");
+        env.setActiveProfiles("staging","oidc-local-lab","pilot-egress");
+        var setup=new ScopeSetupGate(env,policy);var liveGate=new LivePilotGate(env,policy);
+        setup.require(workspace,project,actor);liveGate.requireV3(workspace,project,actor);
+        assertTrue(policy.permits(workspace,project,actor,PilotAuthorization.Feature.LIVE_HTTP,v3Digest,Instant.now()));
+        assertFalse(liveGate.liveAvailable(workspace,project,actor));
+        assertEquals(List.of(project),liveGate.v3Projects().stream().map(PilotAuthorization.Project::projectId).toList());
+        assertFalse(liveGate.liveProjects().stream().anyMatch(x->x.projectId().equals(project)));
+        var db=app.getBean(JdbcTemplate.class);var manager=app.getBean(PlatformTransactionManager.class);var tx=new TransactionTemplate(manager);
+        var scopes=app.getBean(DomainScopeRepository.class);var proofs=app.getBean(ControlledTxtVerificationRepository.class);var drafts=app.getBean(FutureAuditDraftRepository.class);var runs=app.getBean(LiveAuditRepository.class);var statics=app.getBean(StaticLiveEvidenceRepository.class);
+        var claim=tx.execute(t->{db.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,workspace.toString());return scopes.createClaim(workspace,project,actor,"example.com");});
+        var identity=new ResolverIdentity(Source.CONTROLLED_DNS_TXT,"pilot-resolver","v1");liveGate.requireProof(workspace,project,actor);
+        var attempt=proofs.reserve(workspace,project,claim.id(),actor,UUID.randomUUID().toString(),identity);
+        try(var lab=new PilotDnsHttpWorkflowLab(Files.createDirectory(temp.resolve("live-v3-revoked")),claim.challengeValue(),2,0)){
+            var dns=lab.dns(()->policy.requireProofAttempt(workspace,project,claim.id(),attempt.id(),actor,dnsDigest));
+            var receipt=dns.resolve(question(attempt.snapshot(false)),3000,65536);
+            assertEquals(Decision.MATCHED_CONTROLLED,evaluate(attempt.snapshot(false),receipt,Instant.now()));
+            assertEquals(Decision.MATCHED_CONTROLLED,proofs.finalize(attempt,receipt,Decision.MATCHED_CONTROLLED,identity).decision());
+            var scope=tx.execute(t->{db.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,workspace.toString());return scopes.createScope(workspace,project,actor,List.of(new DomainScopeRepository.Target("https://example.com/missing",claim.id(),null)));});
+            var draft=drafts.create(workspace,project,actor,scope.id(),config,List.of("X-01"));
+            var service=new LiveService(new OwnershipAccess(db),setup,liveGate,drafts,scopes,proofs,app.getBean(LiveConsentRepository.class),app.getBean(LiveRunRepository.class),app.getBean(LiveEvidenceResultRepository.class),app.getBean(PlanOnlyService.class),manager,runs,app.getBean(ObjectMapper.class),statics);
+            var preview=service.previewV3(workspace,project,draft.id(),actor,new LiveModels.V3PreviewRequest(json.readTree("[]"),json.readTree("[{\"ruleId\":\"X-01\",\"targets\":[{\"url\":\"https://example.com/missing\",\"minHstsSeconds\":31536000,\"requireIncludeSubdomains\":true}]}]")));
+            assertTrue(preview.eligible(),preview.blockers().toString());assertEquals(1,preview.expectedMaxRequests());assertEquals(2,preview.expectedMaxDnsQueries());
+            var consent=service.approve(workspace,project,actor,new LiveModels.Approve(preview.previewId(),preview.previewSha256()));
+            var run=service.launch(workspace,project,actor,UUID.randomUUID().toString(),new LiveModels.Launch(consent.consentId(),consent.consentSha256()));
+            assertTrue(runs.claim(workspace,project).isEmpty());var c=runs.claim(workspace,project,LiveV3Policy.REVISION).orElseThrow();assertEquals(run.runId(),c.runId());
+            var available=(java.util.function.BooleanSupplier)()->liveGate.v3BoundAvailable(workspace,project,c.runId())&&setup.pairEnabled(workspace,project);
+            assertTrue(available.getAsBoolean());assertFalse(liveGate.boundAvailable(workspace,project,c.runId()));
+            AtomicInteger checks=new AtomicInteger();
+            Runnable stopBetweenFamilies=()->{
+                if(checks.incrementAndGet()==2)try{role(actor,"VIEWER");}catch(Exception e){throw new AssertionError(e);}
+                if(!available.getAsBoolean())throw new IllegalStateException("Pilot denied");liveGate.requireV3Bound(workspace,project,c.runId());};
+            try{
+                new LiveAuditWorker(liveGate,setup,runs,app.getBean(ObjectMapper.class),"","OWNER",statics).process(c,new ControlledRawDnsResolver(lab.dns(stopBetweenFamilies)),lab.http(stopBetweenFamilies),available);
+                assertEquals(2,checks.get());assertEquals(2,lab.dnsDials());assertEquals(0,lab.httpDials());assertEquals(2,lab.dnsReads());assertEquals(0,lab.httpReads());assertFalse(available.getAsBoolean());
+            }finally{role(actor,"OWNER");}
+            var denied=service.run(workspace,project,run.runId(),actor);assertEquals(0,denied.verdictCounts().getOrDefault("PASS",0));
+            assertTrue(service.evidence(workspace,project,run.runId(),actor).items().stream().noneMatch(r->r.source().equals("HTTP_STATIC")));
+            assertTrue(runs.claim(workspace,project,LiveV3Policy.REVISION).isEmpty()); // no retry of dispatched attempt, even after OWNER restoration
+            Integer dialIntents=tx.execute(t->{db.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,workspace.toString());return db.queryForObject("SELECT count(*)::int FROM s2_live_v2_intent WHERE workspace_id=? AND run_id=? AND phase='DIAL'",Integer.class,workspace,run.runId());});assertNotNull(dialIntents);assertEquals(0,dialIntents.intValue());
         }
     }
 }

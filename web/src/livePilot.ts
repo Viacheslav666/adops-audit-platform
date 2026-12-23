@@ -3,21 +3,24 @@ import {expectedVersion} from './model';
 import {canonicalScopeUrl,type DomainClaim,type ScopeVersion} from './setup';
 import {parseAttempt,type Draft,type VerificationAttempt} from './preparation';
 import {compilePolicies,validateCompiledPolicy,v2RuleIds,type AcquisitionRoot,type CompiledPolicy,type RulePolicy} from './livePolicy';
+import {compileV3Policies,validateCompiledV3,staticRuleIds,v3RuleIds,type CompiledV3,type V3RulePolicy} from './liveStaticPolicy';
+import {parseStaticFacts,type StaticFacts} from './liveStaticFacts';
 
-export type Capability={dnsVerificationAvailable:boolean;liveHttpAvailable:boolean;blockers:string[];supportedRuleIds:string[];v2SupportedRuleIds?:string[]};
-export type QuotaRevision='live-http-pilot-v1'|'live-http-audit-v2';
+export type Capability={dnsVerificationAvailable:boolean;liveHttpAvailable:boolean;blockers:string[];supportedRuleIds:string[];v2SupportedRuleIds?:string[];v3SupportedRuleIds?:string[];v3LiveHttpAvailable?:boolean};
+export type QuotaRevision='live-http-pilot-v1'|'live-http-audit-v2'|'live-http-audit-v3';
 export type ControlledProof={attemptId:string;observedAt:string;validUntil:string;source:'CONTROLLED_DNS_TXT';receiptSha256:string;status:'VERIFIED'|'EXPIRED'|'REVOKED';productionEligible:false};
 type ProofBinding={claimId:string;attemptId:string;validUntil:string;receiptSha256:string};
 type PilotLimits={maxRequests:32;maxDnsQueries:64;maxBodyBytes:4194304;maxHeaderBytes:32768;maxRedirects:3;maxConcurrency:1;totalTimeoutMs:120000};
 type PreviewBase={previewId:string|null;previewSha256:string|null;draftId:string;scopeVersionId:string;scopeSha256:string;configVersionId:string;catalogVersionId:string;ruleIds:string[];supportedRuleIds:string[];unsupportedRuleIds:string[];targets:string[];proofs:ProofBinding[];limits:PilotLimits;expiresAt:string|null;eligible:boolean;blockers:string[];estimatedMaxCost:0;currency:'USD'};
 export type PreviewV1=PreviewBase&{quotaRevision:'live-http-pilot-v1';missingUrl:string;expectedMaxRequests:1;expectedMaxDnsQueries:2};
 export type PreviewV2=PreviewBase&{quotaRevision:'live-http-audit-v2';missingUrl:null;expectedMaxRequests:number;expectedMaxDnsQueries:number;rulePolicy:RulePolicy[];acquisitionRoots:AcquisitionRoot[]};
-export type Preview=PreviewV1|PreviewV2;
+export type PreviewV3=Omit<PreviewV2,'quotaRevision'|'rulePolicy'>&{quotaRevision:'live-http-audit-v3';rulePolicy:V3RulePolicy[]};
+export type Preview=PreviewV1|PreviewV2|PreviewV3;
 export type Consent={consentId:string;consentSha256:string;previewId:string;expiresAt:string;status:'APPROVED'|'REVOKED'|'EXPIRED'};
 export type RunStatus='QUEUED'|'RUNNING'|'COMPLETED'|'COMPLETED_PARTIAL'|'CANCELLED';
 export type LiveRun={runId:string;projectId:string;status:RunStatus;createdAt:string;configVersionId:string;catalogVersionId:string;selected:number;executionCounts:Record<string,number>;verdictCounts:Record<string,number>;executionMode:'LIVE_HTTP_ONLY';informative:number;coverage:{numerator:number;denominator:number;value:number|null};quality:number|null;quotaRevision:QuotaRevision;consentId:string;previewId:string;scopeVersionId:string;supportedRuleIds:string[];unsupportedRuleIds:string[]};
 export type LiveRule={ruleId:string;status:string;verdict:string|null;complete:boolean|null;reason:string|null;reasonCodes:string[];evidenceIds:string[];missingSources:string[]};
-export type LiveEvidence={evidenceId:string;ruleId:string|null;ruleIds?:string[];source:'HTTP'|'TLS';observedAt:string;fetchedAt:string;artifactSha256:string;artifactType:string;artifactBytes:number;normalizerRevision:string};
+export type LiveEvidence={evidenceId:string;ruleId:string|null;ruleIds?:string[];source:'HTTP'|'TLS'|'HTTP_STATIC';staticFacts?:StaticFacts;observedAt:string;fetchedAt:string;artifactSha256:string;artifactType:string;artifactBytes:number;normalizerRevision:string};
 type List<T>={items:T[];total:number};
 export const pilotLimits:PilotLimits={maxRequests:32,maxDnsQueries:64,maxBodyBytes:4194304,maxHeaderBytes:32768,maxRedirects:3,maxConcurrency:1,totalTimeoutMs:120000};
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,SHA=/^[a-f0-9]{64}$/;
@@ -32,17 +35,18 @@ function arr<T>(v:unknown,parse:(x:unknown)=>T):T[]{if(!Array.isArray(v))throw i
 function uniq(values:string[]){if(new Set(values).size!==values.length)throw invalid();return values}
 const same=(a:string[],b:string[])=>JSON.stringify([...a].sort())===JSON.stringify([...b].sort());
 function list<T>(v:unknown,parse:(x:unknown)=>T,key:(x:T)=>string,bounded=false):List<T>{const o=object(v),items=arr(o.items,parse),total=int(o.total);if(total<items.length||!bounded&&total!==items.length)throw invalid();uniq(items.map(key));return {items,total}}
-function quota(v:unknown):QuotaRevision{if(v!=='live-http-pilot-v1'&&v!=='live-http-audit-v2')throw invalid();return v}
+function quota(v:unknown):QuotaRevision{if(v!=='live-http-pilot-v1'&&v!=='live-http-audit-v2'&&v!=='live-http-audit-v3')throw invalid();return v}
 function split(o:Record<string,unknown>,known:readonly string[],selected?:string[],revision:QuotaRevision='live-http-pilot-v1'){
  const supportedRuleIds=uniq(arr(o.supportedRuleIds,str)),unsupportedRuleIds=uniq(arr(o.unsupportedRuleIds,str)),all=uniq([...supportedRuleIds,...unsupportedRuleIds]);
- if(revision==='live-http-pilot-v1'?(supportedRuleIds.length!==1||supportedRuleIds[0]!=='M-08'||unsupportedRuleIds.includes('M-08')):(!supportedRuleIds.length||supportedRuleIds.some(id=>!v2RuleIds.includes(id as typeof v2RuleIds[number]))))throw invalid();if(all.some(id=>!known.includes(id))||selected&&!same(all,selected))throw invalid();
+ if(revision==='live-http-pilot-v1'?(supportedRuleIds.length!==1||supportedRuleIds[0]!=='M-08'||unsupportedRuleIds.includes('M-08')):(!supportedRuleIds.length||supportedRuleIds.some(id=>!((revision==='live-http-audit-v3'?v3RuleIds:v2RuleIds) as readonly string[]).includes(id))))throw invalid();if(all.some(id=>!known.includes(id))||selected&&!same(all,selected))throw invalid();
  return {supportedRuleIds,unsupportedRuleIds}
 }
 export function parseCapability(v:unknown):Capability{
  const o=object(v),supportedRuleIds=uniq(arr(o.supportedRuleIds,str)),blockers=uniq(arr(o.blockers,str));
  if(typeof o.dnsVerificationAvailable!=='boolean'||typeof o.liveHttpAvailable!=='boolean'||!same(supportedRuleIds,['M-08']))throw invalid();
  const v2=o.v2SupportedRuleIds===undefined?undefined:uniq(arr(o.v2SupportedRuleIds,str));if(v2&&!same(v2,[...v2RuleIds]))throw invalid();
- return {dnsVerificationAvailable:o.dnsVerificationAvailable,liveHttpAvailable:o.liveHttpAvailable,blockers,supportedRuleIds,...(v2?{v2SupportedRuleIds:v2}:{})}
+ const v3=o.v3SupportedRuleIds===undefined?undefined:uniq(arr(o.v3SupportedRuleIds,str)),v3Available=o.v3LiveHttpAvailable;if(v3&&(!same(v3,[...v3RuleIds])||typeof v3Available!=='boolean')||v3===undefined&&v3Available!==undefined)throw invalid();
+ return {dnsVerificationAvailable:o.dnsVerificationAvailable,liveHttpAvailable:o.liveHttpAvailable,blockers,supportedRuleIds,...(v2?{v2SupportedRuleIds:v2}:{}),...(v3?{v3SupportedRuleIds:v3,v3LiveHttpAvailable:v3Available as boolean}:{})}
 }
 export function parseProof(v:unknown):ControlledProof|null{
  if(v===null)return null;const o=object(v),observedAt=date(o.observedAt),validUntil=date(o.validUntil),status=o.status;
@@ -71,6 +75,17 @@ export function parsePreviewV2(v:unknown,draft:Draft,scope:ScopeVersion,compiled
  if(eligible?(!previewId||!previewSha256||!expiresAt||blockers.length!==0||proofs.length!==claims.length||Date.parse(expiresAt)>Date.parse(draft.expiresAt)||proofs.some(p=>Date.parse(expiresAt)>Date.parse(p.validUntil))):(previewId!==null||previewSha256!==null||expiresAt!==null||!blockers.length))throw invalid();
  return {quotaRevision:'live-http-audit-v2',previewId,previewSha256,draftId:draft.draftId,scopeVersionId:scope.scopeVersionId,scopeSha256:scope.scopeSha256,configVersionId:draft.configVersionId,catalogVersionId:expectedVersion,ruleIds,...partition,targets,missingUrl:null,proofs,limits:{...pilotLimits},expectedMaxRequests:compiled.expectedMaxRequests,expectedMaxDnsQueries:compiled.expectedMaxDnsQueries,expiresAt,eligible,blockers,estimatedMaxCost:0,currency:'USD',rulePolicy:compiled.rulePolicy,acquisitionRoots:compiled.acquisitionRoots}
 }
+export function parsePreviewV3(v:unknown,draft:Draft,scope:ScopeVersion,compiled:CompiledV3,known:string[]):PreviewV3{
+ const o=object(v),ruleIds=uniq(arr(o.ruleIds,str)),partition=split(o,known,draft.ruleIds,'live-http-audit-v3'),targets=uniq(arr(o.targets,str)),blockers=uniq(arr(o.blockers,str));
+ const proofs=arr(o.proofs,p=>{const x=object(p);return {claimId:uuid(x.claimId),attemptId:uuid(x.attemptId),validUntil:date(x.validUntil),receiptSha256:sha(x.receiptSha256)}}),claims=uniq([...new Set(scope.targets.map(t=>t.claimId))]);
+ const eligible=o.eligible;
+ if(o.quotaRevision!=='live-http-audit-v3'||o.missingUrl!==null||typeof eligible!=='boolean'||o.draftId!==draft.draftId||o.scopeVersionId!==scope.scopeVersionId||o.scopeSha256!==scope.scopeSha256||o.scopeSha256!==draft.scopeSha256||o.configVersionId!==draft.configVersionId||o.catalogVersionId!==expectedVersion||!same(ruleIds,draft.ruleIds)||!same(partition.supportedRuleIds,compiled.supportedRuleIds)||!same(partition.unsupportedRuleIds,compiled.unsupportedRuleIds)||!same(targets,scope.targets.map(t=>t.url))||o.estimatedMaxCost!==0||o.currency!=='USD'||o.expectedMaxRequests!==compiled.expectedMaxRequests||o.expectedMaxDnsQueries!==compiled.expectedMaxDnsQueries||proofs.some(p=>!claims.includes(p.claimId)))throw invalid();
+ validateCompiledV3(o.rulePolicy,o.acquisitionRoots,compiled);uniq(proofs.map(p=>p.claimId));uniq(proofs.map(p=>p.attemptId));
+ const l=object(o.limits);if(Object.entries(pilotLimits).some(([k,n])=>l[k]!==n))throw invalid();
+ const previewId=o.previewId===null?null:uuid(o.previewId),previewSha256=o.previewSha256===null?null:sha(o.previewSha256),expiresAt=o.expiresAt===null?null:date(o.expiresAt);
+ if(eligible?(!previewId||!previewSha256||!expiresAt||blockers.length!==0||proofs.length!==claims.length||Date.parse(expiresAt)>Date.parse(draft.expiresAt)||proofs.some(p=>Date.parse(expiresAt)>Date.parse(p.validUntil))):(previewId!==null||previewSha256!==null||expiresAt!==null||!blockers.length))throw invalid();
+ return {quotaRevision:'live-http-audit-v3',previewId,previewSha256,draftId:draft.draftId,scopeVersionId:scope.scopeVersionId,scopeSha256:scope.scopeSha256,configVersionId:draft.configVersionId,catalogVersionId:expectedVersion,ruleIds,...partition,targets,missingUrl:null,proofs,limits:{...pilotLimits},expectedMaxRequests:compiled.expectedMaxRequests,expectedMaxDnsQueries:compiled.expectedMaxDnsQueries,expiresAt,eligible,blockers,estimatedMaxCost:0,currency:'USD',rulePolicy:compiled.rulePolicy,acquisitionRoots:compiled.acquisitionRoots}
+}
 function parseConsent(v:unknown,expectedPreviewId:string):Consent{
  const o=object(v),status=o.status;if(o.previewId!==expectedPreviewId||status!=='APPROVED'&&status!=='REVOKED'&&status!=='EXPIRED')throw invalid();
  return {consentId:uuid(o.consentId),consentSha256:sha(o.consentSha256),previewId:expectedPreviewId,expiresAt:date(o.expiresAt),status}
@@ -83,29 +98,32 @@ function sum(x:Record<string,number>){return Object.values(x).reduce((a,b)=>a+b,
 function ratio(v:unknown,n:number,d:number){if(typeof v!=='number'||!Number.isFinite(v)||v<0||v>1||Math.abs(v-n/d)>0.000001)throw invalid();return v}
 export function parseLiveRun(v:unknown,projectId:string,known:string[]):LiveRun{
  const o=object(v),status=str(o.status) as RunStatus,quotaRevision=quota(o.quotaRevision),partition=split(o,known,undefined,quotaRevision),selected=int(o.selected),executionCounts=countMap(o.executionCounts),verdictCounts=countMap(o.verdictCounts),coverage=object(o.coverage),informative=int(o.informative),terminal=!['QUEUED','RUNNING'].includes(status);
- if(o.projectId!==projectId||o.executionMode!=='LIVE_HTTP_ONLY'||o.catalogVersionId!==expectedVersion||!runStates.includes(status)||selected!==partition.supportedRuleIds.length+partition.unsupportedRuleIds.length||!selected||sum(executionCounts)!==selected||sum(verdictCounts)>selected||Object.keys(executionCounts).some(k=>!executionStates.includes(k))||Object.entries(verdictCounts).some(([k,n])=>verdicts.includes(k)?false:k==='MANUAL_REVIEW'?n!==0:k==='NOT_APPLICABLE'?n!==0&&!(quotaRevision==='live-http-audit-v2'&&n===1&&partition.supportedRuleIds.includes('M-04')):true)||terminal&&((executionCounts.QUEUED??0)+(executionCounts.RUNNING??0)!==0||sum(verdictCounts)!==selected)||status==='COMPLETED'&&informative!==selected-(verdictCounts.NOT_APPLICABLE??0)||informative>partition.supportedRuleIds.length||informative>(verdictCounts.PASS??0)+(verdictCounts.FAIL??0)||coverage.numerator!==informative||coverage.denominator!==selected-(verdictCounts.NOT_APPLICABLE??0))throw invalid();
+ if(o.projectId!==projectId||o.executionMode!=='LIVE_HTTP_ONLY'||o.catalogVersionId!==expectedVersion||!runStates.includes(status)||selected!==partition.supportedRuleIds.length+partition.unsupportedRuleIds.length||!selected||sum(executionCounts)!==selected||sum(verdictCounts)>selected||Object.keys(executionCounts).some(k=>!executionStates.includes(k))||Object.entries(verdictCounts).some(([k,n])=>verdicts.includes(k)?false:k==='MANUAL_REVIEW'?n!==0:k==='NOT_APPLICABLE'?n!==0&&!(quotaRevision!=='live-http-pilot-v1'&&n===1&&partition.supportedRuleIds.includes('M-04')):true)||terminal&&((executionCounts.QUEUED??0)+(executionCounts.RUNNING??0)!==0||sum(verdictCounts)!==selected)||status==='COMPLETED'&&informative!==selected-(verdictCounts.NOT_APPLICABLE??0)||informative>partition.supportedRuleIds.length||informative>(verdictCounts.PASS??0)+(verdictCounts.FAIL??0)||coverage.numerator!==informative||coverage.denominator!==selected-(verdictCounts.NOT_APPLICABLE??0))throw invalid();
  const denominator=selected-(verdictCounts.NOT_APPLICABLE??0),value=denominator===0?(coverage.value===null?null:(()=>{throw invalid()})()):ratio(coverage.value,informative,denominator),quality=o.quality;
  if(informative>denominator|| (informative===0?quality!==null:typeof quality!=='number'||!Number.isFinite(quality)||quality<0||quality>1))throw invalid();
  return {runId:uuid(o.runId),projectId,status,createdAt:date(o.createdAt),configVersionId:uuid(o.configVersionId),catalogVersionId:expectedVersion,selected,executionCounts,verdictCounts,executionMode:'LIVE_HTTP_ONLY',informative,coverage:{numerator:informative,denominator,value},quality:quality as number|null,quotaRevision,consentId:uuid(o.consentId),previewId:uuid(o.previewId),scopeVersionId:uuid(o.scopeVersionId),...partition}
 }
 export function parseLiveRule(v:unknown,revision:QuotaRevision='live-http-pilot-v1'):LiveRule{
  const o=object(v),ruleId=str(o.ruleId),status=str(o.status),verdict=o.verdict===null?null:str(o.verdict),complete=o.complete,reason=o.reason===null?null:str(o.reason),reasonCodes=arr(o.reasonCodes,str),evidenceIds=uniq(arr(o.evidenceIds,uuid)),missingSources=arr(o.missingSources,str);
- if(!executionStates.includes(status)||verdict!==null&&!verdicts.includes(verdict)&&!(revision==='live-http-audit-v2'&&verdict==='NOT_APPLICABLE'&&ruleId==='M-04')||complete!==null&&typeof complete!=='boolean')throw invalid();
+ if(revision==='live-http-audit-v3'&&staticRuleIds.includes(ruleId as typeof staticRuleIds[number])&&(complete===true||verdict==='PASS'||verdict==='NOT_APPLICABLE'))throw invalid();
+ if(!executionStates.includes(status)||verdict!==null&&!verdicts.includes(verdict)&&!(revision!=='live-http-pilot-v1'&&verdict==='NOT_APPLICABLE'&&ruleId==='M-04')||complete!==null&&typeof complete!=='boolean')throw invalid();
  if(['QUEUED','RUNNING'].includes(status)?(complete!==null||verdict!==null||evidenceIds.length!==0):(complete===null||verdict===null))throw invalid();
- if(verdict==='NOT_APPLICABLE'&&(status!=='COMPLETED'||complete!==true||evidenceIds.length!==0||missingSources.length!==0||reason!=='NO_LEGACY_ALIAS_POLICY')||revision==='live-http-audit-v2'&&verdict==='PASS'&&!['M-01','M-04','M-08'].includes(ruleId)||['ERROR','SKIPPED','CANCELLED'].includes(status)&&(verdict!=='NO_DATA'||complete!==false)||verdict==='PASS'&&(complete!==true||!evidenceIds.length||missingSources.length!==0)||verdict==='FAIL'&&(!evidenceIds.length||complete===true&&missingSources.length!==0)||verdict==='PARTIAL'&&(complete!==false||!evidenceIds.length)||verdict==='NO_DATA'&&complete!==false)throw invalid();
+ if(verdict==='NOT_APPLICABLE'&&(status!=='COMPLETED'||complete!==true||evidenceIds.length!==0||missingSources.length!==0||reason!=='NO_LEGACY_ALIAS_POLICY')||revision!=='live-http-pilot-v1'&&verdict==='PASS'&&!['M-01','M-04','M-08'].includes(ruleId)||['ERROR','SKIPPED','CANCELLED'].includes(status)&&(verdict!=='NO_DATA'||complete!==false)||verdict==='PASS'&&(complete!==true||!evidenceIds.length||missingSources.length!==0)||verdict==='FAIL'&&(!evidenceIds.length||complete===true&&missingSources.length!==0)||verdict==='PARTIAL'&&(complete!==false||!evidenceIds.length)||verdict==='NO_DATA'&&complete!==false)throw invalid();
  return {ruleId,status,verdict,complete:complete as boolean|null,reason,reasonCodes,evidenceIds,missingSources}
 }
 export function parseLiveEvidence(v:unknown,revision:QuotaRevision='live-http-pilot-v1'):LiveEvidence{
  const o=object(v),source=o.source,ruleId=o.ruleId===null?null:str(o.ruleId),observedAt=date(o.observedAt),fetchedAt=date(o.fetchedAt),artifactType=str(o.artifactType),artifactBytes=int(o.artifactBytes),normalizerRevision=str(o.normalizerRevision);
- const ruleIds=revision==='live-http-audit-v2'?uniq(arr(o.ruleIds,str)):undefined;
- if(source!=='HTTP'&&source!=='TLS'||revision==='live-http-pilot-v1'&&ruleId!=='M-08'||revision==='live-http-audit-v2'&&(source!=='HTTP'||artifactType!=='JSON'||artifactBytes<1||artifactBytes>65536||normalizerRevision!=='acquired-audit-v1'||!ruleIds||ruleId!==(ruleIds[0]??null)||ruleIds.some(id=>!v2RuleIds.includes(id as typeof v2RuleIds[number])))||Date.parse(observedAt)>Date.parse(fetchedAt)||!['JSON','TEXT','HTML','XML','BINARY','X509'].includes(artifactType)||artifactBytes>1048576||!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(normalizerRevision))throw invalid();
- return {evidenceId:uuid(o.evidenceId),ruleId,...(ruleIds?{ruleIds}:{}),source,observedAt,fetchedAt,artifactSha256:sha(o.artifactSha256),artifactType,artifactBytes,normalizerRevision}
+ const shared=revision!=='live-http-pilot-v1',ruleIds=shared?uniq(arr(o.ruleIds,str)):undefined,isStatic=source==='HTTP_STATIC';
+ if(isStatic&&revision!=='live-http-audit-v3'||!isStatic&&source!=='HTTP'&&source!=='TLS'||revision==='live-http-pilot-v1'&&ruleId!=='M-08'||shared&&((!isStatic&&source!=='HTTP')||artifactType!=='JSON'||artifactBytes<1||artifactBytes>65536||normalizerRevision!==(isStatic?'static-html-evidence-v1':'acquired-audit-v1')||!ruleIds||ruleId!==(ruleIds[0]??null)||ruleIds.some(id=>!((isStatic?[...staticRuleIds]:[...v2RuleIds]) as string[]).includes(id)))||Date.parse(observedAt)>Date.parse(fetchedAt)||!['JSON','TEXT','HTML','XML','BINARY','X509'].includes(artifactType)||artifactBytes>1048576||!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(normalizerRevision)||!isStatic&&o.staticFacts!==undefined&&o.staticFacts!==null)throw invalid();
+ const staticFacts=isStatic?parseStaticFacts(o.staticFacts):undefined;if(staticFacts&&ruleIds?.length&&(staticFacts.hopIndex!==0||ruleIds.some(id=>!staticFacts.facts.findings[id])))throw invalid();
+ return {evidenceId:uuid(o.evidenceId),ruleId,...(ruleIds?{ruleIds}:{}),source:source as LiveEvidence['source'],...(staticFacts?{staticFacts}:{}),observedAt,fetchedAt,artifactSha256:sha(o.artifactSha256),artifactType,artifactBytes,normalizerRevision}
 }
 export function consistentLiveRun(run:LiveRun,rules:LiveRule[]):boolean{
  if(rules.length!==run.selected||new Set(rules.map(r=>r.ruleId)).size!==rules.length||!same(rules.map(r=>r.ruleId),[...run.supportedRuleIds,...run.unsupportedRuleIds]))return false;
  const execution:Record<string,number>={},verdicts:Record<string,number>={},ids=new Set<string>();
  for(const r of rules){
   execution[r.status]=(execution[r.status]??0)+1;if(r.verdict)verdicts[r.verdict]=(verdicts[r.verdict]??0)+1;
+  if(run.quotaRevision==='live-http-audit-v3'&&staticRuleIds.includes(r.ruleId as typeof staticRuleIds[number])&&(r.complete===true||r.verdict==='PASS'||r.verdict==='NOT_APPLICABLE'))return false;
   if(run.unsupportedRuleIds.includes(r.ruleId)&&(!['QUEUED','RUNNING','SKIPPED','CANCELLED'].includes(r.status)||r.evidenceIds.length!==0))return false;
   for(const id of r.evidenceIds){if(run.quotaRevision==='live-http-pilot-v1'&&ids.has(id))return false;ids.add(id)}
  }
@@ -116,6 +134,7 @@ export function consistentLiveRun(run:LiveRun,rules:LiveRule[]):boolean{
 export function consistentLiveEvidence(rules:LiveRule[],evidence:LiveEvidence[],revision:QuotaRevision='live-http-pilot-v1'):boolean{
  const owners=new Map<string,string[]>();for(const r of rules)for(const id of r.evidenceIds){const linked=owners.get(id)??[];if(revision==='live-http-pilot-v1'&&linked.length)return false;linked.push(r.ruleId);owners.set(id,linked)}
  if(new Set(evidence.map(e=>e.evidenceId)).size!==evidence.length||[...owners.keys()].some(id=>!evidence.some(e=>e.evidenceId===id)))return false;
+ if(revision==='live-http-audit-v3'){if(evidence.some(e=>e.source==='HTTP'&&e.ruleIds?.some(id=>!v2RuleIds.includes(id as typeof v2RuleIds[number]))))return false;const staticRows=evidence.filter(e=>e.source==='HTTP_STATIC');if(staticRows.some(e=>!e.staticFacts||!e.ruleIds||e.ruleIds.some(id=>!staticRuleIds.includes(id as typeof staticRuleIds[number])))||new Set(staticRows.map(e=>e.staticFacts?.dialIntentId)).size!==staticRows.length)return false;for(const r of rules){if(!staticRuleIds.includes(r.ruleId as typeof staticRuleIds[number])||!r.verdict)continue;const linked=staticRows.filter(e=>r.evidenceIds.includes(e.evidenceId)&&e.staticFacts?.hopIndex===0),local=linked.map(e=>e.staticFacts?.facts.findings[r.ruleId]?.verdict);if(r.verdict==='FAIL'&&!local.includes('FAIL')||r.verdict==='PARTIAL'&&(!local.includes('PARTIAL')||local.includes('FAIL'))||r.verdict==='NO_DATA'&&(local.includes('FAIL')||local.includes('PARTIAL')))return false}}
  return revision==='live-http-pilot-v1'?owners.size===evidence.length&&evidence.every(e=>owners.get(e.evidenceId)?.[0]===e.ruleId):evidence.every(e=>!!e.ruleIds&&same(e.ruleIds,owners.get(e.evidenceId)??[])&&e.ruleId===(e.ruleIds[0]??null))
 }
 const path=(p:string)=>'/api/v1/projects/'+uuid(p);
@@ -124,6 +143,7 @@ export async function getControlledProof(w:string,p:string,claim:DomainClaim,sig
 export async function verifyControlled(w:string,p:string,claim:DomainClaim,key:string,signal:AbortSignal):Promise<VerificationAttempt>{const r=parseAttempt(await postJson(path(p)+'/domain-claims/'+uuid(claim.claimId)+'/verify',{},signal,key,w),claim);if(r.source!=='CONTROLLED_DNS_TXT')throw invalid();return r}
 export async function createPreview(w:string,p:string,draft:Draft,scope:ScopeVersion,missingUrl:string,known:string[],signal:AbortSignal){return parsePreview(await postJson(path(p)+'/audit-drafts/'+uuid(draft.draftId)+'/live-preview',{missingUrl,confirmKnownMissing:true},signal,undefined,w),draft,scope,missingUrl,known)}
 export async function createPreviewV2(w:string,p:string,draft:Draft,scope:ScopeVersion,policies:unknown[],known:string[],signal:AbortSignal){const compiled=compilePolicies(draft.ruleIds,scope.targets.map(t=>t.url),policies);const normalized=compiled.rulePolicy.flatMap(r=>r.policy?[r.policy]:[]);return parsePreviewV2(await postJson(path(p)+'/audit-drafts/'+uuid(draft.draftId)+'/live-preview-v2',{policies:normalized},signal,undefined,w),draft,scope,compiled,known)}
+export async function createPreviewV3(w:string,p:string,draft:Draft,scope:ScopeVersion,policies:unknown[],staticPolicies:unknown[],known:string[],signal:AbortSignal){const compiled=compileV3Policies(draft.ruleIds,scope.targets.map(t=>t.url),policies,staticPolicies);const normalized=compiled.rulePolicy.flatMap(r=>r.policy&&!('targets' in r.policy)?[r.policy]:[]),normalizedStatic=compiled.rulePolicy.flatMap(r=>r.policy&&'targets' in r.policy?[r.policy]:[]);return parsePreviewV3(await postJson(path(p)+'/audit-drafts/'+uuid(draft.draftId)+'/live-preview-v3',{policies:normalized,staticPolicies:normalizedStatic},signal,undefined,w),draft,scope,compiled,known)}
 export async function listConsents(w:string,p:string,signal:AbortSignal){return list(await fetchJson(path(p)+'/live-consents',signal,w),v=>{const o=object(v);return parseConsent(o,uuid(o.previewId))},c=>c.consentId,true)}
 export type UnknownConsent={until:number;previewId:string|null;previewSha256:string|null};
 export function parseUnknownConsent(raw:string):UnknownConsent{
@@ -176,4 +196,3 @@ export function readSavedConsent(storage:Storage,w:string,p:string,actor:string)
  const raw=storage.getItem(consentStorage(w,p,actor));if(!raw)return null;const o=object(JSON.parse(raw));return parseConsent(o,uuid(o.previewId))
 }
 export function saveConsent(storage:Storage,w:string,p:string,actor:string,c:Consent){storage.setItem(consentStorage(w,p,actor),JSON.stringify(c))}
-

@@ -55,8 +55,8 @@ export function parsePolicy(v:unknown):PolicyInput{
  default:throw bad('Неизвестная политика правила');
  }
 }
-export function compilePolicies(selectedIds:string[],scopeUrls:string[],input:unknown[]):CompiledPolicy{
- if(selectedIds.length<1||selectedIds.length>184||scopeUrls.length<1||scopeUrls.length>100||input.length<1||input.length>v2RuleIds.length)throw bad('Выберите хотя бы одну явную политику с URL для получения');
+export function compilePolicies(selectedIds:string[],scopeUrls:string[],input:unknown[],allowEmptyRoots=false):CompiledPolicy{
+ if(selectedIds.length<1||selectedIds.length>184||scopeUrls.length<1||scopeUrls.length>100||(!allowEmptyRoots&&input.length<1)||input.length>v2RuleIds.length)throw bad('Выберите хотя бы одну явную политику с URL для получения');
  uniq(selectedIds);uniq(scopeUrls);scopeUrls.forEach(url);
  const scoped=new Set(scopeUrls),selected=new Set(selectedIds),policies=new Map<string,PolicyInput>();
  for(const raw of input){const p=parsePolicy(raw);if(!selected.has(p.ruleId)||policies.has(p.ruleId))throw bad('Политика не выбрана в черновике или повторена');policies.set(p.ruleId,p)}
@@ -88,7 +88,7 @@ export function compilePolicies(selectedIds:string[],scopeUrls:string[],input:un
   }
   row.targetUrls=[...targets].sort();return row
  });
- if(roots.size<1||roots.size>8)throw bad('Требуется от 1 до 8 различных корневых URL получения');
+ if((!allowEmptyRoots&&roots.size<1)||roots.size>8)throw bad('Требуется от 1 до 8 различных корневых URL получения');
  const acquisitionRoots:AcquisitionRoot[]=[...roots.entries()].sort((a,b)=>cmp(a[0],b[0])).map(([rootUrl,r],i)=>{if(r.knownMissing&&(r.destination||[...roots.values()].some(other=>other.destination===rootUrl)))throw bad('Заведомо отсутствующий URL не может быть источником или целью перенаправления');return {ordinal:i+1,rootUrl,allowedUrls:r.destination?[rootUrl,r.destination].sort():[rootUrl],maxRedirects:r.destination?3:0}});
  const expectedMaxRequests=acquisitionRoots.reduce((n,r)=>n+1+r.maxRedirects,0);
  return {rulePolicy,acquisitionRoots,supportedRuleIds:rulePolicy.filter(r=>r.policy!==null).map(r=>r.ruleId),unsupportedRuleIds:rulePolicy.filter(r=>r.policy===null).map(r=>r.ruleId),expectedMaxRequests,expectedMaxDnsQueries:expectedMaxRequests*2}
@@ -98,4 +98,3 @@ export function validateCompiledPolicy(ruleRows:unknown,rootRows:unknown,expecte
  const roots=arr(rootRows,v=>{const o=object(v);exact(o,['ordinal','rootUrl','allowedUrls','maxRedirects']);return {ordinal:o.ordinal,rootUrl:url(o.rootUrl),allowedUrls:arr(o.allowedUrls,url,1,2),maxRedirects:o.maxRedirects}},1,8);
  if(JSON.stringify(rules)!==JSON.stringify(expected.rulePolicy)||JSON.stringify(roots)!==JSON.stringify(expected.acquisitionRoots))throw bad('Серверный предпросмотр не совпадает с выбранными точными политиками и корнями получения');
 }
-

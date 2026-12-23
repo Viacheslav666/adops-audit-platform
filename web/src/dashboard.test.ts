@@ -2,7 +2,7 @@ import {afterEach,describe,expect,it,vi} from 'vitest';
 import {ageMs,assembleDashboard,exportDashboard,findings,liveMetrics,loadDashboard,observations,type DashboardLive,selectedCanonry,selectedOpenSeo,selectedElmo} from './dashboard';
 import {rule} from './test-fixture';
 import type {Rule} from './model';
-import type {LiveRule,LiveRun,LiveEvidence} from './livePilot';
+import {parseLiveEvidence,type LiveRule,type LiveRun,type LiveEvidence} from './livePilot';
 import type {ImportRun,Receipt} from './crawlseo';
 import type {ImportRun as CanonryImport,Receipt as CanonryReceipt} from './canonry';
 import type {ImportRun as OpenSeoImport,Receipt as OpenSeoReceipt,SourceEvidence as OpenSeoEvidence} from './openseo';
@@ -124,3 +124,19 @@ describe('S4c optional stored OpenSEO and single Elmo observation; v3 only with 
  f.mockImplementation((input:string)=>Promise.resolve(json(input===path+'/openseo-imports/'+openId?{...openseo,importId:c}:elmo)));await expect(loadDashboard(w,p,catalog,null,null,signal,null,openId,elmoId)).rejects.toThrow()})
 });
 
+
+describe('S2f dashboard schema v4 for new live revision only',()=>{
+ it('v4 with static evidence, preserves provider-independent coverage and all legacy schema shapes',()=>{
+ const localPartial=(reasons:string[])=>({verdict:'PARTIAL',complete:false,reasons,missingSources:['TEMPLATE_INVENTORY']});
+const localFinding={...localPartial(['COMMENT_BUDGET_EXCEEDED']),verdict:'FAIL'};
+const facts={rootOrdinal:1,hopIndex:0,walkId:s,dialIntentId:co,targetUrl:'https://example.com/',bodySha256:'a'.repeat(64),bodyBytes:100,status:200,tlsVerified:true,bodyComplete:true,facts:{revision:'static-html-evidence-v1',bodyState:'COMPLETE_UTF8_HTML',bodySha256:'a'.repeat(64),hsts:{state:'OBSERVED',localVerdict:'PARTIAL',reason:'HSTS_OBSERVED',fieldCount:1,maxAgeSeconds:31536000,includeSubdomains:true},sizeIcons:{state:'OBSERVED',localVerdict:'PARTIAL',identityHtmlBytes:100,iconDeclarations:1,appleIconDeclarations:0,iconAvailabilityKnown:false},comments:{state:'OBSERVED',localVerdict:'FAIL',observedComments:1,commentBytes:10,bodyBytes:100,basisPoints:1000},encoding:{state:'OBSERVED',localVerdict:'PARTIAL',header:'UTF8',meta:'UTF8',utf8Bom:false,strictUtf8:true,charsetDeclarations:1,first1024:true,nuValidationAvailable:false},keywords:{state:'OBSERVED',localVerdict:'PARTIAL',tags:1,phrases:1,repeatedPhrases:0,largestList:1,manualSpamJudgmentAvailable:false},jsonLd:{state:'OBSERVED',localVerdict:'PARTIAL',blocks:1,validBlocks:1,invalidBlocks:0,unsupportedContexts:0,jsonBytes:20,nodes:3,matchedExpectedTypes:['Organization'],externalValidationAvailable:false},findings:{'X-01':localPartial(['HSTS_OBSERVED']),'M-X1':localPartial(['HTML_SIZE_OBSERVED']),'M-15':localFinding,'M-21':localPartial(['CHARSET_OBSERVED']),'M-37':localPartial(['META_KEYWORDS_OBSERVED']),'M-48a':localPartial(['SCHEMA_TYPE_OBSERVED'])},parentMetricPassAuthorized:false}};
+
+ const catalogV3=catalog.map((x,j)=>j===5?{...x,id:'M-15'}:x);
+ const staticEvidence=parseLiveEvidence({...observation,ruleId:'M-15',ruleIds:['M-15'],source:'HTTP_STATIC',normalizerRevision:'static-html-evidence-v1',staticFacts:facts},'live-http-audit-v3');
+ const staticRule:LiveRule={...pass,ruleId:'M-15',verdict:'FAIL',complete:false,reason:'COMMENT_BUDGET_EXCEEDED',reasonCodes:['COMMENT_BUDGET_EXCEEDED'],missingSources:['TEMPLATE_INVENTORY']};
+ const v3run:LiveRun={...run,quotaRevision:'live-http-audit-v3',supportedRuleIds:['M-15'],unsupportedRuleIds:['M-03'],verdictCounts:{FAIL:1,NO_DATA:1},informative:0,coverage:{numerator:0,denominator:2,value:0},quality:null};
+ const old=assembleDashboard(p,catalog,null,provider,assembledAt);const snap=assembleDashboard(p,catalogV3,{run:v3run,rules:[staticRule,skipped],evidence:[staticEvidence]},provider,assembledAt);
+ expect(snap.schemaVersion).toBe('adops-dashboard-v4');expect(snap.live?.evidence[0]?.staticFacts?.facts.findings['M-15']?.verdict).toBe('FAIL');expect(liveMetrics(snap.live!)).toMatchObject({informative:0,incompleteFail:1,quality:null});expect(selectedCanonry(snap)).toBeNull();expect(selectedOpenSeo(snap)).toBeNull();expect(selectedElmo(snap)).toBeNull();expect(Object.isFrozen(snap.live?.evidence[0]?.staticFacts)).toBe(true);expect(JSON.parse(exportDashboard(snap))).toEqual(snap);expect(exportDashboard(assembleDashboard(p,catalog,null,provider,assembledAt))).toBe(exportDashboard(old));
+ const without=assembleDashboard(p,catalogV3,{run:{...v3run,verdictCounts:{NO_DATA:2},executionCounts:{COMPLETED:1,SKIPPED:1}},rules:[{...staticRule,verdict:'NO_DATA',evidenceIds:[]},skipped],evidence:[]},null,assembledAt);expect(without.schemaVersion).toBe('adops-dashboard-v4');const all=assembleDashboard(p,catalogV3,{run:v3run,rules:[staticRule,skipped],evidence:[staticEvidence]},provider,assembledAt,canonry,openseo,elmo);expect(all.schemaVersion).toBe('adops-dashboard-v4');expect(selectedCanonry(all)).toEqual(canonry);expect(selectedOpenSeo(all)).toEqual(openseo);expect(selectedElmo(all)).toEqual(elmo);expect(Object.keys(all)).toEqual(Object.keys(assembleDashboard(p,catalog,live,provider,assembledAt,canonry,openseo,elmo)))
+ })
+});
