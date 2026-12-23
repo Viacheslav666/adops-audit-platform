@@ -43,12 +43,12 @@ export function parseContentPolicy(v:unknown):ContentPolicy{
   case 'X-02':exact(t,['url','allowedOrigins']);return {url:u,allowedOrigins:distinct(list(t.allowedOrigins,origin,0,100)).sort()};
  }} ,1,8).sort((a,b)=>cmp(a.url,b.url));distinct(targets.map(t=>t.url));return {ruleId,targets}
 }
-export function compileV4Policies(selectedIds:string[],scopeUrls:string[],policies:unknown[],staticPolicies:unknown[],contentPolicies:unknown[]):CompiledV4{
- if(policies.length+staticPolicies.length+contentPolicies.length<1||contentPolicies.length>9)throw invalid();
+export function compileV4Policies(selectedIds:string[],scopeUrls:string[],policies:unknown[],staticPolicies:unknown[],contentPolicies:unknown[],allowEmptyRoots=false):CompiledV4{
+ if((!allowEmptyRoots&&policies.length+staticPolicies.length+contentPolicies.length<1)||contentPolicies.length>9)throw invalid();
  const old=compileV3Policies(selectedIds,scopeUrls,policies,staticPolicies,true),byRule=new Map<string,ContentPolicy>();
  for(const raw of contentPolicies){const p=parseContentPolicy(raw);if(!selectedIds.includes(p.ruleId)||byRule.has(p.ruleId)||p.targets.some(t=>!scopeUrls.includes(t.url)))throw invalid();byRule.set(p.ruleId,p)}
  const roots=new Map<string,AcquisitionRoot>(old.acquisitionRoots.map(r=>[r.rootUrl,r]));for(const p of byRule.values())for(const t of p.targets)if(!roots.has(t.url))roots.set(t.url,{ordinal:0,rootUrl:t.url,allowedUrls:[t.url],maxRedirects:0});
- if(roots.size<1||roots.size>8)throw invalid();
+ if((!allowEmptyRoots&&roots.size<1)||roots.size>8)throw invalid();
  const rulePolicy:V4RulePolicy[]=old.rulePolicy.map(r=>contentRuleIds.includes(r.ruleId as ContentRuleId)?{ruleId:r.ruleId,targetUrls:byRule.get(r.ruleId)?.targets.map(t=>t.url)??[],evaluatorRevision:'static-content-evidence-v1',requiredSources:[...contentSources[r.ruleId as ContentRuleId]],policy:byRule.get(r.ruleId)??null}:r);
  const acquisitionRoots=[...roots.values()].sort((a,b)=>cmp(a.rootUrl,b.rootUrl)).map((r,i)=>({...r,ordinal:i+1})),expectedMaxRequests=acquisitionRoots.reduce((n,r)=>n+1+r.maxRedirects,0);
  return {rulePolicy,acquisitionRoots,supportedRuleIds:rulePolicy.filter(r=>r.policy!==null).map(r=>r.ruleId),unsupportedRuleIds:rulePolicy.filter(r=>r.policy===null).map(r=>r.ruleId),expectedMaxRequests,expectedMaxDnsQueries:expectedMaxRequests*2}

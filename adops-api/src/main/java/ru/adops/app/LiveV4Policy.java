@@ -30,9 +30,11 @@ final class LiveV4Policy {
     private static String property(String type){return switch(type){
         case "Article"->"HEADLINE";case "Event"->"START_DATE";case "Product"->"OFFER_PRICE";case "FAQPage"->"MAIN_ENTITY";case "Review"->"ITEM_REVIEWED";default->throw bad();
     };}
-    Frozen freeze(Input input,JsonNode staticPolicies,JsonNode contentPolicies){
+    Frozen freeze(Input input,JsonNode staticPolicies,JsonNode contentPolicies){return freeze(input,staticPolicies,contentPolicies,false);}
+    Frozen freezeShared(Input input,JsonNode staticPolicies,JsonNode contentPolicies){return freeze(input,staticPolicies,contentPolicies,true);}
+    private Frozen freeze(Input input,JsonNode staticPolicies,JsonNode contentPolicies,boolean shared){
         if(contentPolicies==null||!contentPolicies.isArray()||contentPolicies.size()>9||staticPolicies==null||!staticPolicies.isArray()||
-            input.policies().isEmpty()&&staticPolicies.isEmpty()&&contentPolicies.isEmpty())throw bad();
+            !shared&&input.policies().isEmpty()&&staticPolicies.isEmpty()&&contentPolicies.isEmpty())throw bad();
         var base=new LiveV3Policy(json).freezeShared(input,staticPolicies);
         var policies=new TreeMap<String,ObjectNode>();var byUrl=new TreeMap<String,Map<String,JsonNode>>();
         for(var raw:contentPolicies){
@@ -79,7 +81,7 @@ final class LiveV4Policy {
             r.put("evaluatorRevision","static-content-evidence-v1");r.set("requiredSources",json.valueToTree(sources(id)));r.set("policy",p==null?NullNode.getInstance():p);rows.add(r);
         }
         var roots=new TreeMap<String,RootRow>();for(var r:base.roots())roots.put(r.rootUrl(),r);
-        for(String url:byUrl.keySet())roots.putIfAbsent(url,new RootRow(0,url,List.of(url),0));if(roots.isEmpty()||roots.size()>8)throw bad();
+        for(String url:byUrl.keySet())roots.putIfAbsent(url,new RootRow(0,url,List.of(url),0));if((!shared&&roots.isEmpty())||roots.size()>8)throw bad();
         var normalized=new ArrayList<RootRow>();int i=0;for(var r:roots.values())normalized.add(new RootRow(++i,r.rootUrl(),r.allowedUrls(),r.maxRedirects()));
         return new Frozen(base,rows,List.copyOf(normalized),Collections.unmodifiableMap(byUrl));
     }

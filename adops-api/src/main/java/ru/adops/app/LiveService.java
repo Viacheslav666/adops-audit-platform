@@ -33,7 +33,7 @@ class LiveService {
     private final LiveEvidenceResultRepository evidence;
     private final PlanOnlyService projects;
     private final TransactionTemplate readTx;
-    private final LiveAuditRepository audit;private final ObjectMapper policyJson;private final StaticLiveEvidenceRepository staticEvidence;private final StaticContentLiveEvidenceRepository contentEvidence;
+    private final LiveAuditRepository audit;private final ObjectMapper policyJson;private final StaticLiveEvidenceRepository staticEvidence;private final StaticContentLiveEvidenceRepository contentEvidence;private final StaticStructureLiveEvidenceRepository structureEvidence;
     LiveService(OwnershipAccess access,ScopeSetupGate setup,LivePilotGate gate,FutureAuditDraftRepository drafts,
         DomainScopeRepository scopes,ControlledTxtVerificationRepository controlled,LiveConsentRepository consents,
         LiveRunRepository runs,LiveEvidenceResultRepository evidence,PlanOnlyService projects,PlatformTransactionManager tx){
@@ -51,11 +51,17 @@ class LiveService {
         LiveAuditRepository audit,ObjectMapper json,StaticLiveEvidenceRepository staticEvidence){
         this(access,setup,gate,drafts,scopes,controlled,consents,runs,evidence,projects,tx,audit,json,staticEvidence,null);
     }
-    @Autowired LiveService(OwnershipAccess access,ScopeSetupGate setup,LivePilotGate gate,FutureAuditDraftRepository drafts,
+    LiveService(OwnershipAccess access,ScopeSetupGate setup,LivePilotGate gate,FutureAuditDraftRepository drafts,
         DomainScopeRepository scopes,ControlledTxtVerificationRepository controlled,LiveConsentRepository consents,
         LiveRunRepository runs,LiveEvidenceResultRepository evidence,PlanOnlyService projects,PlatformTransactionManager tx,
         LiveAuditRepository audit,ObjectMapper json,StaticLiveEvidenceRepository staticEvidence,StaticContentLiveEvidenceRepository contentEvidence){
-        this.contentEvidence=contentEvidence;this.staticEvidence=staticEvidence;
+        this(access,setup,gate,drafts,scopes,controlled,consents,runs,evidence,projects,tx,audit,json,staticEvidence,contentEvidence,null);
+    }
+    @Autowired LiveService(OwnershipAccess access,ScopeSetupGate setup,LivePilotGate gate,FutureAuditDraftRepository drafts,
+        DomainScopeRepository scopes,ControlledTxtVerificationRepository controlled,LiveConsentRepository consents,
+        LiveRunRepository runs,LiveEvidenceResultRepository evidence,PlanOnlyService projects,PlatformTransactionManager tx,
+        LiveAuditRepository audit,ObjectMapper json,StaticLiveEvidenceRepository staticEvidence,StaticContentLiveEvidenceRepository contentEvidence,StaticStructureLiveEvidenceRepository structureEvidence){
+        this.structureEvidence=structureEvidence;this.contentEvidence=contentEvidence;this.staticEvidence=staticEvidence;
         this.access=access;this.setup=setup;this.gate=gate;this.drafts=drafts;this.scopes=scopes;this.controlled=controlled;this.consents=consents;
         this.runs=runs;this.evidence=evidence;this.projects=projects;this.audit=audit;
         this.policyJson=json.copy().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).disable(MapperFeature.ALLOW_COERCION_OF_SCALARS).setSerializationInclusion(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS);
@@ -74,7 +80,7 @@ class LiveService {
     }
     private Capability capabilityFor(UUID ws,UUID p,String actor){
         var b=new ArrayList<>(gate.blockers(ws,p,actor));if(!setup.enabled(ws,p,actor))b.add("SCOPE_SETUP_DISABLED");
-        return new Capability(setup.enabled(ws,p,actor)&&gate.proofAvailable(ws,p,actor),setup.enabled(ws,p,actor)&&gate.liveAvailable(ws,p,actor),List.copyOf(b),SUPPORTED,V2_SUPPORTED,LiveV3Policy.SUPPORTED,setup.enabled(ws,p,actor)&&gate.v3Available(ws,p,actor),LiveV4Policy.SUPPORTED,setup.enabled(ws,p,actor)&&gate.v4Available(ws,p,actor));
+        return new Capability(setup.enabled(ws,p,actor)&&gate.proofAvailable(ws,p,actor),setup.enabled(ws,p,actor)&&gate.liveAvailable(ws,p,actor),List.copyOf(b),SUPPORTED,V2_SUPPORTED,LiveV3Policy.SUPPORTED,setup.enabled(ws,p,actor)&&gate.v3Available(ws,p,actor),LiveV4Policy.SUPPORTED,setup.enabled(ws,p,actor)&&gate.v4Available(ws,p,actor),LiveV5Policy.SUPPORTED,setup.enabled(ws,p,actor)&&gate.v5Available(ws,p,actor));
     }
     public Optional<ControlledProof> proof(UUID ws,UUID p,UUID claim,String actor){
         authorize(ws,p,actor,false);
@@ -241,9 +247,51 @@ class LiveService {
             supported,ids.stream().filter(x->!supported.contains(x)).toList(),scope.targets().stream().map(DomainScopeRepository.Target::url).toList(),null,proofs,LIMITS,max,max*2,expires,eligible,List.copyOf(blockers),0,"USD",LiveV4Policy.REVISION,
             frozen.rules(),policyJson.valueToTree(frozen.roots()));
     }
-    private boolean acquired(String revision){return V2.equals(revision)||LiveV3Policy.REVISION.equals(revision)||LiveV4Policy.REVISION.equals(revision);}
+    public V2Preview previewV5(UUID ws,UUID p,UUID actorDraft,String actor,V5PreviewRequest body){
+        authorize(ws,p,actor,true);
+        if(body==null||body.policies()==null||!body.policies().isArray()||body.policies().size()>9||body.staticPolicies()==null||!body.staticPolicies().isArray()||body.contentPolicies()==null||!body.contentPolicies().isArray()||body.structurePolicies()==null||!body.structurePolicies().isArray())
+            throw PlanOnlyProblem.bad("INVALID_LIVE_PREVIEW","Explicit v5 policy arrays required");
+        var ds=draftScope(ws,p,actorDraft,actor);var d=ds.draft().draft();var scope=ds.scope();
+        var targets=scope.targets().stream().map(DomainScopeRepository.Target::url).toList();
+        LiveV5Policy.Frozen frozen;
+        try{
+            validatePolicyShape(body.policies());
+            List<PolicyInput> input=policyJson.convertValue(body.policies(),new TypeReference<List<PolicyInput>>(){});
+            frozen=new LiveV5Policy(policyJson).freeze(new Input(ws,p,scope.id(),scope.scopeSha256(),d.configVersionId(),d.catalogVersion(),
+                Set.copyOf(targets),Set.copyOf(d.selectedRuleIds()),input),body.staticPolicies(),body.contentPolicies(),body.structurePolicies());
+        }catch(RuntimeException invalid){throw PlanOnlyProblem.bad("INVALID_LIVE_PREVIEW","Invalid exact scoped v5 rule policies");}
+        var blockers=new ArrayList<String>();
+        if(!setup.enabled(ws,p,actor))blockers.add("SCOPE_SETUP_DISABLED");
+        if(!gate.v5Available(ws,p,actor)||audit==null||staticEvidence==null||contentEvidence==null||structureEvidence==null)blockers.add("LIVE_V5_UNAVAILABLE");
+        if(!ds.draft().status().equals("PREPARED"))blockers.add("DRAFT_INACTIVE");
+        if(!ds.current())blockers.add("SCOPE_STALE");
+        if(!readTx.execute(t->projects.getProject(ws,actor,p)).configVersionId().equals(d.configVersionId()))blockers.add("CONFIG_STALE");
+        var proofs=new ArrayList<Proof>();
+        for(UUID claim:scope.targets().stream().map(DomainScopeRepository.Target::claimId).distinct().sorted().toList()){
+            var proof=proof(ws,p,claim,actor);
+            if(proof.isEmpty()||!proof.get().status().equals("VERIFIED")){if(!blockers.contains("CONTROLLED_PROOF_REQUIRED"))blockers.add("CONTROLLED_PROOF_REQUIRED");}
+            else {var x=proof.get();proofs.add(new Proof(claim,x.attemptId(),x.validUntil(),x.receiptSha256()));}
+        }
+        if(!blockers.isEmpty())return v5View(null,d,scope,frozen,proofs,null,false,blockers);
+        try{
+            var approved=audit.preview(ws,p,actor,actorDraft,frozen.rules().toString(),policyJson.valueToTree(frozen.roots()).toString(),LiveV5Policy.REVISION);
+            var b=approved.base();var bound=b.proofBindings().stream().map(x->new Proof(x.claimId(),x.attemptId(),x.validUntil(),x.receiptSha256())).toList();
+            return v5View(b,d,scope,frozen,bound,b.expiresAt(),true,List.of());
+        }catch(LiveAuditRepository.Problem ex){
+            if(ex.status()==409)return v5View(null,d,scope,frozen,proofs,null,false,List.of(ex.code()));
+            throw ex;
+        }
+    }
+    private V2Preview v5View(LiveConsentRepository.Preview v,FutureAuditDraftRepository.Draft d,DomainScopeRepository.Scope scope,LiveV5Policy.Frozen frozen,List<Proof> proofs,Instant expires,boolean eligible,List<String> blockers){
+        var ids=d.selectedRuleIds();var supported=new ArrayList<String>();frozen.rules().forEach(x->{if(!x.path("policy").isNull())supported.add(x.path("ruleId").asText());});
+        int max=frozen.roots().stream().mapToInt(r->1+r.maxRedirects()).sum();
+        return new V2Preview(v==null?null:v.id(),v==null?null:v.previewSha256(),d.id(),scope.id(),scope.scopeSha256(),d.configVersionId(),d.catalogVersion(),ids,
+            supported,ids.stream().filter(x->!supported.contains(x)).toList(),scope.targets().stream().map(DomainScopeRepository.Target::url).toList(),null,proofs,LIMITS,max,max*2,expires,eligible,List.copyOf(blockers),0,"USD",LiveV5Policy.REVISION,
+            frozen.rules(),policyJson.valueToTree(frozen.roots()));
+    }
+    private boolean acquired(String revision){return V2.equals(revision)||LiveV3Policy.REVISION.equals(revision)||LiveV4Policy.REVISION.equals(revision)||LiveV5Policy.REVISION.equals(revision);}
     private void requireRevision(UUID ws,UUID p,String actor,String revision){
-        if(LiveV4Policy.REVISION.equals(revision)){setup.require(ws,p,actor);gate.requireV4(ws,p,actor);}else if(LiveV3Policy.REVISION.equals(revision)){setup.require(ws,p,actor);gate.requireV3(ws,p,actor);}else requireAvailable(ws,p,actor);
+        if(LiveV5Policy.REVISION.equals(revision)){setup.require(ws,p,actor);gate.requireV5(ws,p,actor);}else if(LiveV4Policy.REVISION.equals(revision)){setup.require(ws,p,actor);gate.requireV4(ws,p,actor);}else if(LiveV3Policy.REVISION.equals(revision)){setup.require(ws,p,actor);gate.requireV3(ws,p,actor);}else requireAvailable(ws,p,actor);
     }
     /** Reject scalar coercion and oversized nested input before materializing policy records. */
     private static void validatePolicyShape(JsonNode policies){
@@ -346,15 +394,20 @@ class LiveService {
             var out=new ArrayList<Evidence>(walkHistory.stream().map(e->{var rules=linked.getOrDefault(e.id(),List.of()).stream().distinct().sorted().toList();
                 return new Evidence(e.id(),rules.isEmpty()?null:rules.getFirst(),"HTTP",e.observedAt(),e.observedAt(),e.artifactSha256(),"JSON",e.artifactBytes(),"acquired-audit-v1",rules);
             }).toList());
-            if((LiveV3Policy.REVISION.equals(pv.quotaRevision())||LiveV4Policy.REVISION.equals(pv.quotaRevision()))&&staticEvidence!=null){for(var e:staticEvidence.evidence(ws,p,id,actor)){
+            if((LiveV3Policy.REVISION.equals(pv.quotaRevision())||LiveV4Policy.REVISION.equals(pv.quotaRevision())||LiveV5Policy.REVISION.equals(pv.quotaRevision()))&&staticEvidence!=null){for(var e:staticEvidence.evidence(ws,p,id,actor)){
                 var rules=linked.getOrDefault(e.id(),List.of()).stream().distinct().sorted().toList();
                 out.add(new Evidence(e.id(),rules.isEmpty()?null:rules.getFirst(),"HTTP_STATIC",e.observedAt(),e.observedAt(),e.artifactSha256(),"JSON",e.artifactBytes(),e.normalizerRevision(),rules,
                     new StaticFacts(e.rootOrdinal(),e.hopIndex(),e.walkId(),e.dialIntentId(),e.targetUrl(),e.bodySha256(),e.bodyBytes(),e.status(),e.tlsVerified(),e.bodyComplete(),e.facts())));
             }}
-            if(LiveV4Policy.REVISION.equals(pv.quotaRevision())&&contentEvidence!=null){for(var e:contentEvidence.evidence(ws,p,id,actor)){
+            if((LiveV4Policy.REVISION.equals(pv.quotaRevision())||LiveV5Policy.REVISION.equals(pv.quotaRevision()))&&contentEvidence!=null){for(var e:contentEvidence.evidence(ws,p,id,actor)){
                 var rules=linked.getOrDefault(e.id(),List.of()).stream().distinct().sorted().toList();
                 out.add(new Evidence(e.id(),rules.isEmpty()?null:rules.getFirst(),"HTTP_STATIC_CONTENT",e.observedAt(),e.observedAt(),e.artifactSha256(),"JSON",e.artifactBytes(),e.normalizerRevision(),rules,null,
                     new ContentFacts(e.rootOrdinal(),e.hopIndex(),e.walkId(),e.dialIntentId(),e.targetUrl(),e.bodySha256(),e.bodyBytes(),e.status(),e.tlsVerified(),e.bodyComplete(),e.facts())));
+            }}
+            if(LiveV5Policy.REVISION.equals(pv.quotaRevision())&&structureEvidence!=null){for(var e:structureEvidence.evidence(ws,p,id,actor)){
+                var rules=linked.getOrDefault(e.id(),List.of()).stream().distinct().sorted().toList();
+                out.add(new Evidence(e.id(),rules.isEmpty()?null:rules.getFirst(),"HTTP_STATIC_STRUCTURE",e.observedAt(),e.observedAt(),e.artifactSha256(),"JSON",e.artifactBytes(),e.normalizerRevision(),rules,null,null,
+                    new StructureFacts(e.rootOrdinal(),e.hopIndex(),e.walkId(),e.dialIntentId(),e.targetUrl(),e.bodySha256(),e.bodyBytes(),e.status(),e.tlsVerified(),e.bodyComplete(),e.facts())));
             }}return new Items<>(out);
         }
         return new Items<>(evidence.evidence(ws,p,id,actor).stream().map(e->new Evidence(e.id(),e.ruleId(),e.source(),e.observedAt(),e.observedAt(),e.artifactSha256(),"JSON",e.artifactBytes(),e.normalizerRevision())).toList());

@@ -21,7 +21,7 @@ class StaticContentLiveEvidenceRepository {
     private final JdbcTemplate db;private final ObjectMapper json;private final TransactionTemplate tx;
     StaticContentLiveEvidenceRepository(JdbcTemplate db,ObjectMapper json,PlatformTransactionManager manager){this.db=db;this.json=json;tx=new TransactionTemplate(manager);tx.setTimeout(5);}
     UUID append(LiveAuditRepository.Claim c,UUID dialIntentId,StaticContentEvidence.Result facts){
-        if(c==null||dialIntentId==null||facts==null||!"live-http-audit-v4".equals(c.quotaRevision())||!"static-content-evidence-v1".equals(facts.revision())||facts.parentMetricPassAuthorized())throw problem(400,"INVALID_CONTENT_EVIDENCE");
+        if(c==null||dialIntentId==null||facts==null||!Set.of("live-http-audit-v4","live-http-audit-v5").contains(c.quotaRevision())||!"static-content-evidence-v1".equals(facts.revision())||facts.parentMetricPassAuthorized())throw problem(400,"INVALID_CONTENT_EVIDENCE");
         String payload=encode(facts);if(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>65536)throw problem(400,"CONTENT_EVIDENCE_LIMIT");
         try{return in(c.workspaceId(),true,()->{
             fence(c);
@@ -42,7 +42,7 @@ class StaticContentLiveEvidenceRepository {
     private record Prior(UUID id,boolean same){}
     private void fence(LiveAuditRepository.Claim c){
         db.queryForObject("SELECT s2e_claim(?,?,?)",Object.class,c.workspaceId(),c.projectId(),c.runId());
-        if(count("SELECT count(*)::int FROM s2_live_run r JOIN s2_live_preview v ON (r.workspace_id,r.project_id,r.preview_id)=(v.workspace_id,v.project_id,v.id) WHERE r.workspace_id=? AND r.project_id=? AND r.id=? AND r.consent_id=? AND r.consent_sha256=? AND r.preview_id=? AND r.preview_sha256=? AND r.scope_sha256=? AND v.config_id=? AND v.catalog_version=? AND v.quota_revision='live-http-audit-v4'",c.workspaceId(),c.projectId(),c.runId(),c.consentId(),c.consentSha256(),c.previewId(),c.previewSha256(),c.scopeSha256(),c.configVersionId(),c.catalogVersion())!=1)throw problem(409,"CONTENT_EVIDENCE_CLAIM_MISMATCH");
+        if(count("SELECT count(*)::int FROM s2_live_run r JOIN s2_live_preview v ON (r.workspace_id,r.project_id,r.preview_id)=(v.workspace_id,v.project_id,v.id) WHERE r.workspace_id=? AND r.project_id=? AND r.id=? AND r.consent_id=? AND r.consent_sha256=? AND r.preview_id=? AND r.preview_sha256=? AND r.scope_sha256=? AND v.config_id=? AND v.catalog_version=? AND v.quota_revision=?",c.workspaceId(),c.projectId(),c.runId(),c.consentId(),c.consentSha256(),c.previewId(),c.previewSha256(),c.scopeSha256(),c.configVersionId(),c.catalogVersion(),c.quotaRevision())!=1)throw problem(409,"CONTENT_EVIDENCE_CLAIM_MISMATCH");
     }
     private void member(UUID ws,UUID p,String actor){if(db.queryForList("SELECT role FROM s1_member WHERE workspace_id=? AND principal=?",String.class,ws,actor).isEmpty()||count("SELECT count(*)::int FROM s1_project WHERE workspace_id=? AND id=?",ws,p)!=1)throw problem(404,"PROJECT_NOT_FOUND");}
     private int count(String sql,Object...args){return Objects.requireNonNull(db.queryForObject(sql,Integer.class,args));}

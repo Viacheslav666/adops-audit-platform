@@ -21,7 +21,7 @@ class StaticLiveEvidenceRepository {
     private final JdbcTemplate db;private final ObjectMapper json;private final TransactionTemplate tx;
     StaticLiveEvidenceRepository(JdbcTemplate db,ObjectMapper json,PlatformTransactionManager manager){this.db=db;this.json=json;tx=new TransactionTemplate(manager);tx.setTimeout(5);}
     UUID append(LiveAuditRepository.Claim c,UUID dialIntentId,StaticHtmlEvidence.Result facts){
-        if(c==null||dialIntentId==null||facts==null||!Set.of("live-http-audit-v3","live-http-audit-v4").contains(c.quotaRevision())||!"static-html-evidence-v1".equals(facts.revision())||facts.parentMetricPassAuthorized())throw problem(400,"INVALID_STATIC_EVIDENCE");
+        if(c==null||dialIntentId==null||facts==null||!Set.of("live-http-audit-v3","live-http-audit-v4","live-http-audit-v5").contains(c.quotaRevision())||!"static-html-evidence-v1".equals(facts.revision())||facts.parentMetricPassAuthorized())throw problem(400,"INVALID_STATIC_EVIDENCE");
         String payload=encode(facts);if(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>65536)throw problem(400,"STATIC_EVIDENCE_LIMIT");
         try{return in(c.workspaceId(),true,()->{
             fence(c);
