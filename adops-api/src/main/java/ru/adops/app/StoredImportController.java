@@ -38,6 +38,6 @@ class StoredImportController {
     ScopeModels.Items<RuleView> rules(@RequestHeader(name=W,required=false) String w,@PathVariable UUID id,@PathVariable UUID runId,Authentication auth){
         return service.rules(ws(w),id,auth.getName(),runId);}
     @GetMapping("/stored-import-runs/{runId}/evidence")
-    ScopeModels.Items<Evidence> evidence(@RequestHeader(name=W,required=false) String w,@PathVariable UUID id,@PathVariable UUID runId,Authentication auth){
+    ScopeModels.Items<EvidenceView> evidence(@RequestHeader(name=W,required=false) String w,@PathVariable UUID id,@PathVariable UUID runId,Authentication auth){
         return service.evidence(ws(w),id,auth.getName(),runId);}
 }

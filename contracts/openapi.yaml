@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: AdOps Audit Platform
-  version: 0.13.0-s3f
+  version: 0.14.0-s6b
   description: Dev/test form-login and explicit staging-only OIDC. PLAN_ONLY default; controlled synthetic/live/provider
-    pilots only in dev/test. Read-only S4c dashboard, local S6a stored import evaluation and owner-uploaded
-    unverified GSC PAGE CSV. Staging new provider/network disabled, local offline imports allowed. No
+    pilots only in dev/test. Read-only S4c dashboard, local S6a/S6b stored import evaluation and owner-uploaded
+    unverified GSC PAGE CSV (explicit v2 offline evidence only). Staging new provider/network disabled, local offline imports allowed. No
     production deployment.
 servers:
 - url: /
@@ -6886,6 +6886,7 @@ components:
           - CANONRY
           - OPENSEO
           - ELMO
+          - GSC_PAGE_CSV
         importId:
           type: string
           format: uuid
@@ -6911,6 +6912,7 @@ components:
           - CANONRY
           - OPENSEO
           - ELMO
+          - GSC_PAGE_CSV
         importId:
           type: string
           format: uuid
@@ -6923,12 +6925,14 @@ components:
           - v7.200.0
           - v0.1.37
           - v0.8.2
+          - owner-upload-v1
         normalizerRevision:
           enum:
           - crawlseo-issues-v1
           - canonry-readiness-v1
           - openseo-stored-audit-v1
           - elmo-run-v2-relative-sha
+          - gsc-page-csv-v1
         bindingRevision:
           type: string
           pattern: ^[0-9a-f]{64}$
@@ -6950,12 +6954,58 @@ components:
           - CANONRY_SCORE
           - CANONRY_ISSUE_EVIDENCE
           - ELMO_RUN
+          - OWNER_DECLARED_REPORT_END
           - UNKNOWN
         freshness:
           enum:
           - FRESH
           - STALE
           - UNKNOWN
+        sourceTrust:
+          const: OWNER_UPLOADED_UNVERIFIED
+        propertySha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        expectedDomain:
+          type: string
+          maxLength: 253
+        searchType:
+          enum: [WEB, IMAGE, VIDEO, NEWS, DISCOVER, GOOGLE_NEWS, WEB_MULTIMODAL]
+        scope:
+          enum: [OVERALL, GENERATIVE_AI]
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        ownerDeclaredFinal:
+          type: boolean
+      allOf:
+      - if:
+          properties:
+            source:
+              const: GSC_PAGE_CSV
+        then:
+          required: [sourceTrust, propertySha256, expectedDomain, searchType, scope, startDate, endDate, ownerDeclaredFinal]
+          properties:
+            sourceVersion:
+              const: owner-upload-v1
+            normalizerRevision:
+              const: gsc-page-csv-v1
+            ageBasis:
+              enum: [OWNER_DECLARED_REPORT_END, UNKNOWN]
+        else:
+          properties:
+            sourceTrust: false
+            propertySha256: false
+            expectedDomain: false
+            searchType: false
+            scope: false
+            startDate: false
+            endDate: false
+            ownerDeclaredFinal: false
+      description: Manual PAGE is owner-uploaded unverified, date basis is declared PT next midnight, not measured provider freshness.
     StoredImportPlanCreate:
       type: object
       additionalProperties: false
@@ -6985,7 +7035,7 @@ components:
           items:
             $ref: '#/components/schemas/StoredImportSelection'
           minItems: 1
-          maxItems: 4
+          maxItems: 5
           uniqueItems: true
         maxAgeDays:
           type: integer
@@ -7083,8 +7133,9 @@ components:
             - A-16
             - N-47
             - M-V2
+            - M-X7
           minItems: 0
-          maxItems: 10
+          maxItems: 11
           uniqueItems: true
         unsupportedRuleIds:
           type: array
@@ -7094,6 +7145,26 @@ components:
           minItems: 0
           maxItems: 184
           uniqueItems: true
+        evaluatorRevision:
+          const: stored-import-evaluator-v2
+      allOf:
+      - if:
+          properties:
+            sources:
+              contains:
+                properties:
+                  source:
+                    const: GSC_PAGE_CSV
+                required: [source]
+        then:
+          required: [evaluatorRevision]
+        else:
+          properties:
+            evaluatorRevision: false
+            supportedRuleIds:
+              items:
+                not:
+                  const: M-X7
       description: Immutable 15-minute preview pins source receipt normalized digest, exact source/version/normalizer
         and binding revision, config/catalog, selected rules and freshness evaluated at plannedAt. Canonry
         uses oldest available score/issue timestamp with explicit basis, not inferred crawl date. No compatible
@@ -7235,6 +7306,8 @@ components:
           const: 0
         quality:
           type: 'null'
+        evaluatorRevision:
+          const: stored-import-evaluator-v2
       description: Synchronous bounded atomic terminal execution; no worker queue or network. Immutable
         result per selected rule, one run per plan, OWNER explicit launch with key. Exact historical replay
         before stale/used checks, differing key payload conflict. All complete=false; known historical
@@ -7300,7 +7373,7 @@ components:
           minimum: 0
           maximum: 2500
       description: Unsupported SKIPPED/NO_DATA; supported can COMPLETED/NO_DATA when no fresh compatible
-        receipt. FAIL/PARTIAL require original linked evidence. Count describes distinct evidence refs,
+        receipt. V2 only adds M-X7 (PARTIAL/NO_DATA); manual PAGE witnesses never establish FAIL or PASS. FAIL/PARTIAL require original linked evidence. Count describes distinct evidence refs,
         not number of site defects. Matched count = retained refs + omitted count. Only M-05, M-06, M-33,
         M-77, A-16 eligible for known incomplete FAIL; others PARTIAL/NO_DATA.
     StoredImportEvidence:
@@ -7323,6 +7396,7 @@ components:
           - CANONRY
           - OPENSEO
           - ELMO
+          - GSC_PAGE_CSV
         importId:
           type: string
           format: uuid
@@ -7340,8 +7414,29 @@ components:
           anyOf:
           - type: integer
             minimum: 1
-            maximum: 500
+            maximum: 1000
           - type: 'null'
+        sourceTrust:
+          const: OWNER_UPLOADED_UNVERIFIED
+      allOf:
+      - if:
+          properties:
+            source:
+              const: GSC_PAGE_CSV
+        then:
+          required: [sourceTrust]
+          properties:
+            kind:
+              enum: [PAGE, SUMMARY]
+        else:
+          properties:
+            ordinal:
+              anyOf:
+              - type: integer
+                minimum: 1
+                maximum: 500
+              - type: 'null'
+            sourceTrust: false
       description: Reference to exact immutable source receipt, shared across rules; original array ordinal
         1-based or null for metadata. No new HTTP evidence, raw provider content, target URL or synthesized
         PASS.
@@ -7389,7 +7484,7 @@ components:
           items:
             $ref: '#/components/schemas/StoredImportEvidence'
           minItems: 0
-          maxItems: 1000
+          maxItems: 1100
         total:
           type: integer
           minimum: 0

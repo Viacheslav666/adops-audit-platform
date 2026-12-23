@@ -1,6 +1,8 @@
 package ru.adops.app;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import java.time.LocalDate;
 import java.time.Instant;
 import java.util.*;
 import org.springframework.stereotype.Service;
@@ -14,20 +16,25 @@ final class StoredImportService {
     private final StoredImportEvaluator evaluator=new StoredImportEvaluator();
     StoredImportService(StoredImportRepository repo){this.repo=repo;}
     record PlanView(UUID planId,String planHash,UUID projectId,UUID configVersionId,String catalogVersionId,
-        Instant createdAt,Instant expiresAt,String mode,List<String> ruleIds,List<SourceSnapshot> sources,
-        int maxAgeDays,List<String> importantUrlSha256,List<String> supportedRuleIds,List<String> unsupportedRuleIds){}
+        Instant createdAt,Instant expiresAt,String mode,List<String> ruleIds,List<SourceView> sources,
+        int maxAgeDays,List<String> importantUrlSha256,List<String> supportedRuleIds,List<String> unsupportedRuleIds,@JsonInclude(JsonInclude.Include.NON_NULL) String evaluatorRevision){}
+    record SourceView(String source,UUID importId,UUID configVersionId,String sourceVersion,String normalizerRevision,String bindingRevision,String normalizedSha256,Instant importedAt,Instant observationAt,String ageBasis,String freshness,
+      @JsonInclude(JsonInclude.Include.NON_NULL) String sourceTrust,@JsonInclude(JsonInclude.Include.NON_NULL) String propertySha256,@JsonInclude(JsonInclude.Include.NON_NULL) String expectedDomain,
+      @JsonInclude(JsonInclude.Include.NON_NULL) String searchType,@JsonInclude(JsonInclude.Include.NON_NULL) String scope,@JsonInclude(JsonInclude.Include.NON_NULL) LocalDate startDate,
+      @JsonInclude(JsonInclude.Include.NON_NULL) LocalDate endDate,@JsonInclude(JsonInclude.Include.NON_NULL) Boolean ownerDeclaredFinal){}
+    record EvidenceView(UUID evidenceId,String source,UUID importId,String normalizedSha256,String kind,Integer ordinal,@JsonInclude(JsonInclude.Include.NON_NULL) String sourceTrust){}
     record Coverage(int numerator,int denominator,double value){}
     record RunView(UUID runId,UUID projectId,UUID planId,String mode,String status,UUID configVersionId,String catalogVersionId,
         Instant createdAt,Instant finishedAt,int selected,Map<String,Integer> executionCounts,Map<String,Integer> verdictCounts,
-        Coverage coverage,int informative,Double quality){}
+        Coverage coverage,int informative,Double quality,@JsonInclude(JsonInclude.Include.NON_NULL) String evaluatorRevision){}
     PlanView create(UUID ws,UUID project,String actor,JsonNode raw){
         exact(raw,"configVersionId","catalogVersionId","ruleIds","sourceImports","maxAgeDays","importantUrlSha256");
         UUID config=uuid(raw,"configVersionId");String catalog=str(raw,"catalogVersionId",128);
         List<String> rules=PlanOnlyValidation.ids(strings(raw,"ruleIds",184,64));
-        var input=array(raw,"sourceImports",4);if(input.isEmpty())throw bad();
+        var input=array(raw,"sourceImports",5);if(input.isEmpty())throw bad();
         List<SourceSelection> sources=new ArrayList<>();Set<String> seen=new HashSet<>();
         for(var s:input){exact(s,"source","importId");String source=str(s,"source",16);
-            if(!Set.of("CRAWLSEO","OPENSEO","CANONRY","ELMO").contains(source)||!seen.add(source))throw bad();
+            if(!Set.of("CRAWLSEO","OPENSEO","CANONRY","ELMO","GSC_PAGE_CSV").contains(source)||!seen.add(source))throw bad();
             sources.add(new SourceSelection(source,uuid(s,"importId")));}
         var age=raw.get("maxAgeDays");if(!age.isIntegralNumber()||!age.canConvertToInt()||age.intValue()<1||age.intValue()>90)throw bad();
         List<String> hashes=strings(raw,"importantUrlSha256",100,64);
@@ -50,13 +57,15 @@ final class StoredImportService {
     }
     RunView get(UUID ws,UUID project,String actor,UUID runId){return run(repo.getRun(ws,project,actor,runId));}
     ScopeModels.Items<RuleView> rules(UUID ws,UUID project,String actor,UUID runId){var list=repo.rules(ws,project,actor,runId);return new ScopeModels.Items<>(list,list.size());}
-    ScopeModels.Items<Evidence> evidence(UUID ws,UUID project,String actor,UUID runId){var list=repo.evidence(ws,project,actor,runId);return new ScopeModels.Items<>(list,list.size());}
+    ScopeModels.Items<EvidenceView> evidence(UUID ws,UUID project,String actor,UUID runId){var list=repo.evidence(ws,project,actor,runId);return new ScopeModels.Items<>(list.stream().map(x->new EvidenceView(x.evidenceId(),x.source(),x.importId(),x.normalizedSha256(),x.kind(),x.ordinal(),"GSC_PAGE_CSV".equals(x.source())?"OWNER_UPLOADED_UNVERIFIED":null)).toList(),list.size());}
     private static PlanView plan(Plan p){return new PlanView(p.planId(),p.planHash(),p.projectId(),p.configVersionId(),p.catalogVersionId(),p.createdAt(),p.expiresAt(),MODE,
-        p.ruleIds(),p.sources(),p.maxAgeDays(),p.importantUrlSha256(),p.supportedRuleIds(),p.unsupportedRuleIds());}
+        p.ruleIds(),p.sources().stream().map(StoredImportService::source).toList(),p.maxAgeDays(),p.importantUrlSha256(),p.supportedRuleIds(),p.unsupportedRuleIds(),revision(p.evaluatorRevision()));}
     private static RunView run(Run r){
         return new RunView(r.runId(),r.projectId(),r.planId(),MODE,r.status(),r.configVersionId(),r.catalogVersionId(),r.createdAt(),r.finishedAt(),
-            r.selected(),r.executionCounts(),r.verdictCounts(),new Coverage(0,r.selected(),0),0,null);
+            r.selected(),r.executionCounts(),r.verdictCounts(),new Coverage(0,r.selected(),0),0,null,revision(r.evaluatorRevision()));
     }
+    private static String revision(String r){return StoredImportEvaluator.REVISION_V2.equals(r)?r:null;}
+    private static SourceView source(SourceSnapshot s){return new SourceView(s.source(),s.importId(),s.configVersionId(),s.sourceVersion(),s.normalizerRevision(),s.bindingRevision(),s.normalizedSha256(),s.importedAt(),s.observationAt(),s.ageBasis(),s.freshness(),s.sourceTrust(),s.propertySha256(),s.expectedDomain(),s.searchType(),s.scope(),s.startDate(),s.endDate(),s.ownerDeclaredFinal());}
     private static PlanOnlyProblem bad(){return PlanOnlyProblem.bad("INVALID_REQUEST","Select exact stored completed import identifiers, config/catalog, and bounded rule inputs");}
     private static void exact(JsonNode n,String... fields){if(n==null||!n.isObject()||n.size()!=fields.length||!Arrays.stream(fields).allMatch(n::hasNonNull))throw bad();}
     private static JsonNode array(JsonNode n,String key,int max){var a=n.get(key);if(a==null||!a.isArray()||a.size()>max)throw bad();return a;}
