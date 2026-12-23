@@ -1,12 +1,15 @@
 openapi: 3.1.0
 info:
-  title: AdOps Audit Platform S0
-  version: 0.1.0
-  description: Read-only bootstrap API. Authentication is a same-origin form-login session; future audit execution routes are out of scope.
+  title: AdOps Audit Platform S1a
+  version: 0.2.0-s1a
+  description: Dev/test only. Read-only catalog and scoped project configuration with
+    immutable plan-only runs. No website scans, provider calls, paid actions or production
+    identity. Selected rules settle as NO_DATA, not success. Same-origin session and
+    CSRF.
 servers:
-  - url: /
+- url: /
 security:
-  - sessionCookie: []
+- sessionCookie: []
 paths:
   /api/v1/me:
     get:
@@ -31,17 +34,24 @@ paths:
       summary: Obtain the current session CSRF token for a protected browser action
       responses:
         '200':
-          description: CSRF token for authenticated browser session, never use as API credential
+          description: CSRF token for authenticated browser session, never use as
+            API credential
           content:
             application/json:
               schema:
                 type: object
-                required: [headerName, parameterName, token]
+                required:
+                - headerName
+                - parameterName
+                - token
                 additionalProperties: false
                 properties:
-                  headerName: {type: string}
-                  parameterName: {type: string}
-                  token: {type: string}
+                  headerName:
+                    type: string
+                  parameterName:
+                    type: string
+                  token:
+                    type: string
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -50,7 +60,8 @@ paths:
     get:
       operationId: listCurrentCatalogRules
       summary: Return the pinned read-only parent rule catalog
-      description: Returns all 184 parent rules in source order. No evaluations or provider calls are performed.
+      description: Returns all 184 parent rules in source order. No evaluations or
+        provider calls are performed.
       responses:
         '200':
           description: Current pinned catalog, bounded at 184 rules
@@ -64,25 +75,406 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /api/v1/workspaces:
+    get:
+      operationId: listWorkspaces
+      summary: List dev bootstrap workspace membership
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects:
+    get:
+      operationId: listProjects
+      summary: List latest 100 scoped projects and full total
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      parameters:
+      - &id001
+        $ref: '#/components/parameters/WorkspaceId'
+    post:
+      operationId: createProject
+      summary: Create project and immutable first config version (OWNER)
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      parameters:
+      - *id001
+      - &id003
+        $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProject'
+  /api/v1/projects/{id}:
+    get:
+      operationId: getProject
+      summary: Read current project config snapshot
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      parameters: &id004
+      - *id001
+      - &id002
+        $ref: '#/components/parameters/ProjectId'
+  /api/v1/projects/{id}/config-versions:
+    post:
+      operationId: changeProjectConfig
+      summary: Append config version with optimistic revision guard (OWNER)
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      parameters:
+      - *id001
+      - *id002
+      - *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeConfig'
+  /api/v1/projects/{id}/run-plans:
+    post:
+      operationId: previewRunPlan
+      summary: Freeze selected rule IDs and config version; plan-only, 10 minute expiry,
+        no scan (OWNER)
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      parameters:
+      - *id001
+      - *id002
+      - *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePlan'
+  /api/v1/projects/{id}/runs:
+    get:
+      operationId: listRuns
+      summary: List latest 100 scoped plan-only runs and full total
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      parameters: *id004
+    post:
+      operationId: launchRun
+      summary: Single-use immutable plan. Same key and request returns original initial
+        response even after expiry; different key for used plan conflicts (OWNER)
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      parameters:
+      - *id001
+      - *id002
+      - *id003
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Launch'
+  /api/v1/projects/{id}/runs/{runId}:
+    get:
+      operationId: getRun
+      summary: Poll actual plan-only queue status and counts; not an audit verdict
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      parameters: &id005
+      - *id001
+      - *id002
+      - $ref: '#/components/parameters/RunId'
+  /api/v1/projects/{id}/runs/{runId}/rules:
+    get:
+      operationId: listRunRules
+      summary: List all selected local rule jobs; NO_DATA on terminal unsupported
+        jobs
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleStateList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      parameters: *id005
+  /api/v1/runs/{runId}/cancel:
+    post:
+      operationId: cancelRun
+      summary: Cancel pending local jobs; terminal run unchanged (OWNER)
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      parameters:
+      - *id001
+      - $ref: '#/components/parameters/RunId'
+      - *id003
+  /login:
+    get:
+      security: []
+      operationId: loginForm
+      summary: Read standard HTML login form with CSRF field
+      responses:
+        '200':
+          description: HTML login form
+          content:
+            text/html:
+              schema: &id006
+                type: string
+    post:
+      security: []
+      operationId: login
+      summary: Dev/test form login, fixed relative redirect, no user-defined target
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - username
+              - password
+              - _csrf
+              properties:
+                username: *id006
+                password:
+                  type: string
+                  format: password
+                _csrf: *id006
+      responses:
+        '302':
+          description: Success / or failure /login?error
+          headers:
+            Location:
+              schema:
+                enum:
+                - /
+                - /login?error
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /logout:
+    post:
+      operationId: logout
+      summary: Terminate session via CSRF-protected POST
+      parameters:
+      - *id003
+      responses:
+        '302':
+          description: Fixed relative logout redirect
+          headers:
+            Location:
+              schema:
+                const: /login?logout
+        '403':
+          $ref: '#/components/responses/Forbidden'
 components:
   securitySchemes:
     sessionCookie:
       type: apiKey
       in: cookie
       name: JSESSIONID
-      description: Same-origin server-managed HttpOnly session cookie from form login. No browser-stored bearer token.
+      description: Same-origin server-managed HttpOnly session cookie from form login.
+        No browser-stored bearer token.
   responses:
     Unauthorized:
-      description: An authenticated session is required (API must not redirect to an HTML login page)
+      description: An authenticated session is required (API must not redirect to
+        an HTML login page)
     Forbidden:
       description: Authenticated user is not authorized for this resource
     Unavailable:
       description: Catalog or service unavailable; do not return empty success
+    BadRequest:
+      description: 'Invalid request or workspace header: WORKSPACE_REQUIRED, INVALID_WORKSPACE,
+        INVALID_REQUEST, INVALID_CONFIG, INVALID_PROJECT, INVALID_PLAN, INVALID_RULES,
+        INVALID_IDEMPOTENCY_KEY.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: NOT_FOUND; resource or workspace missing/inaccessible.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: CONFIG_VERSION_CONFLICT, PLAN_STALE, PLAN_USED or IDEMPOTENCY_CONFLICT.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PlanUnavailable:
+      description: PLAN_SERVICE_UNAVAILABLE; storage unavailable or inconsistent.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
   schemas:
     CurrentUser:
       type: object
       additionalProperties: false
-      required: [username, roles]
+      required:
+      - username
+      - roles
       properties:
         username:
           type: string
@@ -92,14 +484,19 @@ components:
           uniqueItems: true
           items:
             type: string
+            enum:
+            - OWNER
+            - VIEWER
     Catalog:
       type: object
       additionalProperties: false
-      required: [version, rules]
+      required:
+      - version
+      - rules
       properties:
         version:
           type: string
-          const: '2026-12-23-v1'
+          const: 2026-12-23-v1
         rules:
           type: array
           minItems: 184
@@ -109,11 +506,25 @@ components:
     Rule:
       type: object
       additionalProperties: false
-      required: [id, section, title, level, cadence, source, mode, readiness, why, method, api, apiDoc, checkDoc, example]
+      required:
+      - id
+      - section
+      - title
+      - level
+      - cadence
+      - source
+      - mode
+      - readiness
+      - why
+      - method
+      - api
+      - apiDoc
+      - checkDoc
+      - example
       properties:
         id:
           type: string
-          pattern: '^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$'
+          pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
         section:
           type: string
           minLength: 1
@@ -130,7 +541,11 @@ components:
           minLength: 1
         mode:
           type: string
-          enum: [AUTO, PARTIAL, MANUAL, UNCLASSIFIED]
+          enum:
+          - AUTO
+          - PARTIAL
+          - MANUAL
+          - UNCLASSIFIED
           description: Source classification, not runtime availability.
         readiness:
           type: string
@@ -149,3 +564,431 @@ components:
           type: string
           minLength: 1
           description: Illustrative example text, never an executed result.
+    Problem:
+      type: object
+      required:
+      - status
+      - code
+      properties:
+        status: &id015
+          type: integer
+          minimum: 0
+        code: *id006
+        detail: *id006
+        title: *id006
+        type: *id006
+        instance: *id006
+    Config:
+      type: object
+      additionalProperties: false
+      required:
+      - siteUrl
+      - market
+      - language
+      - device
+      - timezone
+      - maxPages
+      - maxDepth
+      properties:
+        siteUrl: &id009
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Public HTTP(S) hostname syntax; no ownership verification or
+            fetch. No userinfo, query, fragment, nondefault port, literal IP or local
+            hostname.
+        market: &id012
+          type: string
+          pattern: ^[A-Z]{2}$
+          description: ISO 3166-1 alpha-2.
+        language: &id013
+          type: string
+          pattern: ^[a-z]{2,3}(-[A-Z]{2})?$
+        device: &id014
+          type: string
+          enum:
+          - DESKTOP
+          - MOBILE
+        timezone:
+          type: string
+          description: IANA time zone or UTC.
+        maxPages: &id010
+          type: integer
+          minimum: 1
+          maximum: 10000
+        maxDepth: &id011
+          type: integer
+          minimum: 0
+          maximum: 20
+    Workspace:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - name
+      - role
+      properties:
+        id: &id007
+          type: string
+          format: uuid
+        name: *id006
+        role:
+          type: string
+          enum:
+          - OWNER
+          - VIEWER
+    Project:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - workspaceId
+      - name
+      - createdAt
+      - configVersionId
+      - configVersion
+      - config
+      properties:
+        id: *id007
+        workspaceId: *id007
+        name: *id006
+        createdAt: &id008
+          type: string
+          format: date-time
+        configVersionId: *id007
+        configVersion:
+          type: integer
+          minimum: 1
+        config:
+          $ref: '#/components/schemas/Config'
+    CreateProject:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - config
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        config:
+          $ref: '#/components/schemas/Config'
+    ChangeConfig:
+      type: object
+      additionalProperties: false
+      required:
+      - expectedVersionId
+      - config
+      properties:
+        expectedVersionId: *id007
+        config:
+          $ref: '#/components/schemas/Config'
+    CreatePlan:
+      type: object
+      additionalProperties: false
+      required:
+      - configVersionId
+      - ruleIds
+      properties:
+        configVersionId: *id007
+        ruleIds:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 64
+          minItems: 1
+          maxItems: 184
+          uniqueItems: true
+    Plan:
+      type: object
+      additionalProperties: false
+      required:
+      - planId
+      - planHash
+      - versions
+      - expiresAt
+      - selected
+      - expectedScope
+      - reuse
+      - missingSources
+      - newJobs
+      - estimatedMaxCost
+      - currency
+      - moneyUnit
+      - actionsNeedingApproval
+      - executionMode
+      properties:
+        planId: *id007
+        planHash:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        versions:
+          type: object
+          additionalProperties: false
+          required:
+          - configVersionId
+          - catalogVersionId
+          properties:
+            configVersionId: *id007
+            catalogVersionId:
+              const: 2026-12-23-v1
+        expiresAt: *id008
+        selected:
+          type: integer
+          minimum: 1
+          maximum: 184
+        expectedScope:
+          type: object
+          additionalProperties: false
+          required:
+          - siteUrl
+          - maxPages
+          - maxDepth
+          - market
+          - language
+          - device
+          properties:
+            siteUrl: *id009
+            maxPages: *id010
+            maxDepth: *id011
+            market: *id012
+            language: *id013
+            device: *id014
+        reuse:
+          const: 0
+        missingSources:
+          type: array
+          items:
+            const: AUDIT_EXECUTION_NOT_IMPLEMENTED
+          minItems: 1
+          maxItems: 1
+        newJobs:
+          type: integer
+          minimum: 1
+          maximum: 184
+        estimatedMaxCost:
+          const: 0
+        currency:
+          const: USD
+        moneyUnit:
+          const: USD_MICROS
+        actionsNeedingApproval:
+          type: array
+          items: *id006
+          maxItems: 0
+        executionMode:
+          const: PLAN_ONLY
+    Launch:
+      type: object
+      additionalProperties: false
+      required:
+      - planId
+      - planHash
+      properties:
+        planId: *id007
+        planHash:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+    Run:
+      type: object
+      additionalProperties: false
+      required:
+      - runId
+      - projectId
+      - status
+      - createdAt
+      - configVersionId
+      - catalogVersionId
+      - selected
+      - executionCounts
+      - verdictCounts
+      - executionMode
+      - informative
+      - coverage
+      - quality
+      properties:
+        runId: *id007
+        projectId: *id007
+        status:
+          type: string
+          enum:
+          - QUEUED
+          - RUNNING
+          - COMPLETED_PARTIAL
+          - CANCELLED
+        createdAt: *id008
+        configVersionId: *id007
+        catalogVersionId:
+          const: 2026-12-23-v1
+        selected:
+          type: integer
+          minimum: 1
+          maximum: 184
+        executionCounts:
+          type: object
+          additionalProperties: false
+          required:
+          - QUEUED
+          - RUNNING
+          - COMPLETED
+          - ERROR
+          - SKIPPED
+          - CANCELLED
+          properties:
+            QUEUED: *id015
+            RUNNING: *id015
+            COMPLETED: *id015
+            ERROR: *id015
+            SKIPPED: *id015
+            CANCELLED: *id015
+        verdictCounts:
+          type: object
+          additionalProperties: false
+          required:
+          - PASS
+          - FAIL
+          - PARTIAL
+          - NO_DATA
+          - NOT_APPLICABLE
+          - MANUAL_REVIEW
+          properties:
+            PASS: *id015
+            FAIL: *id015
+            PARTIAL: *id015
+            NO_DATA: *id015
+            NOT_APPLICABLE: *id015
+            MANUAL_REVIEW: *id015
+        executionMode:
+          const: PLAN_ONLY
+        informative:
+          const: 0
+        coverage:
+          type: object
+          additionalProperties: false
+          required:
+          - numerator
+          - denominator
+          - value
+          properties:
+            numerator:
+              const: 0
+            denominator:
+              type: integer
+              minimum: 1
+              maximum: 184
+            value:
+              const: 0
+        quality:
+          type: 'null'
+    RuleState:
+      type: object
+      additionalProperties: false
+      required:
+      - ruleId
+      - status
+      - verdict
+      - reason
+      properties:
+        ruleId: *id006
+        status:
+          type: string
+          enum:
+          - QUEUED
+          - RUNNING
+          - SKIPPED
+          - CANCELLED
+        verdict:
+          enum:
+          - null
+          - NO_DATA
+        reason:
+          enum:
+          - null
+          - AUDIT_EXECUTION_NOT_IMPLEMENTED
+          - RUN_CANCELLED
+    WorkspaceList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Workspace'
+          maxItems: 1
+        total: *id015
+    ProjectList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
+          maxItems: 100
+        total: *id015
+    RunList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Run'
+          maxItems: 100
+        total: *id015
+    RuleStateList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RuleState'
+          maxItems: 184
+        total: *id015
+  parameters:
+    WorkspaceId:
+      name: X-Workspace-Id
+      in: header
+      required: true
+      description: Workspace selection. Server separately checks membership.
+      schema: *id007
+    Csrf:
+      name: X-CSRF-TOKEN
+      in: header
+      required: true
+      description: Session CSRF token from GET /api/v1/csrf.
+      schema: *id006
+    ProjectId:
+      name: id
+      in: path
+      required: true
+      schema: *id007
+    RunId:
+      name: runId
+      in: path
+      required: true
+      schema: *id007
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Unique within workspace+project launch; same request replays initial
+        response.
+      schema:
+        type: string
+        pattern: ^[!-~]{16,128}$
