@@ -231,6 +231,8 @@ jobs:
         run: python scripts/browser_smoke_s3h_ga4.py
       - name: S6c stored analytics synthetic receipts through nginx and actual local API
         run: python scripts/browser_smoke_s6c_analytics.py
+      - name: S6d stored provider candidates with synthetic local receipts (no external provider)
+        run: python scripts/browser_smoke_s6d_candidates.py
       - name: S5a dev session logout and expiry browser smoke
         run: python scripts/browser_smoke_s5a_session.py
       - name: Compose logs on failure (fixture stack only)

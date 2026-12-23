@@ -4,9 +4,12 @@ import {projectOrigin} from './ga4Landing';
 export const supportedStoredRules=['M-05','M-06','M-33','M-34','M-35','M-41','M-77','A-16','N-47','M-V2'] as const;
 export const supportedStoredRulesV2=[...supportedStoredRules,'M-X7'] as const;
 export const supportedStoredRulesV3=[...supportedStoredRulesV2,'N-07','N-11'] as const;
+export const providerCandidateRules=['M-12','M-16','M-X2','F-03','M-V3','M-V4','N-36','N-40','N-42','A-10','S-09'] as const;
+export const supportedStoredRulesV4=[...supportedStoredRulesV3,...providerCandidateRules] as const;
+const isProviderCandidate=(r:string)=>providerCandidateRules.some(id=>id===r);
 export const storedSources=['CRAWLSEO','CANONRY','OPENSEO','ELMO','GSC_PAGE_CSV','GSC_QUERY_CSV','GA4_LANDING_CURRENT_CSV','GA4_LANDING_BASELINE_CSV'] as const;
-export type EvaluatorRevision='stored-import-evaluator-v1'|'stored-import-evaluator-v2'|'stored-import-evaluator-v3';
-export const evaluatorV1:EvaluatorRevision='stored-import-evaluator-v1',evaluatorV2:EvaluatorRevision='stored-import-evaluator-v2',evaluatorV3:EvaluatorRevision='stored-import-evaluator-v3';
+export type EvaluatorRevision='stored-import-evaluator-v1'|'stored-import-evaluator-v2'|'stored-import-evaluator-v3'|'stored-import-evaluator-v4';
+export const evaluatorV1:EvaluatorRevision='stored-import-evaluator-v1',evaluatorV2:EvaluatorRevision='stored-import-evaluator-v2',evaluatorV3:EvaluatorRevision='stored-import-evaluator-v3',evaluatorV4:EvaluatorRevision='stored-import-evaluator-v4';
 export type StoredSource=typeof storedSources[number];
 const versions:Record<StoredSource,[string,string]>={CRAWLSEO:['v0.4.0','crawlseo-issues-v1'],CANONRY:['v7.200.0','canonry-readiness-v1'],OPENSEO:['v0.1.37','openseo-stored-audit-v1'],ELMO:['v0.8.2','elmo-run-v2-relative-sha'],GSC_PAGE_CSV:['owner-upload-v1','gsc-page-csv-v1'],GSC_QUERY_CSV:['owner-upload-v1','gsc-query-csv-v1'],GA4_LANDING_CURRENT_CSV:['owner-upload-v1','ga4-landing-csv-v1'],GA4_LANDING_BASELINE_CSV:['owner-upload-v1','ga4-landing-csv-v1']};
 export type SourceSelection={source:StoredSource;importId:string};
@@ -22,8 +25,9 @@ export const isNewAnalytics=(source:StoredSource):source is NewAnalyticsSource=>
 export const isGa4=(source:StoredSource):source is Ga4SourceSnapshot['source']=>source==='GA4_LANDING_CURRENT_CSV'||source==='GA4_LANDING_BASELINE_CSV';
 export const isOwnerSource=(source:StoredSource):source is OwnerSource=>source==='GSC_PAGE_CSV'||isNewAnalytics(source);
 export const evaluatorForSources=(sources:SourceSelection[]):EvaluatorRevision=>sources.some(s=>isNewAnalytics(s.source))?evaluatorV3:sources.some(s=>s.source==='GSC_PAGE_CSV')?evaluatorV2:evaluatorV1;
-const sourceCap=(revision:EvaluatorRevision)=>revision===evaluatorV3?8:revision===evaluatorV2?5:4;
-const evidenceCap=(revision:EvaluatorRevision)=>revision===evaluatorV3?1300:revision===evaluatorV2?1100:1000;
+export const evaluatorForPlan=(sources:SourceSelection[],rules:string[]):EvaluatorRevision=>rules.some(isProviderCandidate)?evaluatorV4:evaluatorForSources(sources);
+const sourceCap=(revision:EvaluatorRevision)=>revision===evaluatorV4||revision===evaluatorV3?8:revision===evaluatorV2?5:4;
+const evidenceCap=(revision:EvaluatorRevision)=>revision===evaluatorV4?2400:revision===evaluatorV3?1300:revision===evaluatorV2?1100:1000;
 export type PlanRequest={configVersionId:string;catalogVersionId:string;ruleIds:string[];sourceImports:SourceSelection[];maxAgeDays:number;importantUrlSha256:string[]};
 export type StoredPlan={planId:string;planHash:string;projectId:string;configVersionId:string;catalogVersionId:string;createdAt:string;expiresAt:string;mode:'STORED_IMPORT_ONLY';ruleIds:string[];sources:SourceSnapshot[];maxAgeDays:number;importantUrlSha256:string[];supportedRuleIds:string[];unsupportedRuleIds:string[];evaluatorRevision?:EvaluatorRevision};
 export type StoredRun={runId:string;projectId:string;planId:string;mode:'STORED_IMPORT_ONLY';status:'COMPLETED_PARTIAL';configVersionId:string;catalogVersionId:string;createdAt:string;finishedAt:string;selected:number;executionCounts:Record<string,number>;verdictCounts:Record<string,number>;coverage:{numerator:0;denominator:number;value:0};informative:0;quality:null;evaluatorRevision?:EvaluatorRevision};
@@ -48,14 +52,14 @@ function uniq(values:string[]){if(new Set(values).size!==values.length)throw inv
 function one<T extends string>(v:unknown,values:readonly T[]):T{const s=str(v);if(!values.includes(s as T))throw invalid();return s as T}
 function code(v:unknown){const s=str(v);if(!/^[A-Z0-9_]{1,128}$/.test(s))throw invalid();return s}
 const same=(a:string[],b:string[])=>{const x=[...a].sort(),y=[...b].sort();return x.length===y.length&&x.every((v,i)=>v===y[i])};
-export const supportedFor=(revision:EvaluatorRevision)=>revision===evaluatorV3?supportedStoredRulesV3:revision===evaluatorV2?supportedStoredRulesV2:supportedStoredRules;
+export const supportedFor=(revision:EvaluatorRevision)=>revision===evaluatorV4?supportedStoredRulesV4:revision===evaluatorV3?supportedStoredRulesV3:revision===evaluatorV2?supportedStoredRulesV2:supportedStoredRules;
 const supported=(r:string,revision:EvaluatorRevision=evaluatorV1)=>supportedFor(revision).some(id=>id===r);
 const revisionOf=(plan:StoredPlan)=>plan.evaluatorRevision??evaluatorV1;
 function sourceSelection(v:unknown):SourceSelection{const o=object(v);keys(o,['source','importId']);return {source:one(o.source,storedSources),importId:uuid(o.importId)}}
 export function parseImportantHashes(text:string):string[]{const values=text.trim()?text.trim().split(/\s+/):[];if(values.length>100)throw invalid();return uniq(values.map(sha))}
 export function planRequest(configVersionId:string,ruleIds:string[],sourceImports:SourceSelection[],maxAgeDays:number,importantUrlSha256:string[],known:string[]):PlanRequest{
  const ids=uniq(ruleIds.map(v=>one(v,known))),sources=sourceImports.map(sourceSelection);uniq(sources.map(v=>v.source));
- if(ids.length<1||ids.length>184||sources.length<1||sources.length>sourceCap(evaluatorForSources(sources))||new Set(sources.filter(s=>isGa4(s.source)).map(s=>s.importId)).size!==sources.filter(s=>isGa4(s.source)).length||!Number.isInteger(maxAgeDays)||maxAgeDays<1||maxAgeDays>90||importantUrlSha256.length>100)throw invalid();
+ if(ids.length<1||ids.length>184||sources.length<1||sources.length>sourceCap(evaluatorForPlan(sources,ids))||new Set(sources.filter(s=>isGa4(s.source)).map(s=>s.importId)).size!==sources.filter(s=>isGa4(s.source)).length||!Number.isInteger(maxAgeDays)||maxAgeDays<1||maxAgeDays>90||importantUrlSha256.length>100)throw invalid();
  return {configVersionId:uuid(configVersionId),catalogVersionId:expectedVersion,ruleIds:ids,sourceImports:sources,maxAgeDays,importantUrlSha256:uniq(importantUrlSha256.map(sha))}
 }
 const sourceFields=['source','importId','configVersionId','sourceVersion','normalizerRevision','bindingRevision','normalizedSha256','importedAt','observationAt','ageBasis','freshness'];
@@ -83,23 +87,58 @@ function snapshotSource(v:unknown,config:string,created:string,maxAge:number):So
  return {source:'GSC_PAGE_CSV',...shared,sourceTrust:'OWNER_UPLOADED_UNVERIFIED',propertySha256:sha(o.propertySha256),expectedDomain,searchType,scope,startDate,endDate,ownerDeclaredFinal:o.ownerDeclaredFinal}
 }
 export function parsePlan(v:unknown,projectId:string,known:string[],expected?:PlanRequest,expectedDomain?:string,expectedOrigin?:string):StoredPlan{
- const o=object(v),hasRevision=Object.prototype.hasOwnProperty.call(o,'evaluatorRevision'),rev=hasRevision?one(o.evaluatorRevision,[evaluatorV1,evaluatorV2,evaluatorV3]):evaluatorV1;keys(o,['planId','planHash','projectId','configVersionId','catalogVersionId','createdAt','expiresAt','mode','ruleIds','sources','maxAgeDays','importantUrlSha256','supportedRuleIds','unsupportedRuleIds',...(hasRevision?['evaluatorRevision']:[])]);
+ const o=object(v),hasRevision=Object.prototype.hasOwnProperty.call(o,'evaluatorRevision'),rev=hasRevision?one(o.evaluatorRevision,[evaluatorV1,evaluatorV2,evaluatorV3,evaluatorV4]):evaluatorV1;keys(o,['planId','planHash','projectId','configVersionId','catalogVersionId','createdAt','expiresAt','mode','ruleIds','sources','maxAgeDays','importantUrlSha256','supportedRuleIds','unsupportedRuleIds',...(hasRevision?['evaluatorRevision']:[])]);
  const configVersionId=uuid(o.configVersionId),createdAt=date(o.createdAt),expiresAt=date(o.expiresAt),maxAgeDays=int(o.maxAgeDays,90),ruleIds=uniq(arr(o.ruleIds,v=>one(v,known))),sources=arr(o.sources,v=>snapshotSource(v,configVersionId,createdAt,maxAgeDays)),importantUrlSha256=uniq(arr(o.importantUrlSha256,sha)),supportedRuleIds=uniq(arr(o.supportedRuleIds,v=>one(v,known))),unsupportedRuleIds=uniq(arr(o.unsupportedRuleIds,v=>one(v,known)));
  uniq(sources.map(v=>v.source));
- if(o.projectId!==projectId||o.catalogVersionId!==expectedVersion||o.mode!=='STORED_IMPORT_ONLY'||maxAgeDays<1||Date.parse(expiresAt)-Date.parse(createdAt)!==900000||ruleIds.length<1||ruleIds.length>184||sources.length<1||sources.length>sourceCap(rev)||importantUrlSha256.length>100||rev!==evaluatorForSources(sources)||new Set(sources.filter(s=>isGa4(s.source)).map(s=>s.importId)).size!==sources.filter(s=>isGa4(s.source)).length||!same(supportedRuleIds,ruleIds.filter(r=>supported(r,rev)))||!same(unsupportedRuleIds,ruleIds.filter(r=>!supported(r,rev)))||expectedDomain!==undefined&&sources.some(src=>'expectedDomain' in src&&src.expectedDomain!==expectedDomain)||expectedOrigin!==undefined&&sources.some(src=>'expectedOrigin' in src&&src.expectedOrigin!==expectedOrigin))throw invalid();
+ if(o.projectId!==projectId||o.catalogVersionId!==expectedVersion||o.mode!=='STORED_IMPORT_ONLY'||maxAgeDays<1||Date.parse(expiresAt)-Date.parse(createdAt)!==900000||ruleIds.length<1||ruleIds.length>184||sources.length<1||sources.length>sourceCap(rev)||importantUrlSha256.length>100||rev!==evaluatorForPlan(sources,ruleIds)||new Set(sources.filter(s=>isGa4(s.source)).map(s=>s.importId)).size!==sources.filter(s=>isGa4(s.source)).length||!same(supportedRuleIds,ruleIds.filter(r=>supported(r,rev)))||!same(unsupportedRuleIds,ruleIds.filter(r=>!supported(r,rev)))||expectedDomain!==undefined&&sources.some(src=>'expectedDomain' in src&&src.expectedDomain!==expectedDomain)||expectedOrigin!==undefined&&sources.some(src=>'expectedOrigin' in src&&src.expectedOrigin!==expectedOrigin))throw invalid();
  if(expected&&(configVersionId!==expected.configVersionId||o.catalogVersionId!==expected.catalogVersionId||maxAgeDays!==expected.maxAgeDays||!same(ruleIds,expected.ruleIds)||!same(importantUrlSha256,expected.importantUrlSha256)||!same(sources.map(s=>s.source+':'+s.importId),expected.sourceImports.map(s=>s.source+':'+s.importId))))throw invalid();
  return {planId:uuid(o.planId),planHash:sha(o.planHash),projectId,configVersionId,catalogVersionId:expectedVersion,createdAt,expiresAt,mode:'STORED_IMPORT_ONLY',ruleIds,sources,maxAgeDays,importantUrlSha256,supportedRuleIds,unsupportedRuleIds,...(hasRevision?{evaluatorRevision:rev}:{})}
 }
 function counts(v:unknown,allowed:string[],nonzero:string[]){const o=object(v),result:Record<string,number>={};for(const [k,n] of Object.entries(o)){if(!allowed.includes(k))throw invalid();result[k]=int(n,184);if(result[k]!==0&&!nonzero.includes(k))throw invalid()}return result}
 const sum=(v:Record<string,number>)=>Object.values(v).reduce((a,b)=>a+b,0);
 export function parseRun(v:unknown,projectId:string,plan?:StoredPlan):StoredRun{
- const o=object(v),hasRevision=Object.prototype.hasOwnProperty.call(o,'evaluatorRevision'),rev=hasRevision?one(o.evaluatorRevision,[evaluatorV1,evaluatorV2,evaluatorV3]):evaluatorV1;keys(o,['runId','projectId','planId','mode','status','configVersionId','catalogVersionId','createdAt','finishedAt','selected','executionCounts','verdictCounts','coverage','informative','quality',...(hasRevision?['evaluatorRevision']:[])]);
+ const o=object(v),hasRevision=Object.prototype.hasOwnProperty.call(o,'evaluatorRevision'),rev=hasRevision?one(o.evaluatorRevision,[evaluatorV1,evaluatorV2,evaluatorV3,evaluatorV4]):evaluatorV1;keys(o,['runId','projectId','planId','mode','status','configVersionId','catalogVersionId','createdAt','finishedAt','selected','executionCounts','verdictCounts','coverage','informative','quality',...(hasRevision?['evaluatorRevision']:[])]);
  const planId=uuid(o.planId),configVersionId=uuid(o.configVersionId),createdAt=date(o.createdAt),finishedAt=date(o.finishedAt),selected=int(o.selected,184),executionCounts=counts(o.executionCounts,['QUEUED','RUNNING','COMPLETED','ERROR','SKIPPED','CANCELLED'],['COMPLETED','SKIPPED']),verdictCounts=counts(o.verdictCounts,['PASS','FAIL','PARTIAL','NO_DATA','NOT_APPLICABLE','MANUAL_REVIEW'],['FAIL','PARTIAL','NO_DATA']),coverage=object(o.coverage);
  keys(coverage,['numerator','denominator','value']);if(o.projectId!==projectId||o.mode!=='STORED_IMPORT_ONLY'||o.status!=='COMPLETED_PARTIAL'||o.catalogVersionId!==expectedVersion||Date.parse(finishedAt)<Date.parse(createdAt)||selected<1||sum(executionCounts)!==selected||sum(verdictCounts)!==selected||coverage.numerator!==0||coverage.denominator!==selected||coverage.value!==0||o.informative!==0||o.quality!==null)throw invalid();
  if(plan&&(rev!==revisionOf(plan)||planId!==plan.planId||configVersionId!==plan.configVersionId||selected!==plan.ruleIds.length||Date.parse(createdAt)<Date.parse(plan.createdAt)||Date.parse(createdAt)>Date.parse(plan.expiresAt)||(executionCounts.SKIPPED??0)!==plan.unsupportedRuleIds.length||(verdictCounts.NO_DATA??0)<plan.unsupportedRuleIds.length))throw invalid();
  return {runId:uuid(o.runId),projectId,planId,mode:'STORED_IMPORT_ONLY',status:'COMPLETED_PARTIAL',configVersionId,catalogVersionId:expectedVersion,createdAt,finishedAt,selected,executionCounts,verdictCounts,coverage:{numerator:0,denominator:selected,value:0},informative:0,quality:null,...(hasRevision?{evaluatorRevision:rev}:{})}
 }
 const failReasons:Record<string,string[]>={'M-05':['REDIRECT_CHAIN_OR_LOOP'],'M-06':['IMPORTANT_URL_HTTP_ERROR'],'M-33':['MISSING_H1_ON_LOADED_PAGE'],'M-77':['CANONRY_CRAWL_INCOMPLETE'],'A-16':['SOURCE_STALE','SOURCE_COVERAGE_LIMIT']};
+const candidateMissing:Record<string,string[]>={
+ 'M-12':['PARAMETER_POLICY','USER_CANONICAL','GOOGLE_CANONICAL','URL_INSPECTION'],
+ 'M-16':['CRUX_P75','DEVICE_CONTEXT','LIGHTHOUSE','VITALS_HISTORY'],
+ 'M-X2':['GSC_INDEX_STATUS','URL_INSPECTION','APPROVED_SITEMAP'],
+ 'F-03':['SCHEMA_VALIDATOR','LLMS_CONTENT','API_INVENTORY','VISIBLE_CONTENT','RELEASE_MATCH'],
+ 'M-V3':['CITATION_TEXT','REPEATED_RUNS','MARKET_FILTERS','CITATION_CLASSIFICATION'],
+ 'M-V4':['RESPONSE_TEXT','HUMAN_VERIFICATION','REPEATED_RUNS','MARKET_FILTERS'],
+ 'N-36':['RESPONSE_TEXT','RECOMMENDATION_REVIEW','PROMPT_CLASSIFICATION','REPEATED_RUNS'],
+ 'N-40':['RESPONSE_TEXT','FACT_VERIFICATION','HUMAN_VERIFICATION','REPEATED_RUNS'],
+ 'N-42':['RESPONSE_TEXT','PROMPT_CLASSIFICATION','BRAND_DICTIONARY','REPEATED_RUNS'],
+ 'A-10':['PROMPT_PLAN','EXPECTED_RUNS','LANGUAGE_CONTEXT','FAILURE_INVENTORY','REPEATED_RUNS'],
+ 'S-09':['CONFIGURED_MODELS','PROVIDER_AVAILABILITY','MATCHED_PROMPT','REPEATED_RUNS']};
+const candidateReasons:Record<string,Record<string,string>>={
+ 'M-12':{RETAINED_CANONICAL_DIFFERS:'CANONRY:PAGE',PROVIDER_CANONICAL_MISSING:'CRAWLSEO:ISSUE'},
+ 'M-16':{PROVIDER_SLOW_PAGE_CANDIDATE:'CRAWLSEO:ISSUE',RETAINED_HTTP_RESPONSE_TIME:'OPENSEO:PAGE'},
+ 'M-X2':{IMPORTANT_URL_TECHNICAL_INDEXABILITY_CANDIDATE:'OPENSEO:PAGE'},
+ 'F-03':{PROVIDER_SCHEMA_CANDIDATE:'CRAWLSEO:ISSUE',PROVIDER_LLMS_CANDIDATE:'CRAWLSEO:ISSUE'},
+ 'M-V3':{RETAINED_CITATION_OBSERVATION:'ELMO:OBSERVATION'},
+ 'M-V4':{EXPERIMENTAL_SENTIMENT_OBSERVATION:'ELMO:OBSERVATION'},
+ 'N-36':{RETAINED_MENTION_AND_CITATION_FLAGS:'ELMO:OBSERVATION'},
+ 'N-40':{EXPERIMENTAL_NEGATIVE_SENTIMENT_CANDIDATE:'ELMO:OBSERVATION'},
+ 'N-42':{PROVIDER_REPORTED_MENTION_ABSENT_CANDIDATE:'ELMO:OBSERVATION'},
+ 'A-10':{RETAINED_SAMPLE_METADATA:'ELMO:OBSERVATION'},
+ 'S-09':{RETAINED_MODEL_EXECUTION_OBSERVATION:'ELMO:OBSERVATION'}};
+function validateCandidate(rule:StoredRule,refs:StoredEvidence[],plan:StoredPlan){
+ const missing=candidateMissing[rule.ruleId],reasons=candidateReasons[rule.ruleId];
+ if(!missing||!reasons||rule.status!=='COMPLETED'||rule.verdict==='FAIL')throw invalid();
+ if(rule.verdict==='NO_DATA'){
+  if(!same(rule.reasonCodes,['SOURCE_MISSING_OR_STALE'])||!same(rule.missingSources,[...missing,'FRESH_COMPATIBLE_IMPORT'])||rule.matchedEvidenceCount!==0||refs.length!==0)throw invalid();
+  return;
+ }
+ if(!same(rule.missingSources,missing)||!rule.reasonCodes.length||rule.reasonCodes.some(r=>!reasons[r])||refs.some(e=>isOwnerSource(e.source)||plan.sources.find(s=>s.source===e.source)?.freshness!=='FRESH'))throw invalid();
+ const kinds=refs.map(e=>e.source+':'+e.kind),expected=rule.reasonCodes.map(r=>reasons[r]!);
+ if(kinds.some(k=>!expected.includes(k))||expected.some(k=>!kinds.includes(k))||rule.ruleId==='M-X2'&&!plan.importantUrlSha256.length||expected.every(k=>k==='ELMO:OBSERVATION')&&(refs.length!==1||rule.matchedEvidenceCount!==1))throw invalid();
+}
 export function parseRule(v:unknown,known:string[],revision:EvaluatorRevision=evaluatorV1):StoredRule{
  const o=object(v);keys(o,['ruleId','status','verdict','complete','reasonCodes','missingSources','evidenceIds','matchedEvidenceCount','omittedEvidenceCount']);const ruleId=one(o.ruleId,known),status=one(o.status,['COMPLETED','SKIPPED']),verdict=one(o.verdict,['FAIL','PARTIAL','NO_DATA']),reasonCodes=uniq(arr(o.reasonCodes,code)),missingSources=uniq(arr(o.missingSources,v=>{const s=str(v);if(!/^[A-Z0-9_.-]{1,64}$/.test(s))throw invalid();return s})),evidenceIds=uniq(arr(o.evidenceIds,uuid)),matchedEvidenceCount=int(o.matchedEvidenceCount,2500),omittedEvidenceCount=int(o.omittedEvidenceCount,2500);
  if(o.complete!==false||reasonCodes.length<1||evidenceIds.length>100||matchedEvidenceCount!==evidenceIds.length+omittedEvidenceCount||verdict==='NO_DATA'&&matchedEvidenceCount!==0||verdict!=='NO_DATA'&&evidenceIds.length===0||supported(ruleId,revision)&&status!=='COMPLETED'||!supported(ruleId,revision)&&(status!=='SKIPPED'||verdict!=='NO_DATA'||!reasonCodes.includes('RULE_UNSUPPORTED')||missingSources.length!==0)||verdict==='FAIL'&&!reasonCodes.some(r=>failReasons[ruleId]?.includes(r)))throw invalid();
@@ -131,21 +170,22 @@ export function validateSnapshot(run:StoredRun,plan:StoredPlan,rules:StoredRule[
  if((run.evaluatorRevision??evaluatorV1)!==revisionOf(plan)||run.planId!==plan.planId||run.projectId!==plan.projectId||run.configVersionId!==plan.configVersionId||run.selected!==plan.ruleIds.length||!same(rules.map(r=>r.ruleId),plan.ruleIds)||new Set(rules.map(r=>r.ruleId)).size!==rules.length||evidence.length>evidenceCap(revisionOf(plan)))throw invalid();
  uniq(evidence.map(e=>e.evidenceId));uniq(evidence.map(e=>[e.source,e.importId,e.kind,e.ordinal??''].join(':')));
  const eMap=new Map(evidence.map(e=>[e.evidenceId,e])),owners=new Set<string>(),ex:Record<string,number>={},ver:Record<string,number>={};
- for(const e of evidence){const source=plan.sources.find(s=>s.source===e.source&&s.importId===e.importId);if(!source||source.normalizedSha256!==e.normalizedSha256||isOwnerSource(e.source)&&(!('sourceTrust' in source)||source.sourceTrust!==e.sourceTrust||revisionOf(plan)===evaluatorV1||isNewAnalytics(e.source)&&revisionOf(plan)!==evaluatorV3))throw invalid()}
+ for(const e of evidence){const source=plan.sources.find(s=>s.source===e.source&&s.importId===e.importId);if(!source||source.normalizedSha256!==e.normalizedSha256||isOwnerSource(e.source)&&(!('sourceTrust' in source)||source.sourceTrust!==e.sourceTrust||revisionOf(plan)===evaluatorV1||isNewAnalytics(e.source)&&![evaluatorV3,evaluatorV4].includes(revisionOf(plan))))throw invalid()}
  for(const rule of rules){ex[rule.status]=(ex[rule.status]??0)+1;ver[rule.verdict]=(ver[rule.verdict]??0)+1;
   for(const id of rule.evidenceIds){const e=eMap.get(id);if(!e)throw invalid();owners.add(id);if(rule.verdict==='FAIL'&&rule.ruleId!=='A-16'&&plan.sources.find(s=>s.source===e.source)?.freshness!=='FRESH')throw invalid()}
   const refs=rule.evidenceIds.map(id=>eMap.get(id)!);const ownerRefs=refs.filter(e=>isOwnerSource(e.source)),manual=refs.filter(e=>e.source==='GSC_PAGE_CSV'),manualSource=plan.sources.find((s):s is ManualSourceSnapshot=>s.source==='GSC_PAGE_CSV'),ownerReasons=rule.reasonCodes.filter(r=>r.startsWith('OWNER_DECLARED_')),has=(reason:string)=>rule.reasonCodes.includes(reason);
   if(!supported(rule.ruleId,revisionOf(plan))&&rule.status!=='SKIPPED'||supported(rule.ruleId,revisionOf(plan))&&rule.status!=='COMPLETED'||ownerReasons.length&&!ownerRefs.length||['M-X7','N-07','N-11'].includes(rule.ruleId)&&rule.verdict==='PARTIAL'&&!ownerRefs.length||ownerRefs.length&&rule.verdict!=='PARTIAL')throw invalid();
-  if(rule.ruleId==='A-16'&&revisionOf(plan)===evaluatorV3&&rule.verdict!=='FAIL'&&(!same(ownerRefs.map(e=>e.source),plan.sources.filter(s=>isOwnerSource(s.source)).map(s=>s.source))||rule.verdict!=='PARTIAL'))throw invalid();
+  if(revisionOf(plan)===evaluatorV4&&isProviderCandidate(rule.ruleId)){validateCandidate(rule,refs,plan);continue;}
+  if(rule.ruleId==='A-16'&&[evaluatorV3,evaluatorV4].includes(revisionOf(plan))&&plan.sources.some(s=>isOwnerSource(s.source))&&rule.verdict!=='FAIL'&&(!same(ownerRefs.map(e=>e.source),plan.sources.filter(s=>isOwnerSource(s.source)).map(s=>s.source))||rule.verdict!=='PARTIAL'))throw invalid();
   if(ownerRefs.length&&rule.ruleId==='A-16'){
    const reasons=uniq([...new Set(ownerRefs.map(e=>manualAgeReason(plan.sources.find(s=>s.source===e.source)!)))]);
    if(ownerRefs.some(e=>e.kind!=='SUMMARY')||!same(ownerReasons,reasons))throw invalid();
   } else if(ownerRefs.length&&rule.ruleId==='N-07'){
-   const query=plan.sources.find((s):s is QuerySourceSnapshot=>s.source==='GSC_QUERY_CSV');if(revisionOf(plan)!==evaluatorV3||!query||query.freshness!=='FRESH'||query.searchType!=='WEB'||query.scope!=='OVERALL'||!query.ownerDeclaredFinal||days(query.startDate,query.endDate)!==28||refs.some(e=>e.source!=='GSC_QUERY_CSV'))throw invalid();
+   const query=plan.sources.find((s):s is QuerySourceSnapshot=>s.source==='GSC_QUERY_CSV');if(![evaluatorV3,evaluatorV4].includes(revisionOf(plan))||!query||query.freshness!=='FRESH'||query.searchType!=='WEB'||query.scope!=='OVERALL'||!query.ownerDeclaredFinal||days(query.startDate,query.endDate)!==28||refs.some(e=>e.source!=='GSC_QUERY_CSV'))throw invalid();
    if(ownerRefs.every(e=>e.kind==='QUERY')){if(rule.matchedEvidenceCount>1000||!same(ownerReasons,['OWNER_DECLARED_QUERY_OPPORTUNITY'])||ownerRefs.some(e=>!e.analyticsRow||!('querySha256' in e.analyticsRow)))throw invalid()}
    else if(rule.matchedEvidenceCount!==1||ownerRefs.length!==1||ownerRefs[0]?.kind!=='SUMMARY'||!same(ownerReasons,['OWNER_DECLARED_QUERY_SAMPLE_ONLY']))throw invalid();
   } else if(ownerRefs.length&&rule.ruleId==='N-11'){
-   const current=plan.sources.find((s):s is Ga4SourceSnapshot=>s.source==='GA4_LANDING_CURRENT_CSV'),baseline=plan.sources.find((s):s is Ga4SourceSnapshot=>s.source==='GA4_LANDING_BASELINE_CSV');if(revisionOf(plan)!==evaluatorV3||!current||!baseline||!ga4Compatible(current,baseline)||refs.some(e=>!isGa4(e.source)||e.kind!=='LANDING'||!e.analyticsRow||!('landingPathSha256' in e.analyticsRow)))throw invalid();
+   const current=plan.sources.find((s):s is Ga4SourceSnapshot=>s.source==='GA4_LANDING_CURRENT_CSV'),baseline=plan.sources.find((s):s is Ga4SourceSnapshot=>s.source==='GA4_LANDING_BASELINE_CSV');if(![evaluatorV3,evaluatorV4].includes(revisionOf(plan))||!current||!baseline||!ga4Compatible(current,baseline)||refs.some(e=>!isGa4(e.source)||e.kind!=='LANDING'||!e.analyticsRow||!('landingPathSha256' in e.analyticsRow)))throw invalid();
    const pairs=new Map<string,Partial<Record<Ga4SourceSnapshot['source'],number>>>();
    for(const e of ownerRefs){const row=e.analyticsRow as Ga4AnalyticsRow;const key=row.landingPathSha256;if(!key||row.sessions===null||!isGa4(e.source))throw invalid();const pair=pairs.get(key)??{};if(pair[e.source]!==undefined)throw invalid();pair[e.source]=row.sessions;pairs.set(key,pair)}
    if(rule.matchedEvidenceCount%2!==0||rule.matchedEvidenceCount>2000||rule.omittedEvidenceCount%2!==0||!pairs.size||pairs.size>50||ownerRefs.length!==pairs.size*2||[...pairs.values()].some(p=>p.GA4_LANDING_CURRENT_CSV===undefined||p.GA4_LANDING_BASELINE_CSV===undefined))throw invalid();
