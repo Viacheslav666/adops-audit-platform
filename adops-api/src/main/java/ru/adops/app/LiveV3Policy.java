@@ -26,8 +26,10 @@ final class LiveV3Policy {
         case "M-48a"->List.of("HTTP","RENDERED_DOM","SCHEMA_VALIDATOR","TEMPLATE_INVENTORY");
         default->throw bad();
     };}
-    Frozen freeze(Input input,JsonNode staticPolicies){
-        if(staticPolicies==null||!staticPolicies.isArray()||staticPolicies.size()>6||input.policies().isEmpty()&&staticPolicies.isEmpty())throw bad();
+    Frozen freeze(Input input,JsonNode staticPolicies){return freeze(input,staticPolicies,false);}
+    Frozen freezeShared(Input input,JsonNode staticPolicies){return freeze(input,staticPolicies,true);}
+    private Frozen freeze(Input input,JsonNode staticPolicies,boolean shared){
+        if(staticPolicies==null||!staticPolicies.isArray()||staticPolicies.size()>6||!shared&&input.policies().isEmpty()&&staticPolicies.isEmpty())throw bad();
         var base=new LiveV2PolicyCompiler().freezeShared(input);
         var policies=new TreeMap<String,ObjectNode>();
         var byUrl=new TreeMap<String,Map<String,JsonNode>>();
@@ -73,7 +75,7 @@ final class LiveV3Policy {
         var roots=new TreeMap<String,RootRow>();
         for(var r:base.acquisitionRoots())roots.put(r.rootUrl(),r);
         for(String url:byUrl.keySet())roots.putIfAbsent(url,new RootRow(0,url,List.of(url),0));
-        if(roots.isEmpty()||roots.size()>8)throw bad();
+        if((!shared&&roots.isEmpty())||roots.size()>8)throw bad();
         var normalizedRoots=new ArrayList<RootRow>();int i=0;
         for(var r:roots.values())normalizedRoots.add(new RootRow(++i,r.rootUrl(),r.allowedUrls(),r.maxRedirects()));
         return new Frozen(base,rows,List.copyOf(normalizedRoots),Collections.unmodifiableMap(byUrl));

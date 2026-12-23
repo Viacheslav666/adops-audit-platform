@@ -61,5 +61,7 @@ class PilotStartupPolicyTest {
         e.setActiveProfiles("staging");assertTrue(new AdopsRuntimeMode(e).staging());
         assertThrows(IllegalStateException.class,()->new AdopsRuntimeMode(e.withProperty("ADOPS_LIVE_V3_ENABLED","true")));
         assertNotEquals(LivePilotGate.liveDescriptor(digest),LivePilotGate.v3Descriptor(digest));
+        var v4=e.withProperty("ADOPS_LIVE_V3_ENABLED","false").withProperty("ADOPS_LIVE_V4_ENABLED","true");assertThrows(IllegalStateException.class,()->new AdopsRuntimeMode(v4));
+        assertNotEquals(LivePilotGate.v3Descriptor(digest),LivePilotGate.v4Descriptor(digest));
     }
 }
