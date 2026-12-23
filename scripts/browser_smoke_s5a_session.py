@@ -81,15 +81,19 @@ with sync_playwright() as pw:
         expect(page.get_by_text("Подключение к CrawlSEO недоступно",exact=True)).to_be_visible(timeout=20000)
         # Simulate the session cookie expiring while a previously authorized page is open.
         expired_check=True
-        context.clear_cookies()
-        with page.expect_response(lambda r:r.url.endswith("/crawlseo-connection") and r.request.method=="GET") as result:
-            refresh.click()
-        assert result.value.status==401
+        # Listen before dropping cookies: an in-flight protected read may detect expiry first.
+        with page.expect_response(lambda r:r.url.startswith(base+"/api/v1/") and r.request.method=="GET" and r.status==401,timeout=20000) as result:
+            context.clear_cookies()
+            # Trigger the real existing focus/resume session recheck; do not click a component
+            # that may already have unmounted because the protected read detected expiration.
+            page.evaluate("window.dispatchEvent(new Event('focus'))")
+        assert result.value.status==401 and result.value.request.method=="GET"
         assert page.url==base+"/", "Expired protected request must not navigate automatically"
         expect(page.get_by_text("Сессия завершена или изменилась. Войдите снова. Данные прежней рабочей области скрыты.",exact=True)).to_be_visible(timeout=20000)
         assert_signed_out(page)
         expect(page.get_by_role("heading",name=project_name,exact=True)).to_have_count(0)
         expect(page.get_by_text("Подключение к CrawlSEO недоступно",exact=True)).to_have_count(0)
+        assert page.request.get(base+"/api/v1/me",max_redirects=0,timeout=10000).status==401
         assert not blocked
         print("Browser S5a dev session: PASS (native CSRF logout, 401 hides prior project data, fixed login link; no OIDC/IdP browser claim)")
     finally:
