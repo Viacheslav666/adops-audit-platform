@@ -8,7 +8,7 @@ ALTER TABLE s6_stored_evidence DROP CONSTRAINT s6_stored_evidence_kind_check;
 ALTER TABLE s6_stored_evidence ADD CONSTRAINT s6_stored_evidence_kind_check CHECK(kind IN ('PAGE','ISSUE','SUMMARY','CRAWL','OBSERVATION','QUERY','LANDING'));
 ALTER TABLE s6_stored_evidence DROP CONSTRAINT s6_stored_evidence_ordinal_check;
 ALTER TABLE s6_stored_evidence ADD CONSTRAINT s6_stored_evidence_ordinal_check CHECK(ordinal BETWEEN 1 AND CASE WHEN (source,kind) IN (('GSC_PAGE_CSV','PAGE'),('GSC_QUERY_CSV','QUERY'),('GA4_LANDING_CURRENT_CSV','LANDING'),('GA4_LANDING_BASELINE_CSV','LANDING')) THEN 1000 ELSE 500 END);
-CREATE OR REPLACE FUNCTION s6_source_data(w uuid,p uuid,c uuid,src text,i uuid,at_time timestamptz,max_age int) RETURNS jsonb
+CREATE FUNCTION s6_source_data(w uuid,p uuid,c uuid,src text,i uuid,at_time timestamptz,max_age int,verify_digest boolean) RETURNS jsonb
 LANGUAGE plpgsql STABLE AS $$
 DECLARE data jsonb;DECLARE meta jsonb;DECLARE observed timestamptz;DECLARE imported timestamptz;DECLARE sv text;DECLARE rev text;DECLARE binding text;DECLARE sha text;DECLARE cfg uuid;DECLARE domain text;DECLARE origin text;DECLARE basis text:='UNKNOWN';DECLARE fresh text;DECLARE score_at timestamptz;DECLARE issue_at timestamptz;
 BEGIN
@@ -41,14 +41,14 @@ BEGIN
    INTO data,imported,sv,rev,binding,sha,cfg,domain FROM s3_gsc_query_import a JOIN s3_gsc_query_preview p0 ON (a.workspace_id,a.project_id,a.preview_id)=(p0.workspace_id,p0.project_id,p0.id)
    WHERE (a.workspace_id,a.project_id,a.id)=(w,p,i) AND a.status='COMPLETED' AND a.preview_hash=p0.preview_hash AND p0.receipt->>'sourceTrust'='OWNER_UPLOADED_UNVERIFIED'
    AND p0.receipt->'populationCoverageKnown'='false'::jsonb AND p0.receipt->'authorizesMetricPass'='false'::jsonb
-   AND s3g_normalized_digest(p0.receipt,p0.expected_domain)=p0.receipt->>'normalizedSha256';
+   AND CASE WHEN verify_digest IS DISTINCT FROM false THEN s3g_normalized_digest(p0.receipt,p0.expected_domain)=p0.receipt->>'normalizedSha256' ELSE true END;
   IF data IS NOT NULL THEN observed:=(((data#>>'{declared,endDate}')::date+1)::timestamp AT TIME ZONE 'America/Los_Angeles');basis:='OWNER_DECLARED_REPORT_END';END IF;
  ELSIF src IN ('GA4_LANDING_CURRENT_CSV','GA4_LANDING_BASELINE_CSV') THEN
   SELECT p0.receipt,a.created_at,'owner-upload-v1',p0.receipt->>'revision',p0.preview_hash,p0.receipt->>'normalizedSha256',p0.config_version_id,p0.expected_origin
    INTO data,imported,sv,rev,binding,sha,cfg,origin FROM s3_ga4_landing_import a JOIN s3_ga4_landing_preview p0 ON (a.workspace_id,a.project_id,a.preview_id)=(p0.workspace_id,p0.project_id,p0.id)
    WHERE (a.workspace_id,a.project_id,a.id)=(w,p,i) AND a.status='COMPLETED' AND a.preview_hash=p0.preview_hash AND p0.receipt->>'sourceTrust'='OWNER_UPLOADED_UNVERIFIED'
    AND p0.receipt->'populationCoverageKnown'='false'::jsonb AND p0.receipt->'authorizesMetricPass'='false'::jsonb
-   AND s3h_normalized_digest(p0.receipt,p0.expected_origin)=p0.receipt->>'normalizedSha256';
+   AND CASE WHEN verify_digest IS DISTINCT FROM false THEN s3h_normalized_digest(p0.receipt,p0.expected_origin)=p0.receipt->>'normalizedSha256' ELSE true END;
   IF origin IS DISTINCT FROM (SELECT substring(payload->>'siteUrl' FROM '^(https?://[^/?#]+)')||'/' FROM s1_config WHERE (workspace_id,project_id,id)=(w,p,c)) THEN RAISE EXCEPTION 'S6c origin mismatch';END IF;
   domain:=substring(origin FROM '^https?://([^/:?#]+)');
   IF data IS NOT NULL THEN observed:=(((data#>>'{declared,endDate}')::date+1)::timestamp AT TIME ZONE (data#>>'{declared,propertyTimezone}'));basis:='OWNER_DECLARED_REPORT_END';END IF;
@@ -75,6 +75,12 @@ BEGIN
  END IF;
  RETURN jsonb_build_object('source',meta,'receipt',data);
 END $$;
+-- Full receipt digest checked by V020/V021 insert guards and again for plan creation, Java launch and evidence reads.
+-- Per-child checks retain exact scoped immutable receipt/preview binding and skip only redundant digest recomputation.
+CREATE OR REPLACE FUNCTION s6_source_data(w uuid,p uuid,c uuid,src text,i uuid,at_time timestamptz,max_age int) RETURNS jsonb
+LANGUAGE sql STABLE AS $$
+ SELECT s6_source_data(w,p,c,src,i,at_time,max_age,true);
+$$;
 CREATE OR REPLACE FUNCTION s6_plan_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE item jsonb;DECLARE snapshots jsonb:='[]';DECLARE rule text;DECLARE n int;
 BEGIN
@@ -113,7 +119,7 @@ BEGIN
  p:=s6_child_plan(NEW.workspace_id,NEW.project_id,NEW.run_id);
  SELECT j INTO s FROM jsonb_array_elements(p.sources) j WHERE j->>'source'=NEW.source AND (j->>'importId')::uuid=NEW.import_id;
  IF NOT FOUND OR NEW.normalized_sha256<>s->>'normalizedSha256' THEN RAISE EXCEPTION 'S6 unbound evidence';END IF;
- payload:=s6_source_data(NEW.workspace_id,NEW.project_id,p.config_version_id,NEW.source,NEW.import_id,p.created_at,p.max_age_days)->'receipt';
+ payload:=s6_source_data(NEW.workspace_id,NEW.project_id,p.config_version_id,NEW.source,NEW.import_id,p.created_at,p.max_age_days,false)->'receipt';
  IF NEW.source='GSC_PAGE_CSV' THEN
   IF p.evaluator_revision NOT IN ('stored-import-evaluator-v2','stored-import-evaluator-v3') THEN RAISE EXCEPTION 'S6b manual evidence requires v2';END IF;
   IF NEW.kind='SUMMARY' AND NEW.ordinal IS NULL THEN RETURN NEW;
@@ -150,7 +156,7 @@ BEGIN
   IF e.source IN ('GSC_QUERY_CSV','GA4_LANDING_CURRENT_CSV','GA4_LANDING_BASELINE_CSV') THEN
    IF p.evaluator_revision<>'stored-import-evaluator-v3' OR NEW.verdict<>'PARTIAL' OR NEW.rule_id NOT IN ('A-16','N-07','N-11') THEN RAISE EXCEPTION 'S6c unverified manual evidence cannot support this result';END IF;
    SELECT j INTO src FROM jsonb_array_elements(p.sources) j WHERE j->>'source'=e.source;
-   data:=s6_source_data(NEW.workspace_id,NEW.project_id,p.config_version_id,e.source,e.import_id,p.created_at,p.max_age_days)->'receipt';
+   data:=s6_source_data(NEW.workspace_id,NEW.project_id,p.config_version_id,e.source,e.import_id,p.created_at,p.max_age_days,false)->'receipt';
    row_data:=CASE WHEN e.kind IN ('QUERY','LANDING') THEN data->'rows'->(e.ordinal-1) ELSE NULL END;
    IF NEW.rule_id='A-16' THEN
     IF e.kind<>'SUMMARY' OR NOT (NEW.reason_codes ? CASE WHEN e.source='GA4_LANDING_BASELINE_CSV' THEN 'OWNER_DECLARED_BASELINE_PERIOD' WHEN src->>'freshness'='FRESH' THEN 'OWNER_DECLARED_REPORT_FRESH' WHEN src->>'freshness'='STALE' THEN 'OWNER_DECLARED_REPORT_STALE' ELSE 'OWNER_DECLARED_REPORT_UNVERIFIED' END) THEN RAISE EXCEPTION 'S6c report age reason mismatch';END IF;
@@ -171,7 +177,7 @@ BEGIN
    IF p.evaluator_revision NOT IN ('stored-import-evaluator-v2','stored-import-evaluator-v3') OR NEW.verdict<>'PARTIAL' OR NEW.rule_id NOT IN ('M-X7','M-06','M-34','M-35','A-16') THEN RAISE EXCEPTION 'S6b unverified manual evidence cannot support this result';END IF;
    manual_present:=true;
    SELECT j INTO src FROM jsonb_array_elements(p.sources) j WHERE j->>'source'=e.source;
-   data:=s6_source_data(NEW.workspace_id,NEW.project_id,p.config_version_id,e.source,e.import_id,p.created_at,p.max_age_days)->'receipt';
+   data:=s6_source_data(NEW.workspace_id,NEW.project_id,p.config_version_id,e.source,e.import_id,p.created_at,p.max_age_days,false)->'receipt';
    row_data:=CASE WHEN e.kind='PAGE' THEN data->'rows'->(e.ordinal-1) ELSE NULL END;
    IF NEW.rule_id='A-16' THEN
     IF e.kind<>'SUMMARY' OR NOT (NEW.reason_codes ? CASE src->>'freshness' WHEN 'FRESH' THEN 'OWNER_DECLARED_REPORT_FRESH' WHEN 'STALE' THEN 'OWNER_DECLARED_REPORT_STALE' ELSE 'OWNER_DECLARED_REPORT_UNVERIFIED' END) THEN RAISE EXCEPTION 'S6b manual age reason mismatch';END IF;
@@ -188,7 +194,7 @@ BEGIN
    END IF;
   ELSIF p.evaluator_revision IN ('stored-import-evaluator-v2','stored-import-evaluator-v3') AND NEW.verdict='PARTIAL' AND NEW.rule_id IN ('M-34','M-35') AND e.kind='ISSUE' AND e.source IN ('CRAWLSEO','OPENSEO') THEN
    SELECT j INTO src FROM jsonb_array_elements(p.sources) j WHERE j->>'source'=e.source;
-   data:=s6_source_data(NEW.workspace_id,NEW.project_id,p.config_version_id,e.source,e.import_id,p.created_at,p.max_age_days)->'receipt';
+   data:=s6_source_data(NEW.workspace_id,NEW.project_id,p.config_version_id,e.source,e.import_id,p.created_at,p.max_age_days,false)->'receipt';
    row_data:=data->'issues'->(e.ordinal-1);
    IF src->>'freshness'='FRESH' AND row_data->>'sameDomain'='true' AND
     ((e.source='CRAWLSEO' AND (CASE NEW.rule_id WHEN 'M-34' THEN row_data->>'type' IN ('MISSING_TITLE','DUPLICATE_TITLE') ELSE row_data->>'type' IN ('MISSING_DESCRIPTION','DUPLICATE_DESCRIPTION') END))
@@ -197,7 +203,7 @@ BEGIN
   IF NEW.verdict='FAIL' THEN
    SELECT j INTO src FROM jsonb_array_elements(p.sources) j WHERE j->>'source'=e.source;
    IF NEW.rule_id<>'A-16' AND src->>'freshness'<>'FRESH' THEN RAISE EXCEPTION 'S6 stale source failure';END IF;
-   data:=s6_source_data(NEW.workspace_id,NEW.project_id,p.config_version_id,e.source,e.import_id,p.created_at,p.max_age_days)->'receipt';
+   data:=s6_source_data(NEW.workspace_id,NEW.project_id,p.config_version_id,e.source,e.import_id,p.created_at,p.max_age_days,false)->'receipt';
    row_data:=CASE e.kind WHEN 'PAGE' THEN data->'pages'->(e.ordinal-1) WHEN 'ISSUE' THEN data->'issues'->(e.ordinal-1) ELSE NULL END;
    IF NEW.rule_id='M-05' THEN
     IF e.source<>'OPENSEO' OR e.kind<>'ISSUE' OR row_data->>'sameDomain'<>'true' OR row_data->>'issueType' NOT IN ('redirect-chain','redirect-loop') THEN RAISE EXCEPTION 'S6 missing redirect witness';END IF;
@@ -228,7 +234,7 @@ BEGIN
   compatible:=src IS NOT NULL AND src->>'freshness'='FRESH' AND src->>'searchType'='WEB' AND src->>'scope'='OVERALL'
     AND src->'ownerDeclaredFinal'='true'::jsonb AND (src->>'endDate')::date-(src->>'startDate')::date=27;
   IF compatible IS TRUE THEN
-   data:=s6_source_data(NEW.workspace_id,NEW.project_id,p.config_version_id,'GSC_QUERY_CSV',(src->>'importId')::uuid,p.created_at,p.max_age_days)->'receipt';
+   data:=s6_source_data(NEW.workspace_id,NEW.project_id,p.config_version_id,'GSC_QUERY_CSV',(src->>'importId')::uuid,p.created_at,p.max_age_days,false)->'receipt';
    SELECT count(*)::int INTO eligible_count FROM jsonb_array_elements(data->'rows') j WHERE j->'n07Candidate'='true'::jsonb AND coalesce((j->>'impressions')::numeric,0)>=100;
    IF NEW.verdict<>'PARTIAL' OR NOT query_present OR NEW.matched_evidence_count<>greatest(1,eligible_count) OR n<>least(100,greatest(1,eligible_count))
     OR (eligible_count>0 AND NOT NEW.reason_codes ? 'OWNER_DECLARED_QUERY_OPPORTUNITY') OR (eligible_count=0 AND NOT NEW.reason_codes ? 'OWNER_DECLARED_QUERY_SAMPLE_ONLY') THEN
@@ -251,8 +257,8 @@ BEGIN
    OR curr->'confirmSingleWebHostname' IS DISTINCT FROM 'true'::jsonb OR base->'confirmSingleWebHostname' IS DISTINCT FROM 'true'::jsonb
    OR curr->'confirmOnlyDeclaredFilters' IS DISTINCT FROM 'true'::jsonb OR base->'confirmOnlyDeclaredFilters' IS DISTINCT FROM 'true'::jsonb);
   IF compatible IS TRUE THEN
-   current_payload:=s6_source_data(NEW.workspace_id,NEW.project_id,p.config_version_id,'GA4_LANDING_CURRENT_CSV',(curr->>'importId')::uuid,p.created_at,p.max_age_days)->'receipt';
-   baseline_payload:=s6_source_data(NEW.workspace_id,NEW.project_id,p.config_version_id,'GA4_LANDING_BASELINE_CSV',(base->>'importId')::uuid,p.created_at,p.max_age_days)->'receipt';
+   current_payload:=s6_source_data(NEW.workspace_id,NEW.project_id,p.config_version_id,'GA4_LANDING_CURRENT_CSV',(curr->>'importId')::uuid,p.created_at,p.max_age_days,false)->'receipt';
+   baseline_payload:=s6_source_data(NEW.workspace_id,NEW.project_id,p.config_version_id,'GA4_LANDING_BASELINE_CSV',(base->>'importId')::uuid,p.created_at,p.max_age_days,false)->'receipt';
    -- Bounded exact intersection of retained positive PATH rows, not unseen report population.
    SELECT count(*)::int,count(*) FILTER (WHERE (a.value->>'sessions')::numeric<(b.value->>'sessions')::numeric)::int INTO eligible_count,lower_count
     FROM jsonb_array_elements(current_payload->'rows') a(value) JOIN jsonb_array_elements(baseline_payload->'rows') b(value)
