@@ -21,16 +21,20 @@ import static ru.adops.domain.http.transport.GuardedHttpWalk.*;
 class LiveAuditWorker {
     private static final Logger log=LoggerFactory.getLogger(LiveAuditWorker.class);
     private final LivePilotGate gate;private final ScopeSetupGate setup;private final LiveAuditRepository repo;
-    private final ObjectMapper json;private final StaticLiveEvidenceRepository staticEvidence;
+    private final ObjectMapper json;private final StaticLiveEvidenceRepository staticEvidence;private final StaticContentLiveEvidenceRepository contentEvidence;
     private final String username,role;
     LiveAuditWorker(LivePilotGate gate,ScopeSetupGate setup,LiveAuditRepository repo,ObjectMapper json,
         @org.springframework.beans.factory.annotation.Value("${ADOPS_DEV_USERNAME:}") String username,@org.springframework.beans.factory.annotation.Value("${ADOPS_DEV_ROLE:OWNER}") String role){
         this(gate,setup,repo,json,username,role,null);
     }
-    @org.springframework.beans.factory.annotation.Autowired
     LiveAuditWorker(LivePilotGate gate,ScopeSetupGate setup,LiveAuditRepository repo,ObjectMapper json,
         @org.springframework.beans.factory.annotation.Value("${ADOPS_DEV_USERNAME:}") String username,@org.springframework.beans.factory.annotation.Value("${ADOPS_DEV_ROLE:OWNER}") String role,StaticLiveEvidenceRepository staticEvidence){
-        this.staticEvidence=staticEvidence;this.gate=gate;this.setup=setup;this.repo=repo;this.json=json.copy().enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).setSerializationInclusion(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS);this.username=username;this.role=role;
+        this(gate,setup,repo,json,username,role,staticEvidence,null);
+    }
+    @org.springframework.beans.factory.annotation.Autowired
+    LiveAuditWorker(LivePilotGate gate,ScopeSetupGate setup,LiveAuditRepository repo,ObjectMapper json,
+        @org.springframework.beans.factory.annotation.Value("${ADOPS_DEV_USERNAME:}") String username,@org.springframework.beans.factory.annotation.Value("${ADOPS_DEV_ROLE:OWNER}") String role,StaticLiveEvidenceRepository staticEvidence,StaticContentLiveEvidenceRepository contentEvidence){
+        this.contentEvidence=contentEvidence;this.staticEvidence=staticEvidence;this.gate=gate;this.setup=setup;this.repo=repo;this.json=json.copy().enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).setSerializationInclusion(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS);this.username=username;this.role=role;
     }
     private final java.util.concurrent.atomic.AtomicInteger pilotCursor=new java.util.concurrent.atomic.AtomicInteger();
     @Scheduled(fixedDelayString="${ADOPS_LIVE_V2_WORKER_DELAY_MS:200}")
@@ -74,23 +78,48 @@ class LiveAuditWorker {
         try{repo.claim(ws,LiveV3Policy.REVISION).ifPresent(c->process(c,gate.resolver(ws),gate.connector(ws),available));}
         catch(RuntimeException denied){log.warn("Live audit v3 queue unavailable ({})",denied.getClass().getSimpleName());}
     }
+    private final java.util.concurrent.atomic.AtomicInteger v4Cursor=new java.util.concurrent.atomic.AtomicInteger();
+    @Scheduled(fixedDelayString="${ADOPS_LIVE_V4_WORKER_DELAY_MS:200}")
+    public void tickV4(){
+        if(staticEvidence==null||contentEvidence==null)return;
+        if(gate.controlledStage()){
+            var pairs=gate.v4Projects();if(pairs.isEmpty())return;
+            var pair=pairs.get(Math.floorMod(v4Cursor.getAndIncrement(),pairs.size()));UUID ws=pair.workspaceId(),p=pair.projectId();
+            if(!setup.pairEnabled(ws,p))return;
+            try{repo.claim(ws,p,LiveV4Policy.REVISION).ifPresent(c->{
+                BooleanSupplier available=()->gate.v4BoundAvailable(ws,p,c.runId())&&setup.pairEnabled(ws,p);
+                Runnable hook=()->{if(!available.getAsBoolean())throw new IllegalStateException("Content pilot authorization denied");gate.requireV4Bound(ws,p,c.runId());};
+                process(c,gate.resolver(ws,hook),gate.connector(ws,hook),available);
+            });}catch(RuntimeException denied){log.warn("Staging content pilot queue unavailable ({})",denied.getClass().getSimpleName());}
+            return;
+        }
+        if(username.isBlank()||!"OWNER".equals(role))return;
+        UUID ws=PlanOnlyService.workspaceFor(username);BooleanSupplier available=()->gate.v4Available(ws)&&setup.enabled(ws);
+        if(!available.getAsBoolean())return;
+        try{repo.claim(ws,LiveV4Policy.REVISION).ifPresent(c->process(c,gate.resolver(ws),gate.connector(ws),available));}
+        catch(RuntimeException denied){log.warn("Live audit v4 queue unavailable ({})",denied.getClass().getSimpleName());}
+    }
     private record StaticObservation(UUID evidenceId,StaticHtmlEvidence.Result facts){}
+    private record ContentObservation(UUID evidenceId,StaticContentEvidence.Result facts){}
     /** Test-only seam is supplied fake or loopback adapters in test code; no request payload can select it. */
     void process(LiveAuditRepository.Claim claim,Resolver resolver,PinnedConnector connector,BooleanSupplier available){
         try{
             var compiler=new LiveV2PolicyCompiler();
-            boolean v3=LiveV3Policy.REVISION.equals(claim.quotaRevision());
+            boolean v4=LiveV4Policy.REVISION.equals(claim.quotaRevision());
+            boolean v3=v4||LiveV3Policy.REVISION.equals(claim.quotaRevision());
+            if(v4&&contentEvidence==null)throw new IllegalStateException("Content repository missing");
             if(v3&&staticEvidence==null)throw new IllegalStateException("Static repository missing");
             var allRows=json.readTree(claim.rulePolicyJson());
             List<RootRow> roots=json.readValue(claim.acquisitionRootsJson(),new TypeReference<>(){});
             var baseRows=new ArrayList<RuleRow>();
-            for(var r:allRows)if(!v3||!LiveV3Policy.STATIC.contains(r.path("ruleId").asText()))baseRows.add(json.treeToValue(r,RuleRow.class));
+            for(var r:allRows)if((!v3||!LiveV3Policy.STATIC.contains(r.path("ruleId").asText()))&&(!v4||!LiveV4Policy.CONTENT.contains(r.path("ruleId").asText())))baseRows.add(json.treeToValue(r,RuleRow.class));
             var input=new Input(claim.workspaceId(),claim.projectId(),claim.scopeVersionId(),claim.scopeSha256(),claim.configVersionId(),claim.catalogVersion(),
                 Set.copyOf(claim.scopeUrls()),Set.copyOf(claim.selectedRuleIds()),baseRows.stream().map(RuleRow::policy).filter(Objects::nonNull).toList());
-            final LiveV3Policy.Frozen staticPlan=v3?new LiveV3Policy(json).restore(input,allRows,roots):null;
+            final LiveV4Policy.Frozen contentPlan=v4?new LiveV4Policy(json).restore(input,allRows,roots):null;
+            final LiveV3Policy.Frozen staticPlan=v4?contentPlan.base():v3?new LiveV3Policy(json).restore(input,allRows,roots):null;
             Frozen frozen=v3?staticPlan.base():compiler.restore(input,baseRows,roots);
             List<RuleRow> rows=frozen.rules();
-            var staticResults=new HashMap<String,StaticObservation>();
+            var staticResults=new HashMap<String,StaticObservation>();var contentResults=new HashMap<String,ContentObservation>();
             var v2Roots=frozen.acquisitionRoots().stream().map(RootRow::rootUrl).collect(java.util.stream.Collectors.toSet());
             var acquisitions=new ArrayList<AcquiredAuditEvaluator.Acquisition>();
             var planBinding=new PlanBinding(claim.workspaceId().toString(),claim.projectId().toString(),claim.runId().toString(),claim.previewSha256());
@@ -100,7 +129,7 @@ class LiveAuditWorker {
                     Math.min(Duration.between(Instant.now(),claim.leaseUntil()).toMillis(),LiveV2PolicyCompiler.MAX_RUN_TIMEOUT_MS-(System.nanoTime()-start)/1_000_000)));
                 if(!available.getAsBoolean()||remaining<=0)break;
                 int body=repo.remainingBodyBudget(claim);if(body<=0)break;
-                var approved=v3?LiveV3Policy.guardFor(staticPlan,claim.runId(),claim.previewSha256(),root.ordinal(),body,remaining):compiler.guardFor(frozen,claim.runId(),claim.previewSha256(),root.ordinal(),body,remaining);
+                var approved=v4?LiveV4Policy.guardFor(contentPlan,claim.runId(),claim.previewSha256(),root.ordinal(),body,remaining):v3?LiveV3Policy.guardFor(staticPlan,claim.runId(),claim.previewSha256(),root.ordinal(),body,remaining):compiler.guardFor(frozen,claim.runId(),claim.previewSha256(),root.ordinal(),body,remaining);
                 var walk=repo.openWalk(claim,root.ordinal());
                 if(walk==null||!root.rootUrl().equals(walk.rootUrl())||!root.allowedUrls().equals(walk.allowedUrls())||root.maxRedirects()!=walk.maxRedirects())throw new IllegalStateException("Frozen walk mismatch");
                 var state=new IntentState(approved.limits().maxBodyBytes());
@@ -152,6 +181,17 @@ class LiveAuditWorker {
                                 UUID eid=staticEvidence.append(claim,state.dial,facts);
                                 if(eid!=null)staticResults.put(root.rootUrl(),new StaticObservation(eid,facts));
                             }catch(RuntimeException rejected){log.warn("Static normalization unavailable ({})",rejected.getClass().getSimpleName());}
+                        }
+                        if(v4&&state.hop==0&&contentPlan.byUrl().containsKey(root.rootUrl())){
+                            try{
+                                var selected=contentPlan.byUrl().get(root.rootUrl());
+                                var response=new StaticContentEvidence.Response(request.url().toString(),request.url().getScheme().equals("https"),ex.tlsVerified(),ex.status(),true,ex.completeBody(),
+                                    ex.headers().stream().map(h->new StaticHtmlEvidence.Header(h.name(),h.value())).toList(),ex.body());
+                                var facts=LiveV4Policy.filtered(StaticContentEvidence.extract(response,LiveV4Policy.extractionPolicy(selected)),selected.keySet());
+                                if(!receipt.responseBodySha256().equals(facts.bodySha256()))throw new IllegalStateException("Content body hash mismatch");
+                                UUID eid=contentEvidence.append(claim,state.dial,facts);
+                                if(eid!=null)contentResults.put(root.rootUrl(),new ContentObservation(eid,facts));
+                            }catch(RuntimeException rejected){log.warn("Content normalization unavailable ({})",rejected.getClass().getSimpleName());}
                         }
                         return ex;
                     }catch(Unavailable|RuntimeException ex){if(!state.dialComplete)state.dialSettled=repo.failIntent(claim,state.dial,"UNAVAILABLE");throw new Unavailable();}
@@ -207,6 +247,24 @@ class LiveAuditWorker {
                     f.reasons().forEach(x->reasons.add(x.name()));f.missingSources().forEach(x->missing.add(x.name()));
                     if(f.verdict()==StaticHtmlEvidence.LocalVerdict.FAIL){verdict=f.verdict();f.reasons().forEach(x->failureReasons.add(x.name()));links.add(obs.evidenceId());}
                     else if(f.verdict()==StaticHtmlEvidence.LocalVerdict.PARTIAL){if(verdict!=StaticHtmlEvidence.LocalVerdict.FAIL)verdict=f.verdict();links.add(obs.evidenceId());}
+                    else missing.add("HTTP");
+                }
+                if(reasons.isEmpty())reasons.add("SOURCE_UNAVAILABLE");
+                failureReasons.addAll(reasons);
+                outcomes.add(new LiveAuditRepository.RuleOutcome(id,verdict.name(),false,List.copyOf(failureReasons),List.copyOf(missing),List.copyOf(links)));
+            }
+            if(v4)for(var row:contentPlan.rules()){
+                String id=row.path("ruleId").asText();if(!LiveV4Policy.CONTENT.contains(id)||row.path("policy").isNull())continue;
+                var reasons=new LinkedHashSet<String>();var failureReasons=new LinkedHashSet<String>();var missing=new TreeSet<String>(LiveV4Policy.sources(id));missing.remove("HTTP");var links=new LinkedHashSet<UUID>();
+                StaticContentEvidence.LocalVerdict verdict=StaticContentEvidence.LocalVerdict.NO_DATA;
+                for(var target:row.path("targetUrls")){
+                    var obs=contentResults.get(target.asText());
+                    if(obs==null){reasons.add("SOURCE_UNAVAILABLE");missing.add("HTTP");continue;}
+                    var f=obs.facts().findings().get(id);
+                    if(f==null){reasons.add("SOURCE_UNAVAILABLE");missing.add("HTTP");continue;}
+                    f.reasons().forEach(x->reasons.add(x.name()));f.missingSources().forEach(x->missing.add(x.name()));
+                    if(f.verdict()==StaticContentEvidence.LocalVerdict.FAIL){verdict=f.verdict();f.reasons().forEach(x->failureReasons.add(x.name()));links.add(obs.evidenceId());}
+                    else if(f.verdict()==StaticContentEvidence.LocalVerdict.PARTIAL){if(verdict!=StaticContentEvidence.LocalVerdict.FAIL)verdict=f.verdict();links.add(obs.evidenceId());}
                     else missing.add("HTTP");
                 }
                 if(reasons.isEmpty())reasons.add("SOURCE_UNAVAILABLE");

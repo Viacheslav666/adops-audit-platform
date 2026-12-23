@@ -7,7 +7,8 @@ import java.util.*;
 
 final class LiveModels {
     private LiveModels(){}
-    record Capability(boolean dnsVerificationAvailable,boolean liveHttpAvailable,List<String> blockers,List<String> supportedRuleIds,List<String> v2SupportedRuleIds,List<String> v3SupportedRuleIds,boolean v3LiveHttpAvailable){
+    record Capability(boolean dnsVerificationAvailable,boolean liveHttpAvailable,List<String> blockers,List<String> supportedRuleIds,List<String> v2SupportedRuleIds,List<String> v3SupportedRuleIds,boolean v3LiveHttpAvailable,List<String> v4SupportedRuleIds,boolean v4LiveHttpAvailable){
+        Capability(boolean dns,boolean live,List<String> blockers,List<String> supported,List<String> v2,List<String> v3,boolean v3Available){this(dns,live,blockers,supported,v2,v3,v3Available,List.of(),false);}
         Capability(boolean dns,boolean live,List<String> blockers,List<String> supported,List<String> v2){this(dns,live,blockers,supported,v2,List.of(),false);}
     }
     record ControlledProof(UUID attemptId,Instant observedAt,Instant validUntil,String source,String receiptSha256,String status,boolean productionEligible){}
@@ -24,6 +25,9 @@ final class LiveModels {
     }
     record V3PreviewRequest(JsonNode policies,JsonNode staticPolicies){
         @JsonAnySetter void unknown(String field,JsonNode ignored){throw new IllegalArgumentException("Unexpected v3 preview field");}
+    }
+    record V4PreviewRequest(JsonNode policies,JsonNode staticPolicies,JsonNode contentPolicies){
+        @JsonAnySetter void unknown(String field,JsonNode ignored){throw new IllegalArgumentException("Unexpected v4 preview field");}
     }
     record V2Preview(UUID previewId,String previewSha256,UUID draftId,UUID scopeVersionId,String scopeSha256,UUID configVersionId,
         String catalogVersionId,List<String> ruleIds,List<String> supportedRuleIds,List<String> unsupportedRuleIds,List<String> targets,
@@ -43,8 +47,10 @@ final class LiveModels {
         List<String> supportedRuleIds,List<String> unsupportedRuleIds,String quotaRevision){}
     record RuleState(String ruleId,String status,String verdict,String reason,Boolean complete,List<String> reasonCodes,List<String> evidenceIds,List<String> missingSources){}
     record StaticFacts(int rootOrdinal,int hopIndex,UUID walkId,UUID dialIntentId,String targetUrl,String bodySha256,int bodyBytes,int status,boolean tlsVerified,boolean bodyComplete,ru.adops.domain.audit.StaticHtmlEvidence.Result facts){}
+    record ContentFacts(int rootOrdinal,int hopIndex,UUID walkId,UUID dialIntentId,String targetUrl,String bodySha256,int bodyBytes,int status,boolean tlsVerified,boolean bodyComplete,ru.adops.domain.audit.StaticContentEvidence.Result facts){}
     record Evidence(UUID evidenceId,String ruleId,String source,Instant observedAt,Instant fetchedAt,String artifactSha256,String artifactType,long artifactBytes,String normalizerRevision,
-                    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) List<String> ruleIds,@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) StaticFacts staticFacts){
+                    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) List<String> ruleIds,@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) StaticFacts staticFacts,@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) ContentFacts contentFacts){
+        Evidence(UUID evidenceId,String ruleId,String source,Instant observedAt,Instant fetchedAt,String artifactSha256,String artifactType,long artifactBytes,String normalizerRevision,List<String> ruleIds,StaticFacts staticFacts){this(evidenceId,ruleId,source,observedAt,fetchedAt,artifactSha256,artifactType,artifactBytes,normalizerRevision,ruleIds,staticFacts,null);}
         Evidence(UUID evidenceId,String ruleId,String source,Instant observedAt,Instant fetchedAt,String artifactSha256,String artifactType,long artifactBytes,String normalizerRevision,List<String> ruleIds){this(evidenceId,ruleId,source,observedAt,fetchedAt,artifactSha256,artifactType,artifactBytes,normalizerRevision,ruleIds,null);}
         Evidence(UUID evidenceId,String ruleId,String source,Instant observedAt,Instant fetchedAt,String artifactSha256,String artifactType,long artifactBytes,String normalizerRevision){this(evidenceId,ruleId,source,observedAt,fetchedAt,artifactSha256,artifactType,artifactBytes,normalizerRevision,null,null);}
     }
