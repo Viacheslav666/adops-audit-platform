@@ -1,10 +1,11 @@
 openapi: 3.1.0
 info:
   title: AdOps Audit Platform
-  version: 0.12.0-s6a
-  description: Dev/test form-login and explicit staging-only OIDC. PLAN_ONLY default; controlled synthetic/live/import
-    pilots only in dev/test. Read-only S4c dashboard; S6a local offline STORED_IMPORT_ONLY evaluation
-    over explicit completed immutable provider imports. No new provider calls or production deployment.
+  version: 0.13.0-s3f
+  description: Dev/test form-login and explicit staging-only OIDC. PLAN_ONLY default; controlled synthetic/live/provider
+    pilots only in dev/test. Read-only S4c dashboard, local S6a stored import evaluation and owner-uploaded
+    unverified GSC PAGE CSV. Staging new provider/network disabled, local offline imports allowed. No
+    production deployment.
 servers:
 - url: /
 security:
@@ -2015,6 +2016,150 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/gsc-page-import-previews:
+    post:
+      operationId: createGscPagePreview
+      summary: OWNER upload explicit manual GSC PAGE CSV for review; no Google request
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GscPagePreview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '413':
+          $ref: '#/components/responses/UploadTooLarge'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GscPagePreviewCreate'
+  /api/v1/projects/{id}/gsc-page-import-previews/{previewId}:
+    get:
+      operationId: getGscPagePreview
+      summary: Read exact owner-creator historical preview, including expired for recovery
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/GscPreviewId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GscPagePreview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/gsc-page-imports:
+    get:
+      operationId: listGscPageImports
+      summary: Read scoped completed manual imports
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GscPageImportList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+    post:
+      operationId: confirmGscPageImport
+      summary: OWNER explicitly confirm immutable manual preview with stable key
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GscPageImport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GscPageConfirm'
+  /api/v1/projects/{id}/gsc-page-imports/{importId}:
+    get:
+      operationId: getGscPageImport
+      summary: Read scoped exact immutable owner-uploaded receipt
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ImportId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GscPageImport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
 components:
   securitySchemes:
     sessionCookie:
@@ -2062,6 +2207,8 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    UploadTooLarge:
+      description: CSV or JSON upload exceeds bounded route limit
   schemas:
     CurrentUser:
       type: object
@@ -7246,6 +7393,424 @@ components:
         total:
           type: integer
           minimum: 0
+    GscPageColumnMap:
+      type: object
+      additionalProperties: false
+      required:
+      - page
+      - clicks
+      - impressions
+      - ctr
+      - position
+      properties:
+        page:
+          type: integer
+          minimum: 0
+          maximum: 4
+        clicks:
+          type: integer
+          minimum: 0
+          maximum: 4
+        impressions:
+          type: integer
+          minimum: 0
+          maximum: 4
+        ctr:
+          type: integer
+          minimum: 0
+          maximum: 4
+        position:
+          anyOf:
+          - type: integer
+            minimum: 0
+            maximum: 4
+          - type: 'null'
+    GscPagePreviewCreate:
+      type: object
+      additionalProperties: false
+      required:
+      - configVersionId
+      - property
+      - pageEquals
+      - confirmOnlyDeclaredFilters
+      - searchType
+      - scope
+      - startDate
+      - endDate
+      - country
+      - device
+      - ownerDeclaredFinal
+      - locale
+      - delimiter
+      - decimalSeparator
+      - ctrFormat
+      - columnMap
+      - fileBase64
+      properties:
+        configVersionId:
+          type: string
+          format: uuid
+        property:
+          type: string
+          maxLength: 4096
+        pageEquals:
+          anyOf:
+          - type: string
+            maxLength: 8192
+          - type: 'null'
+        confirmOnlyDeclaredFilters:
+          const: true
+        searchType:
+          enum:
+          - WEB
+          - IMAGE
+          - VIDEO
+          - NEWS
+          - DISCOVER
+          - GOOGLE_NEWS
+          - WEB_MULTIMODAL
+        scope:
+          enum:
+          - OVERALL
+          - GENERATIVE_AI
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        country:
+          anyOf:
+          - type: string
+            pattern: ^[A-Z]{3}$
+          - type: 'null'
+        device:
+          enum:
+          - null
+          - DESKTOP
+          - MOBILE
+          - TABLET
+        ownerDeclaredFinal:
+          type: boolean
+        locale:
+          enum:
+          - EN
+          - RU
+          - OTHER
+        delimiter:
+          enum:
+          - COMMA
+          - SEMICOLON
+        decimalSeparator:
+          enum:
+          - DOT
+          - COMMA
+        ctrFormat:
+          enum:
+          - PERCENT_SUFFIX
+          - FRACTION
+        columnMap:
+          $ref: '#/components/schemas/GscPageColumnMap'
+        fileBase64:
+          type: string
+          minLength: 4
+          maxLength: 1398104
+          contentEncoding: base64
+      description: Explicit OWNER-uploaded manual PAGE CSV; strict UTF8 canonical padded Base64 ≤1 MiB
+        decoded, HTTP JSON body ≤1.5 MiB, max1000 rows. Exact configured host URL prefix or sc-domain,
+        optional exact page filter, date range inclusive PT 1..90 days within current 16 months. Explicit
+        localized header-to-index mapping (distinct all columns) and decimal/CTR format; four columns
+        without position for GENERATIVE_AI/Discover/Google News, five otherwise. GENERATIVE_AI only WEB/WEB_MULTIMODAL/DISCOVER
+        and date since 2026-05-18. No file name/path, no external Google request or authentication.
+    GscPageRow:
+      type: object
+      additionalProperties: false
+      required:
+      - ordinal
+      - urlSha256
+      - clicks
+      - impressions
+      - ctr
+      - position
+      - zeroEncoded
+      properties:
+        ordinal:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        urlSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        clicks:
+          anyOf:
+          - type: integer
+            minimum: 1
+            maximum: 9007199254740991
+          - type: 'null'
+        impressions:
+          anyOf:
+          - type: integer
+            minimum: 1
+            maximum: 9007199254740991
+          - type: 'null'
+        ctr:
+          anyOf:
+          - type: number
+            exclusiveMinimum: 0
+            maximum: 1
+          - type: 'null'
+        position:
+          anyOf:
+          - type: number
+            minimum: 1
+            maximum: 1000000
+          - type: 'null'
+        zeroEncoded:
+          type: array
+          items:
+            enum:
+            - CLICKS
+            - IMPRESSIONS
+            - CTR
+            - POSITION
+          minItems: 0
+          maxItems: 4
+          uniqueItems: true
+      description: Positive reported values only or null unknown; exported zero is null plus corresponding
+        ordered zeroEncoded marker, blank/~/- null separately. No inferred traffic absence; raw URL retained
+        only ephemeral and exact UTF8 SHA returned. Duplicate row hash rejected.
+    GscPageReceipt:
+      type: object
+      additionalProperties: false
+      required:
+      - sourceTrust
+      - normalizerRevision
+      - propertyKind
+      - propertySha256
+      - expectedDomain
+      - searchType
+      - scope
+      - startDate
+      - endDate
+      - country
+      - device
+      - ownerDeclaredFinal
+      - locale
+      - delimiter
+      - decimalSeparator
+      - ctrFormat
+      - columnMap
+      - timezone
+      - pageEqualsSha256
+      - rowCount
+      - coverage
+      - rawFileSha256
+      - rawFileBytes
+      - populationCoverageKnown
+      - authorizesMetricPass
+      - rows
+      properties:
+        sourceTrust:
+          const: OWNER_UPLOADED_UNVERIFIED
+        normalizerRevision:
+          const: gsc-page-csv-v1
+        propertyKind:
+          enum:
+          - URL_PREFIX
+          - DOMAIN
+        propertySha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        expectedDomain:
+          type: string
+          maxLength: 239
+        searchType:
+          enum:
+          - WEB
+          - IMAGE
+          - VIDEO
+          - NEWS
+          - DISCOVER
+          - GOOGLE_NEWS
+          - WEB_MULTIMODAL
+        scope:
+          enum:
+          - OVERALL
+          - GENERATIVE_AI
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        country:
+          anyOf:
+          - type: string
+            pattern: ^[A-Z]{3}$
+          - type: 'null'
+        device:
+          enum:
+          - null
+          - DESKTOP
+          - MOBILE
+          - TABLET
+        ownerDeclaredFinal:
+          type: boolean
+        locale:
+          enum:
+          - EN
+          - RU
+          - OTHER
+        delimiter:
+          enum:
+          - COMMA
+          - SEMICOLON
+        decimalSeparator:
+          enum:
+          - DOT
+          - COMMA
+        ctrFormat:
+          enum:
+          - PERCENT_SUFFIX
+          - FRACTION
+        columnMap:
+          $ref: '#/components/schemas/GscPageColumnMap'
+        timezone:
+          const: America/Los_Angeles
+        pageEqualsSha256:
+          anyOf:
+          - type: string
+            pattern: ^[0-9a-f]{64}$
+          - type: 'null'
+        rowCount:
+          type: integer
+          minimum: 0
+          maximum: 1000
+        coverage:
+          const: OWNER_EXPORTED_TOP_ROWS_UNKNOWN
+        rawFileSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        rawFileBytes:
+          type: integer
+          minimum: 1
+          maximum: 1048576
+        populationCoverageKnown:
+          const: false
+        authorizesMetricPass:
+          const: false
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/GscPageRow'
+          minItems: 0
+          maxItems: 1000
+      description: Owner-declared, NOT provider-authenticated historic export. Unknown population coverage
+        even if 0/1000 rows, no verified ownership or finality. Domain property still exact configured
+        host rows only. Raw property/filter/header/URL/file contents not returned. DB independently validates
+        canonical normalized SHA and immutable review hash; API exposes rawFileSha256 plus previewHash.
+        No rule PASS, no score or inferred zero.
+    GscPagePreview:
+      type: object
+      additionalProperties: false
+      required:
+      - previewId
+      - previewHash
+      - projectId
+      - configVersionId
+      - createdAt
+      - expiresAt
+      - result
+      properties:
+        previewId:
+          type: string
+          format: uuid
+        previewHash:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        projectId:
+          type: string
+          format: uuid
+        configVersionId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        result:
+          $ref: '#/components/schemas/GscPageReceipt'
+      description: Immutable owner creator-only preview (including historical recovery). 15 minute expiry
+        for new confirmation, up to 100 previews/project and 10/hour. No completed import until explicit
+        confirmation.
+    GscPageConfirm:
+      type: object
+      additionalProperties: false
+      required:
+      - previewId
+      - previewHash
+      - confirmOwnerUpload
+      properties:
+        previewId:
+          type: string
+          format: uuid
+        previewHash:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        confirmOwnerUpload:
+          const: true
+    GscPageImport:
+      type: object
+      additionalProperties: false
+      required:
+      - importId
+      - previewId
+      - projectId
+      - configVersionId
+      - createdAt
+      - status
+      - result
+      properties:
+        importId:
+          type: string
+          format: uuid
+        previewId:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        configVersionId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        status:
+          const: COMPLETED
+        result:
+          $ref: '#/components/schemas/GscPageReceipt'
+      description: Immutable completed local owner-uploaded import. Exact same-key replay before stale/used
+        if creator remains authorized; different key cannot reuse preview; current config required for
+        new confirmation. No worker/cancel/network.
+    GscPageImportList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/GscPageImport'
+          minItems: 0
+          maxItems: 100
+        total:
+          type: integer
+          minimum: 0
   parameters:
     WorkspaceId:
       name: X-Workspace-Id
@@ -7314,6 +7879,13 @@ components:
         format: uuid
     StoredPlanId:
       name: planId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    GscPreviewId:
+      name: previewId
       in: path
       required: true
       schema:
