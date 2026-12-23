@@ -94,7 +94,7 @@ class StagingDatabaseRolesPostgresTest {
     @Test void preV020PageHistoryUnchangedAndCannotBeReadAsQuery(){
         var manager=new DataSourceTransactionManager(runtimeSource);var page=new GscPageImportRepository(runtime,new ObjectMapper(),manager);var query=new GscQueryImportRepository(runtime,new ObjectMapper(),manager);
         assertEquals(oldPagePreview,page.getPreview(oldWs,oldProject,oldActor,oldPagePreview.previewId()));assertEquals(oldPageImport,page.getImport(oldWs,oldProject,oldActor,oldPageImport.importId()));assertEquals(oldPageImport,page.confirm(oldWs,oldProject,oldActor,oldPagePreview.previewId(),oldPagePreview.previewHash(),oldPageKey));
-        assertEquals(404,assertThrows(GscQueryImportRepository.Problem.class,()->query.getImport(oldWs,oldProject,oldActor,oldPageImport.importId())).status());assertEquals(0,query.listImports(oldWs,oldProject,oldActor).total());
+        assertEquals(404,assertThrows(GscQueryImportRepository.Problem.class,()->query.getImport(oldWs,oldProject,oldActor,oldPageImport.importId())).status());var history=query.listImports(oldWs,oldProject,oldActor);assertEquals(1,history.total());assertEquals(List.of(oldQueryImport.importId()),history.items().stream().map(GscQueryImportRepository.Import::importId).toList());
     }
     private static void seedQueryBeforeV021(DataSource ownerSource){
         var manager=new DataSourceTransactionManager(ownerSource);var t=new TransactionTemplate(manager);UUID cfg=t.execute(x->{owner.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,oldWs.toString());return owner.queryForObject("SELECT current_config_id FROM s1_project WHERE workspace_id=? AND id=?",UUID.class,oldWs,oldProject);});
