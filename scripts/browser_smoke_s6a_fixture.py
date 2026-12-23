@@ -118,12 +118,19 @@ with sync_playwright() as pw:
         retry.click()
         result=panel.get_by_role("region",name="Результаты локальной оценки",exact=True)
         expect(result.get_by_text("Завершено частично (COMPLETED_PARTIAL)",exact=True)).to_be_visible(timeout=20000)
-        expect(result.get_by_text("0/3 · 0%",exact=True)).to_be_visible()
-        expect(result.get_by_text("Нет данных",exact=True)).to_be_visible()
-        expect(result.get_by_text("M-05",exact=False).filter(has_text="Известное несоответствие при неполных данных")).to_be_visible()
-        expect(result.get_by_text("M-01",exact=False).filter(has_text="Нет данных")).to_be_visible()
-        expect(result.get_by_text("Доказательства (2)",exact=True)).to_be_visible()
-        expect(result.get_by_text("OpenSEO · ISSUE №1",exact=True)).to_be_visible()
+        # Check the exact summary term/value association, not the equally named filter option.
+        coverage=result.locator("dt").filter(has_text=re.compile(r"^Охват выбранных правил$")).locator("xpath=following-sibling::dd[1]")
+        quality=result.locator("dt").filter(has_text=re.compile(r"^Качество среди информативных$")).locator("xpath=following-sibling::dd[1]")
+        expect(coverage).to_have_text("0/3 · 0%")
+        expect(quality).to_have_text("Нет данных")
+        expect(quality).to_be_visible()
+        for rule_id,label,completion in (("M-05","Известное несоответствие при неполных данных","Локально обработано"),("M-06","Неполные данные","Локально обработано"),("M-01","Нет данных","Пропущено (не поддерживается)")):
+            title=result.locator("ul.run-rules > li > strong").filter(has_text=re.compile(r"^"+re.escape(rule_id)+r" · [\s\S]+ · "+re.escape(label)+r"$"))
+            expect(title).to_be_visible()
+            expect(title.locator("xpath=..").get_by_text(completion+" · полный результат: нет.",exact=True)).to_be_visible()
+        expect(result.get_by_role("heading",name="Доказательства (2)",exact=True)).to_be_visible()
+        for ordinal in (1,2):
+            expect(result.locator("ul.run-rules > li > strong").filter(has_text=re.compile(r"^OpenSEO · ISSUE №"+str(ordinal)+r"$"))).to_be_visible()
         assert len(plan_posts)==1 and len(launch_posts)==2 and launch_posts[0]==launch_posts[1]
         assert not blocked and set(reads)<=seen
         print("Browser S6a positive UI fixture: PASS (synthetic stored source and evaluation DTOs, response loss/replay same key; no actual backend evaluator or provider claim)")
