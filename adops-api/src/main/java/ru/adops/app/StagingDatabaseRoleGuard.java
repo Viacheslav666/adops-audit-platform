@@ -59,7 +59,7 @@ final class StagingDatabaseRoleGuard {
         require("""
             SELECT bool_and(has_table_privilege(current_user,t,'SELECT') AND has_table_privilege(current_user,t,'INSERT')
                   AND NOT has_table_privilege(current_user,t,'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
-              FROM unnest(ARRAY['s3_openseo_import','s3_openseo_event','s3_openseo_intent','s3_openseo_response','s3_openseo_result','s3_elmo_import','s3_elmo_event','s3_elmo_intent','s3_elmo_response','s3_elmo_result']) t
+              FROM unnest(ARRAY['s3_openseo_import','s3_openseo_event','s3_openseo_intent','s3_openseo_response','s3_openseo_result','s3_elmo_import','s3_elmo_event','s3_elmo_intent','s3_elmo_response','s3_elmo_result','s6_stored_plan','s6_stored_run','s6_stored_rule_result','s6_stored_evidence']) t
             """);
         require("""
             SELECT has_column_privilege(current_user,'s3_openseo_import','status','UPDATE')
@@ -67,11 +67,11 @@ final class StagingDatabaseRoleGuard {
               AND has_column_privilege(current_user,'s3_elmo_import','status','UPDATE')
               AND has_column_privilege(current_user,'s3_elmo_import','reason','UPDATE')
               AND NOT EXISTS(SELECT 1 FROM information_schema.column_privileges WHERE grantee=current_user AND table_schema='public'
-                AND table_name IN ('s3_openseo_import','s3_openseo_event','s3_openseo_intent','s3_openseo_response','s3_openseo_result','s3_elmo_import','s3_elmo_event','s3_elmo_intent','s3_elmo_response','s3_elmo_result')
+                AND table_name IN ('s3_openseo_import','s3_openseo_event','s3_openseo_intent','s3_openseo_response','s3_openseo_result','s3_elmo_import','s3_elmo_event','s3_elmo_intent','s3_elmo_response','s3_elmo_result','s6_stored_plan','s6_stored_run','s6_stored_rule_result','s6_stored_evidence')
                 AND privilege_type IN ('UPDATE','REFERENCES') AND NOT(table_name IN ('s3_openseo_import','s3_elmo_import') AND privilege_type='UPDATE' AND column_name IN ('status','reason')))
             """);
         require("""
-            SELECT (SELECT array_agg(CAST(version AS int) ORDER BY CAST(version AS int)) FROM flyway_schema_history WHERE success AND version IS NOT NULL) = ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,13,15,16]
+            SELECT (SELECT array_agg(CAST(version AS int) ORDER BY CAST(version AS int)) FROM flyway_schema_history WHERE success AND version IS NOT NULL) = ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,13,15,16,17]
                AND NOT EXISTS(SELECT 1 FROM flyway_schema_history WHERE NOT success)
             """);
     }

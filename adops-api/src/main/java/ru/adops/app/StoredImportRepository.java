@@ -1,0 +1,130 @@
+package ru.adops.app;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import ru.adops.domain.CatalogSnapshot;
+import java.sql.*;
+import java.time.*;
+import java.util.*;
+import java.util.function.Supplier;
+
+/** Bounded, synchronous, offline evaluation over immutable stored import receipts. */
+@Repository
+class StoredImportRepository {
+    static final Set<String> SUPPORTED=Set.of("M-05","M-06","M-33","M-34","M-35","M-41","M-77","A-16","N-47","M-V2");
+    static final Set<String> SOURCES=Set.of("CRAWLSEO","CANONRY","OPENSEO","ELMO");
+    record SourceSelection(String source,UUID importId){}
+    record SourceSnapshot(String source,UUID importId,UUID configVersionId,String sourceVersion,String normalizerRevision,String bindingRevision,String normalizedSha256,Instant importedAt,Instant observationAt,String ageBasis,String freshness){}
+    record SourceData(SourceSnapshot source,JsonNode receipt){}
+    record Plan(UUID planId,UUID projectId,UUID configVersionId,String catalogVersionId,String planHash,Instant createdAt,Instant expiresAt,List<String> ruleIds,List<SourceSnapshot> sources,int maxAgeDays,List<String> importantUrlSha256,List<String> supportedRuleIds,List<String> unsupportedRuleIds){
+        Plan{ruleIds=List.copyOf(ruleIds);sources=List.copyOf(sources);importantUrlSha256=List.copyOf(importantUrlSha256);supportedRuleIds=List.copyOf(supportedRuleIds);unsupportedRuleIds=List.copyOf(unsupportedRuleIds);}
+    }
+    record EvidenceRef(String source,UUID importId,String kind,Integer ordinal){}
+    record Outcome(String ruleId,String status,String verdict,boolean complete,List<String> reasonCodes,List<String> missingSources,List<EvidenceRef> evidence,int matchedEvidenceCount,int omittedEvidenceCount){
+        Outcome{reasonCodes=List.copyOf(reasonCodes);missingSources=List.copyOf(missingSources);evidence=List.copyOf(evidence);}
+    }
+    record RuleView(String ruleId,String status,String verdict,boolean complete,List<String> reasonCodes,List<String> missingSources,List<UUID> evidenceIds,int matchedEvidenceCount,int omittedEvidenceCount){}
+    record Evidence(UUID evidenceId,String source,UUID importId,String normalizedSha256,String kind,Integer ordinal){}
+    record Run(UUID runId,UUID projectId,UUID planId,UUID configVersionId,String catalogVersionId,String status,Instant createdAt,Instant finishedAt,int selected,Map<String,Integer> executionCounts,Map<String,Integer> verdictCounts){}
+    record History(List<Run> items,int total){}
+    @FunctionalInterface interface Evaluator {List<Outcome> evaluate(Plan plan,List<SourceData> sources);}
+    static final class Problem extends RuntimeException{private final int status;private final String code;Problem(int status,String code){super(code);this.status=status;this.code=code;}int status(){return status;}String code(){return code;}}
+    private static final String PLAN_COLS="id,project_id,config_version_id,catalog_version,plan_hash,created_at,expires_at,rule_ids::text,sources::text,max_age_days,important_url_sha256::text";
+    private final JdbcTemplate db;private final ObjectMapper json;private final TransactionTemplate tx;
+    StoredImportRepository(JdbcTemplate db,ObjectMapper json,PlatformTransactionManager manager){this.db=db;this.json=json;tx=new TransactionTemplate(manager);tx.setTimeout(15);}
+
+    Plan createPlan(UUID ws,UUID p,String actor,UUID config,String catalog,List<String> rules,List<SourceSelection> selections,int maxAgeDays,List<String> hashes){
+        if(config==null||!CatalogSnapshot.BASELINE.equals(catalog)||rules==null||rules.isEmpty()||rules.size()>184||rules.stream().anyMatch(x->x==null||!x.matches("[A-Za-z0-9_-]{1,64}"))||new HashSet<>(rules).size()!=rules.size()||
+            selections==null||selections.isEmpty()||selections.size()>4||selections.stream().anyMatch(x->x==null||!SOURCES.contains(x.source())||x.importId()==null)||selections.stream().map(SourceSelection::source).distinct().count()!=selections.size()||
+            maxAgeDays<1||maxAgeDays>90||hashes==null||hashes.size()>100||hashes.stream().anyMatch(x->x==null||!x.matches("[0-9a-f]{64}"))||new HashSet<>(hashes).size()!=hashes.size())throw problem(400,"INVALID_STORED_PLAN");
+        return in(ws,()->{
+            lock(ws,p,actor);if(!Objects.equals(config,current(ws,p)))throw problem(409,"CONFIG_STALE");
+            if(count("SELECT count(*)::int FROM s6_stored_plan WHERE workspace_id=? AND project_id=?",ws,p)>=1000)throw problem(409,"STORED_PLAN_LIMIT");
+            if(!db.queryForList("SELECT rule_id FROM catalog_rule WHERE version=?",String.class,catalog).containsAll(rules))throw problem(400,"INVALID_RULES");
+            // Precheck selected sources against DB independently of Java; SQL insert trigger repeats.
+            Instant at=now();for(SourceSelection s:selections)try{sourceData(ws,p,config,s.source(),s.importId(),at,maxAgeDays);}catch(org.springframework.dao.DataAccessException e){throw problem(409,"SOURCE_IMPORT_UNAVAILABLE");}
+            return db.queryForObject("INSERT INTO s6_stored_plan(workspace_id,project_id,id,config_version_id,catalog_version,created_by,rule_ids,sources,max_age_days,important_url_sha256,expires_at,plan_hash) VALUES(?,?,?,?,?,?,?::jsonb,?::jsonb,?,?::jsonb,clock_timestamp(),?) RETURNING "+PLAN_COLS,this::plan,ws,p,UUID.randomUUID(),config,catalog,actor,encode(rules),encode(selections),maxAgeDays,encode(hashes),"0".repeat(64));
+        });
+    }
+    Run launch(UUID ws,UUID p,String actor,UUID planId,String planHash,String key,Evaluator evaluator){
+        if(planId==null||planHash==null||!planHash.matches("[0-9a-f]{64}")||key==null||!key.matches("[A-Za-z0-9._:-]{16,128}")||evaluator==null)throw problem(400,"INVALID_STORED_RUN");
+        return in(ws,()->{
+            lock(ws,p,actor);
+            var prior=db.query("SELECT id,plan_id,plan_hash FROM s6_stored_run WHERE workspace_id=? AND project_id=? AND created_by=? AND idem_key=?",(r,n)->new Prior(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getString(3)),ws,p,actor,key);
+            if(!prior.isEmpty()){Prior r=prior.getFirst();if(!r.planId().equals(planId)||!r.hash().equals(planHash))throw problem(409,"IDEMPOTENCY_CONFLICT");return run(ws,p,r.id());}
+            Plan plan=findPlan(ws,p,planId);
+            String owner=db.queryForObject("SELECT created_by FROM s6_stored_plan WHERE workspace_id=? AND project_id=? AND id=?",String.class,ws,p,planId);
+            if(!actor.equals(owner)||!planHash.equals(plan.planHash()))throw problem(409,"STORED_PLAN_MISMATCH");
+            if(!plan.expiresAt().isAfter(now())||!plan.configVersionId().equals(current(ws,p))||!CatalogSnapshot.BASELINE.equals(plan.catalogVersionId()))throw problem(409,"STORED_PLAN_STALE");
+            if(count("SELECT count(*)::int FROM s6_stored_run WHERE workspace_id=? AND project_id=? AND plan_id=?",ws,p,planId)>0)throw problem(409,"STORED_PLAN_ALREADY_USED");
+            var data=new ArrayList<SourceData>();
+            for(var s:plan.sources()){
+                var row=sourceData(ws,p,plan.configVersionId(),s.source(),s.importId(),plan.createdAt(),plan.maxAgeDays());
+                if(!row.source().equals(s))throw problem(409,"STORED_SOURCE_MISMATCH");data.add(row);
+            }
+            List<Outcome> outcomes=Objects.requireNonNull(evaluator.evaluate(plan,List.copyOf(data)));
+            if(outcomes.size()!=plan.ruleIds().size()||!new HashSet<>(outcomes.stream().map(Outcome::ruleId).toList()).equals(new HashSet<>(plan.ruleIds())))throw problem(500,"INVALID_EVALUATOR_RESULT");
+            UUID id=UUID.randomUUID();
+            db.update("INSERT INTO s6_stored_run(workspace_id,project_id,id,plan_id,created_by,plan_hash,idem_key,request_sha256,finished_at) VALUES(?,?,?,?,?,?,?,?,clock_timestamp())",ws,p,id,planId,actor,planHash,key,"0".repeat(64));
+            var evidence=new LinkedHashMap<EvidenceRef,UUID>();
+            for(var o:outcomes){
+                if(o.evidence().size()>100||new HashSet<>(o.evidence()).size()!=o.evidence().size())throw problem(500,"INVALID_EVALUATOR_EVIDENCE");
+                var ids=new ArrayList<UUID>();
+                for(var ref:o.evidence()){
+                    UUID eid=evidence.get(ref);
+                    if(eid==null){
+                        var src=plan.sources().stream().filter(s->s.source().equals(ref.source())&&s.importId().equals(ref.importId())).findFirst().orElseThrow(()->problem(500,"UNBOUND_EVALUATOR_EVIDENCE"));
+                        eid=UUID.randomUUID();
+                        db.update("INSERT INTO s6_stored_evidence(workspace_id,project_id,run_id,id,source,import_id,normalized_sha256,kind,ordinal) VALUES(?,?,?,?,?,?,?,?,?)",ws,p,id,eid,ref.source(),ref.importId(),src.normalizedSha256(),ref.kind(),ref.ordinal());evidence.put(ref,eid);
+                    }
+                    ids.add(eid);
+                }
+                db.update("INSERT INTO s6_stored_rule_result(workspace_id,project_id,run_id,rule_id,catalog_version,status,verdict,complete,reason_codes,missing_sources,evidence_ids,matched_evidence_count,omitted_evidence_count) VALUES(?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?::jsonb,?,?)",ws,p,id,o.ruleId(),plan.catalogVersionId(),o.status(),o.verdict(),o.complete(),encode(o.reasonCodes()),encode(o.missingSources()),encode(ids),o.matchedEvidenceCount(),o.omittedEvidenceCount());
+            }
+            return run(ws,p,id);
+        });
+    }
+    private record Prior(UUID id,UUID planId,String hash){}
+    Plan getPlan(UUID ws,UUID p,String actor,UUID id){return in(ws,()->{member(ws,p,actor,false);return findPlan(ws,p,id);});}
+    Run getRun(UUID ws,UUID p,String actor,UUID id){return in(ws,()->{member(ws,p,actor,false);return run(ws,p,id);});}
+    History listRuns(UUID ws,UUID p,String actor){return in(ws,()->{member(ws,p,actor,false);int total=count("SELECT count(*)::int FROM s6_stored_run WHERE workspace_id=? AND project_id=?",ws,p);return new History(db.queryForList("SELECT id FROM s6_stored_run WHERE workspace_id=? AND project_id=? ORDER BY created_at DESC,id LIMIT 100",UUID.class,ws,p).stream().map(id->run(ws,p,id)).toList(),total);});}
+    List<RuleView> rules(UUID ws,UUID p,String actor,UUID id){return in(ws,()->{member(ws,p,actor,false);assertRun(ws,p,id);return rules(ws,p,id);});}
+    List<Evidence> evidence(UUID ws,UUID p,String actor,UUID id){return in(ws,()->{member(ws,p,actor,false);assertRun(ws,p,id);return db.query("SELECT id,source,import_id,normalized_sha256,kind,ordinal FROM s6_stored_evidence WHERE workspace_id=? AND project_id=? AND run_id=? ORDER BY source,kind,ordinal,id",(r,n)->new Evidence(r.getObject(1,UUID.class),r.getString(2),r.getObject(3,UUID.class),r.getString(4),r.getString(5),r.getObject(6,Integer.class)),ws,p,id);});}
+    private List<RuleView> rules(UUID ws,UUID p,UUID id){return db.query("SELECT rule_id,status,verdict,complete,reason_codes::text,missing_sources::text,evidence_ids::text,matched_evidence_count,omitted_evidence_count FROM s6_stored_rule_result WHERE workspace_id=? AND project_id=? AND run_id=? ORDER BY rule_id",(r,n)->new RuleView(r.getString(1),r.getString(2),r.getString(3),r.getBoolean(4),decode(r.getString(5),new TypeReference<List<String>>(){}),decode(r.getString(6),new TypeReference<List<String>>(){}),decode(r.getString(7),new TypeReference<List<UUID>>(){}),r.getInt(8),r.getInt(9)),ws,p,id);}
+    private Run run(UUID ws,UUID p,UUID id){
+        var rows=db.query("SELECT r.id,r.project_id,r.plan_id,p.config_version_id,p.catalog_version,r.status,r.created_at,r.finished_at,jsonb_array_length(p.rule_ids) FROM s6_stored_run r JOIN s6_stored_plan p ON (r.workspace_id,r.project_id,r.plan_id)=(p.workspace_id,p.project_id,p.id) WHERE r.workspace_id=? AND r.project_id=? AND r.id=?",(r,n)->new BaseRun(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getObject(3,UUID.class),r.getObject(4,UUID.class),r.getString(5),r.getString(6),instant(r,7),instant(r,8),r.getInt(9)),ws,p,id);
+        if(rows.isEmpty())throw problem(404,"STORED_RUN_NOT_FOUND");var r=rows.getFirst();
+        Map<String,Integer> exec=new LinkedHashMap<>(),verdict=new LinkedHashMap<>();for(String s:List.of("QUEUED","RUNNING","COMPLETED","SKIPPED","ERROR","CANCELLED"))exec.put(s,0);for(String s:List.of("PASS","FAIL","PARTIAL","NO_DATA","NOT_APPLICABLE","MANUAL_REVIEW"))verdict.put(s,0);
+        db.query("SELECT status,verdict,count(*)::int AS n FROM s6_stored_rule_result WHERE workspace_id=? AND project_id=? AND run_id=? GROUP BY status,verdict",rs->{exec.merge(rs.getString(1),rs.getInt(3),Integer::sum);verdict.merge(rs.getString(2),rs.getInt(3),Integer::sum);},ws,p,id);
+        return new Run(r.id(),r.projectId(),r.planId(),r.configId(),r.catalog(),r.status(),r.created(),r.finished(),r.selected(),Map.copyOf(exec),Map.copyOf(verdict));
+    }
+    private record BaseRun(UUID id,UUID projectId,UUID planId,UUID configId,String catalog,String status,Instant created,Instant finished,int selected){}
+    private Plan findPlan(UUID ws,UUID p,UUID id){var rows=db.query("SELECT "+PLAN_COLS+" FROM s6_stored_plan WHERE workspace_id=? AND project_id=? AND id=?",this::plan,ws,p,id);if(rows.isEmpty())throw problem(404,"STORED_PLAN_NOT_FOUND");return rows.getFirst();}
+    private Plan plan(ResultSet r,int n)throws SQLException{
+        List<String> rules=decode(r.getString(8),new TypeReference<List<String>>(){});List<SourceSnapshot> src=decode(r.getString(9),new TypeReference<List<SourceSnapshot>>(){});return new Plan(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getObject(3,UUID.class),r.getString(4),r.getString(5),instant(r,6),instant(r,7),rules,src,r.getInt(10),decode(r.getString(11),new TypeReference<List<String>>(){}),rules.stream().filter(SUPPORTED::contains).toList(),rules.stream().filter(x->!SUPPORTED.contains(x)).toList());
+    }
+    private SourceData sourceData(UUID ws,UUID p,UUID cfg,String src,UUID id,Instant at,int age){
+        String data=db.queryForObject("SELECT s6_source_data(?,?,?,?,?,?,?)::text",String.class,ws,p,cfg,src,id,OffsetDateTime.ofInstant(at,ZoneOffset.UTC),age);
+        try{JsonNode j=json.readTree(data);return new SourceData(json.treeToValue(j.get("source"),SourceSnapshot.class),j.get("receipt"));}catch(Exception e){throw problem(500,"INVALID_STORED_SOURCE");}
+    }
+    private void assertRun(UUID ws,UUID p,UUID id){if(count("SELECT count(*)::int FROM s6_stored_run WHERE workspace_id=? AND project_id=? AND id=?",ws,p,id)!=1)throw problem(404,"STORED_RUN_NOT_FOUND");}
+    private UUID current(UUID ws,UUID p){return db.queryForObject("SELECT current_config_id FROM s1_project WHERE workspace_id=? AND id=?",UUID.class,ws,p);}
+    private void lock(UUID ws,UUID p,String actor){member(ws,p,actor,true);db.queryForObject("SELECT s2_lock_project(?,?,?,true)",Object.class,ws,p,actor);}
+    private void member(UUID ws,UUID p,String actor,boolean owner){
+        if(actor==null||count("SELECT count(*)::int FROM s1_member WHERE workspace_id=? AND principal=?"+(owner?" AND role='OWNER'":""),ws,actor)!=1)throw problem(403,"WORKSPACE_ACCESS_DENIED");
+        if(count("SELECT count(*)::int FROM s1_project WHERE workspace_id=? AND id=?",ws,p)!=1)throw problem(404,"PROJECT_NOT_FOUND");
+    }
+    private <T>T in(UUID ws,Supplier<T> action){Objects.requireNonNull(ws);if(TransactionSynchronizationManager.isActualTransactionActive())throw new IllegalStateException("Stored evaluation requires its own transaction");return tx.execute(s->{db.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws.toString());return action.get();});}
+    private int count(String sql,Object... args){return Objects.requireNonNull(db.queryForObject(sql,Integer.class,args));}
+    private Instant now(){return db.queryForObject("SELECT clock_timestamp()",OffsetDateTime.class).toInstant();}
+    private static Instant instant(ResultSet r,int i)throws SQLException{return r.getObject(i,OffsetDateTime.class).toInstant();}
+    private String encode(Object x){try{return json.writeValueAsString(x);}catch(Exception e){throw problem(500,"STORED_ENCODING_ERROR");}}
+    private <T>T decode(String x,TypeReference<T> t){try{return json.readValue(x,t);}catch(Exception e){throw problem(500,"STORED_DECODING_ERROR");}}
+    private static Problem problem(int status,String code){return new Problem(status,code);}
+}

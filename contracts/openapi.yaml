@@ -1,11 +1,10 @@
 openapi: 3.1.0
 info:
   title: AdOps Audit Platform
-  version: 0.11.0-s3d
-  description: Dev/test form-login and explicit staging-only OIDC/PLAN_ONLY. In dev/test the gated synthetic
-    and controlled HTTP/import pilots remain separate; stored CrawlSEO, Canonry, OpenSEO and Elmo reads.
-    Staging forbids fixture, scope, real DNS/HTTP and all provider execution. Read-only S4b dashboard.
-    No production deployment.
+  version: 0.12.0-s6a
+  description: Dev/test form-login and explicit staging-only OIDC. PLAN_ONLY default; controlled synthetic/live/import
+    pilots only in dev/test. Read-only S4c dashboard; S6a local offline STORED_IMPORT_ONLY evaluation
+    over explicit completed immutable provider imports. No new provider calls or production deployment.
 servers:
 - url: /
 security:
@@ -1825,6 +1824,197 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/EmptyRequest'
+  /api/v1/projects/{id}/stored-import-plans:
+    post:
+      operationId: createStoredImportPlan
+      summary: OWNER freeze explicit existing import sources and rule policies, no provider call
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoredImportPlan'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StoredImportPlanCreate'
+  /api/v1/projects/{id}/stored-import-plans/{planId}:
+    get:
+      operationId: getStoredImportPlan
+      summary: Read exact immutable scoped stored-import plan and source digests
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/StoredPlanId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoredImportPlan'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/stored-import-runs:
+    get:
+      operationId: listStoredImportRuns
+      summary: Read scoped latest 100 offline evaluations and full total
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoredImportRunList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+    post:
+      operationId: launchStoredImportRun
+      summary: OWNER explicitly evaluate frozen stored imports locally; exact idempotent replay, no provider
+        call
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoredImportRun'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StoredImportLaunch'
+  /api/v1/projects/{id}/stored-import-runs/{runId}:
+    get:
+      operationId: getStoredImportRun
+      summary: Read exact terminal offline run
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoredImportRun'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/stored-import-runs/{runId}/rules:
+    get:
+      operationId: getStoredImportRules
+      summary: Read local per-rule incomplete verdicts and linked original evidence IDs
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoredImportRuleList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/stored-import-runs/{runId}/evidence:
+    get:
+      operationId: getStoredImportEvidence
+      summary: Read exact shared original normalized import evidence references, no raw body
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoredImportEvidenceList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
 components:
   securitySchemes:
     sessionCookie:
@@ -6536,6 +6726,526 @@ components:
         total:
           type: integer
           minimum: 0
+    StoredImportSelection:
+      type: object
+      additionalProperties: false
+      required:
+      - source
+      - importId
+      properties:
+        source:
+          enum:
+          - CRAWLSEO
+          - CANONRY
+          - OPENSEO
+          - ELMO
+        importId:
+          type: string
+          format: uuid
+    StoredImportSource:
+      type: object
+      additionalProperties: false
+      required:
+      - source
+      - importId
+      - configVersionId
+      - sourceVersion
+      - normalizerRevision
+      - bindingRevision
+      - normalizedSha256
+      - importedAt
+      - observationAt
+      - ageBasis
+      - freshness
+      properties:
+        source:
+          enum:
+          - CRAWLSEO
+          - CANONRY
+          - OPENSEO
+          - ELMO
+        importId:
+          type: string
+          format: uuid
+        configVersionId:
+          type: string
+          format: uuid
+        sourceVersion:
+          enum:
+          - v0.4.0
+          - v7.200.0
+          - v0.1.37
+          - v0.8.2
+        normalizerRevision:
+          enum:
+          - crawlseo-issues-v1
+          - canonry-readiness-v1
+          - openseo-stored-audit-v1
+          - elmo-run-v2-relative-sha
+        bindingRevision:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        normalizedSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        importedAt:
+          type: string
+          format: date-time
+        observationAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        ageBasis:
+          enum:
+          - CRAWL_FINISHED
+          - AUDIT_COMPLETED
+          - CANONRY_SCORE
+          - CANONRY_ISSUE_EVIDENCE
+          - ELMO_RUN
+          - UNKNOWN
+        freshness:
+          enum:
+          - FRESH
+          - STALE
+          - UNKNOWN
+    StoredImportPlanCreate:
+      type: object
+      additionalProperties: false
+      required:
+      - configVersionId
+      - catalogVersionId
+      - ruleIds
+      - sourceImports
+      - maxAgeDays
+      - importantUrlSha256
+      properties:
+        configVersionId:
+          type: string
+          format: uuid
+        catalogVersionId:
+          const: 2026-12-23-v1
+        ruleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 1
+          maxItems: 184
+          uniqueItems: true
+        sourceImports:
+          type: array
+          items:
+            $ref: '#/components/schemas/StoredImportSelection'
+          minItems: 1
+          maxItems: 4
+          uniqueItems: true
+        maxAgeDays:
+          type: integer
+          minimum: 1
+          maximum: 90
+        importantUrlSha256:
+          type: array
+          items:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+          minItems: 0
+          maxItems: 100
+          uniqueItems: true
+      description: Explicit OWNER selection; max one completed import per source, exact current project
+        config/domain, no auto latest or provider call. Important URL SHA entries are exact owner-reviewed
+        existing source URL hashes, never targets for network fetch.
+    StoredImportPlan:
+      type: object
+      additionalProperties: false
+      required:
+      - planId
+      - planHash
+      - projectId
+      - configVersionId
+      - catalogVersionId
+      - createdAt
+      - expiresAt
+      - mode
+      - ruleIds
+      - sources
+      - maxAgeDays
+      - importantUrlSha256
+      - supportedRuleIds
+      - unsupportedRuleIds
+      properties:
+        planId:
+          type: string
+          format: uuid
+        planHash:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        projectId:
+          type: string
+          format: uuid
+        configVersionId:
+          type: string
+          format: uuid
+        catalogVersionId:
+          const: 2026-12-23-v1
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        mode:
+          const: STORED_IMPORT_ONLY
+        ruleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 1
+          maxItems: 184
+          uniqueItems: true
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/StoredImportSource'
+          minItems: 1
+          maxItems: 4
+        maxAgeDays:
+          type: integer
+          minimum: 1
+          maximum: 90
+        importantUrlSha256:
+          type: array
+          items:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+          minItems: 0
+          maxItems: 100
+          uniqueItems: true
+        supportedRuleIds:
+          type: array
+          items:
+            enum:
+            - M-05
+            - M-06
+            - M-33
+            - M-34
+            - M-35
+            - M-41
+            - M-77
+            - A-16
+            - N-47
+            - M-V2
+          minItems: 0
+          maxItems: 10
+          uniqueItems: true
+        unsupportedRuleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 0
+          maxItems: 184
+          uniqueItems: true
+      description: Immutable 15-minute preview pins source receipt normalized digest, exact source/version/normalizer
+        and binding revision, config/catalog, selected rules and freshness evaluated at plannedAt. Canonry
+        uses oldest available score/issue timestamp with explicit basis, not inferred crawl date. No compatible
+        fresh evidence -> NO_DATA except A-16 provenance/coverage policy.
+    StoredImportLaunch:
+      type: object
+      additionalProperties: false
+      required:
+      - planId
+      - planHash
+      properties:
+        planId:
+          type: string
+          format: uuid
+        planHash:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+    StoredImportRun:
+      type: object
+      additionalProperties: false
+      required:
+      - runId
+      - projectId
+      - planId
+      - mode
+      - status
+      - configVersionId
+      - catalogVersionId
+      - createdAt
+      - finishedAt
+      - selected
+      - executionCounts
+      - verdictCounts
+      - coverage
+      - informative
+      - quality
+      properties:
+        runId:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        planId:
+          type: string
+          format: uuid
+        mode:
+          const: STORED_IMPORT_ONLY
+        status:
+          const: COMPLETED_PARTIAL
+        configVersionId:
+          type: string
+          format: uuid
+        catalogVersionId:
+          const: 2026-12-23-v1
+        createdAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        selected:
+          type: integer
+          minimum: 1
+          maximum: 184
+        executionCounts:
+          type: object
+          additionalProperties: false
+          required:
+          - QUEUED
+          - RUNNING
+          - COMPLETED
+          - SKIPPED
+          - ERROR
+          - CANCELLED
+          properties:
+            QUEUED:
+              const: 0
+            RUNNING:
+              const: 0
+            COMPLETED:
+              type: integer
+              minimum: 0
+              maximum: 184
+            SKIPPED:
+              type: integer
+              minimum: 0
+              maximum: 184
+            ERROR:
+              const: 0
+            CANCELLED:
+              const: 0
+        verdictCounts:
+          type: object
+          additionalProperties: false
+          required:
+          - PASS
+          - FAIL
+          - PARTIAL
+          - NO_DATA
+          - NOT_APPLICABLE
+          - MANUAL_REVIEW
+          properties:
+            PASS:
+              const: 0
+            FAIL:
+              type: integer
+              minimum: 0
+              maximum: 184
+            PARTIAL:
+              type: integer
+              minimum: 0
+              maximum: 184
+            NO_DATA:
+              type: integer
+              minimum: 0
+              maximum: 184
+            NOT_APPLICABLE:
+              const: 0
+            MANUAL_REVIEW:
+              const: 0
+        coverage:
+          type: object
+          additionalProperties: false
+          required:
+          - numerator
+          - denominator
+          - value
+          properties:
+            numerator:
+              const: 0
+            denominator:
+              type: integer
+              minimum: 1
+              maximum: 184
+            value:
+              const: 0
+        informative:
+          const: 0
+        quality:
+          type: 'null'
+      description: Synchronous bounded atomic terminal execution; no worker queue or network. Immutable
+        result per selected rule, one run per plan, OWNER explicit launch with key. Exact historical replay
+        before stale/used checks, differing key payload conflict. All complete=false; known historical
+        FAIL only with actual scoped witness; no PASS, zero informative/coverage numerator, quality null.
+    StoredImportRule:
+      type: object
+      additionalProperties: false
+      required:
+      - ruleId
+      - status
+      - verdict
+      - complete
+      - reasonCodes
+      - missingSources
+      - evidenceIds
+      - matchedEvidenceCount
+      - omittedEvidenceCount
+      properties:
+        ruleId:
+          type: string
+          pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+        status:
+          enum:
+          - COMPLETED
+          - SKIPPED
+        verdict:
+          enum:
+          - FAIL
+          - PARTIAL
+          - NO_DATA
+        complete:
+          const: false
+        reasonCodes:
+          type: array
+          items:
+            type: string
+            pattern: ^[A-Z0-9_]{1,64}$
+          minItems: 1
+          maxItems: 32
+          uniqueItems: true
+        missingSources:
+          type: array
+          items:
+            type: string
+            pattern: ^[A-Z0-9_.-]{1,64}$
+          minItems: 0
+          maxItems: 32
+          uniqueItems: true
+        evidenceIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          minItems: 0
+          maxItems: 100
+          uniqueItems: true
+        matchedEvidenceCount:
+          type: integer
+          minimum: 0
+          maximum: 2500
+        omittedEvidenceCount:
+          type: integer
+          minimum: 0
+          maximum: 2500
+      description: Unsupported SKIPPED/NO_DATA; supported can COMPLETED/NO_DATA when no fresh compatible
+        receipt. FAIL/PARTIAL require original linked evidence. Count describes distinct evidence refs,
+        not number of site defects. Matched count = retained refs + omitted count. Only M-05, M-06, M-33,
+        M-77, A-16 eligible for known incomplete FAIL; others PARTIAL/NO_DATA.
+    StoredImportEvidence:
+      type: object
+      additionalProperties: false
+      required:
+      - evidenceId
+      - source
+      - importId
+      - normalizedSha256
+      - kind
+      - ordinal
+      properties:
+        evidenceId:
+          type: string
+          format: uuid
+        source:
+          enum:
+          - CRAWLSEO
+          - CANONRY
+          - OPENSEO
+          - ELMO
+        importId:
+          type: string
+          format: uuid
+        normalizedSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        kind:
+          enum:
+          - PAGE
+          - ISSUE
+          - SUMMARY
+          - CRAWL
+          - OBSERVATION
+        ordinal:
+          anyOf:
+          - type: integer
+            minimum: 1
+            maximum: 500
+          - type: 'null'
+      description: Reference to exact immutable source receipt, shared across rules; original array ordinal
+        1-based or null for metadata. No new HTTP evidence, raw provider content, target URL or synthesized
+        PASS.
+    StoredImportRunList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StoredImportRun'
+          minItems: 0
+          maxItems: 100
+        total:
+          type: integer
+          minimum: 0
+    StoredImportRuleList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StoredImportRule'
+          minItems: 0
+          maxItems: 184
+        total:
+          type: integer
+          minimum: 0
+    StoredImportEvidenceList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StoredImportEvidence'
+          minItems: 0
+          maxItems: 1000
+        total:
+          type: integer
+          minimum: 0
   parameters:
     WorkspaceId:
       name: X-Workspace-Id
@@ -6597,6 +7307,13 @@ components:
         format: uuid
     ImportId:
       name: importId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    StoredPlanId:
+      name: planId
       in: path
       required: true
       schema:

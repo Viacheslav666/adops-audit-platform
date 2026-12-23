@@ -123,7 +123,7 @@ public final class ElmoConnector {
             switch(reply.status()){case 200->{}case 401,403->fail(Reason.AUTH_DENIED);case 404->fail(Reason.NOT_FOUND);case 429->fail(Reason.RATE_LIMITED);default->fail(reply.status()>=300&&reply.status()<400?Reason.REDIRECT_DENIED:Reason.HTTP_ERROR);}
             if(reply.mediaType()==null||!reply.mediaType().matches("(?i)application/json(?:\\s*;\\s*charset=UTF-8)?")||reply.contentEncoding()!=null&&!reply.contentEncoding().equalsIgnoreCase("identity"))invalid();
             byte[] raw=reply.body();if(raw.length>cap)fail(Reason.BODY_LIMIT);bytes+=raw.length;if(reply.fetchedAt().isBefore(began)||reply.fetchedAt().isAfter(clock.instant()))invalid();
-            try{var n=JSON.readTree(raw);if(n==null||!n.isObject())invalid();sources.add(new SourceEvidence(endpoint,requestSha256(uri),sha(raw),raw.length,reply.fetchedAt()));return n;}catch(Failure e){throw e;}catch(Exception e){invalid();return null;}
+            try{var n=JSON.readTree(raw);if(n==null||!n.isObject())invalid();sources.add(new SourceEvidence(endpoint,requestSha256(uri),sha(raw),raw.length,reply.fetchedAt().truncatedTo(java.time.temporal.ChronoUnit.MICROS)));return n;}catch(Failure e){throw e;}catch(Exception e){invalid();return null;}
         }
     }
     private static final Set<String> MODELS=Set.of("chatgpt","claude","google-ai-mode","google-ai-overview","gemini","copilot","bing-ai-mode","perplexity","grok","mistral","deepseek","kimi","qwen","glm","meta");
