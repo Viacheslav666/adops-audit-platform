@@ -1,0 +1,7 @@
+Source: https://docs.google.com/spreadsheets/d/19EebIgQD1tgNSAWbm3lEpoot30oNUZp1mEMsEfXp5tY/edit?gid=1362395732
+Fetched: 2026-12-23; Drive last modification 2026-12-23T09:58:57.849Z
+Data-only CSV export, includes original content; formatting and rich links may not be retained. No edits to Google Sheet.
+184 unique rule IDs, 364 documentation rows, 6 prompt rule rows.
+audit-matrix.csv sha256=d4d12f271efb0327eba74a91e0adbc7fd3eb3217e917b48f622208bc03cfa6ff
+documentation-links.csv sha256=78a1df4de2d14126564f85d392dc327b654de3f3529e1ea214cd762414812f3e
+prompt-rules.csv sha256=37fe40837a44e69cf84dc270e1ab8f675f91aa96db32fb1a481b21d77ad3e54b

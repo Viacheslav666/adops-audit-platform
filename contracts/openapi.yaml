@@ -1,0 +1,151 @@
+openapi: 3.1.0
+info:
+  title: AdOps Audit Platform S0
+  version: 0.1.0
+  description: Read-only bootstrap API. Authentication is a same-origin form-login session; future audit execution routes are out of scope.
+servers:
+  - url: /
+security:
+  - sessionCookie: []
+paths:
+  /api/v1/me:
+    get:
+      operationId: getCurrentUser
+      summary: Return the authenticated session principal
+      responses:
+        '200':
+          description: Current user and server-issued roles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUser'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/csrf:
+    get:
+      operationId: getSessionCsrf
+      summary: Obtain the current session CSRF token for a protected browser action
+      responses:
+        '200':
+          description: CSRF token for authenticated browser session, never use as API credential
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [headerName, parameterName, token]
+                additionalProperties: false
+                properties:
+                  headerName: {type: string}
+                  parameterName: {type: string}
+                  token: {type: string}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/catalog/versions/current/rules:
+    get:
+      operationId: listCurrentCatalogRules
+      summary: Return the pinned read-only parent rule catalog
+      description: Returns all 184 parent rules in source order. No evaluations or provider calls are performed.
+      responses:
+        '200':
+          description: Current pinned catalog, bounded at 184 rules
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Catalog'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+      description: Same-origin server-managed HttpOnly session cookie from form login. No browser-stored bearer token.
+  responses:
+    Unauthorized:
+      description: An authenticated session is required (API must not redirect to an HTML login page)
+    Forbidden:
+      description: Authenticated user is not authorized for this resource
+    Unavailable:
+      description: Catalog or service unavailable; do not return empty success
+  schemas:
+    CurrentUser:
+      type: object
+      additionalProperties: false
+      required: [username, roles]
+      properties:
+        username:
+          type: string
+          minLength: 1
+        roles:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+    Catalog:
+      type: object
+      additionalProperties: false
+      required: [version, rules]
+      properties:
+        version:
+          type: string
+          const: '2026-12-23-v1'
+        rules:
+          type: array
+          minItems: 184
+          maxItems: 184
+          items:
+            $ref: '#/components/schemas/Rule'
+    Rule:
+      type: object
+      additionalProperties: false
+      required: [id, section, title, level, cadence, source, mode, readiness, why, method, api, apiDoc, checkDoc, example]
+      properties:
+        id:
+          type: string
+          pattern: '^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$'
+        section:
+          type: string
+          minLength: 1
+        title:
+          type: string
+          minLength: 1
+        level:
+          type: string
+          description: Source level label; empty if it incorrectly contained cadence.
+        cadence:
+          type: string
+        source:
+          type: string
+          minLength: 1
+        mode:
+          type: string
+          enum: [AUTO, PARTIAL, MANUAL, UNCLASSIFIED]
+          description: Source classification, not runtime availability.
+        readiness:
+          type: string
+          const: UNIMPLEMENTED
+        why:
+          type: string
+        method:
+          type: string
+        api:
+          type: string
+        apiDoc:
+          type: string
+        checkDoc:
+          type: string
+        example:
+          type: string
+          minLength: 1
+          description: Illustrative example text, never an executed result.

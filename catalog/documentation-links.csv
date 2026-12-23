@@ -1,0 +1,365 @@
+,Пункт,Документация API,Документация именно этого пункта (ссылка из сервиса если есть)
+0,Страницы 30х M-05,https://openseo.so/docs/site-audits#use-your-assistant,https://openseo.so/docs/site-audits#read-the-results
+1,Страницы 30х M-05,,https://openseo.so/docs/site-audits#exclude-paths
+2,Страницы 40х/50х M-06,https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#background-jobs
+3,Страницы 40х/50х M-06,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler,https://github.com/crawlseo/crawlseo#environment-variables
+4,Страницы 40х/50х M-06,https://developers.google.com/webmaster-tools/v1/searchanalytics/query,
+5,Битые изображения M-07,https://openseo.so/docs/site-audits#use-your-assistant,https://openseo.so/docs/site-audits#read-the-results
+6,Поддомены и тестовые сайты M-11,https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#search-console-data
+7,Поддомены и тестовые сайты M-11,https://developers.google.com/webmaster-tools/v1/searchanalytics/query,
+8,rel=canonical (GET-параметры) M-12,https://docs.canonry.ai/api/agent-readiness/#get-apiv1projectsnameagent-readinesscrawlpages,https://docs.canonry.ai/cli/agent-readiness/#cnry-agent-readiness-pages
+9,rel=canonical (GET-параметры) M-12,https://developers.google.com/webmaster-tools/v1/urlInspection.index/inspect,https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls
+10,Объёмные JS M-13,https://openseo.so/docs/site-audits#use-your-assistant,https://openseo.so/docs/site-audits#start-an-audit
+11,Объёмные JS M-13,https://developers.google.com/speed/docs/insights/v5/reference/pagespeedapi/runpagespeed,
+12,Объёмные JS M-13,,https://developer.chrome.com/docs/lighthouse/performance/unused-javascript
+13,Объёмные CSS M-14,https://openseo.so/docs/site-audits#use-your-assistant,https://openseo.so/docs/site-audits#read-the-results
+14,Объёмные CSS M-14,https://developers.google.com/speed/docs/insights/v5/reference/pagespeedapi/runpagespeed,
+15,Объёмные CSS M-14,,https://developer.chrome.com/docs/lighthouse/performance/unused-css-rules
+16,Скорость загрузки M-16,https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#background-jobs
+17,Скорость загрузки M-16,https://developer.chrome.com/docs/crux/api/,
+18,Скорость загрузки M-16,,https://web.dev/articles/vitals
+19,Размер и формат изображений M-17,https://openseo.so/docs/site-audits#use-your-assistant,https://openseo.so/docs/site-audits#read-the-results
+20,Относительные ссылки M-22,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler,
+21,Относительные ссылки M-22,https://github.com/crawlseo/crawlseo#tools,
+22,Относительные ссылки M-22,,https://developers.google.com/search/docs/crawling-indexing/links-crawlable
+23,Логические дубли M-23,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler,
+24,Логические дубли M-23,https://github.com/crawlseo/crawlseo#tools,
+25,Логические дубли M-23,,https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls
+26,Контент для роботов (SSR) M-25,https://openseo.so/docs/site-audits#use-your-assistant,https://openseo.so/docs/site-audits#start-an-audit
+27,Контент для роботов (SSR) M-25,https://openseo.so/docs/google-integrations#use-your-assistant,https://openseo.so/docs/site-audits#self-hosting
+28,robots.txt M-26,https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler
+29,robots.txt M-26,https://developers.google.com/webmaster-tools/v1/urlInspection.index/inspect,https://developers.google.com/search/docs/crawling-indexing/robots/robots_txt
+30,sitemap.xml M-27,https://developers.google.com/webmaster-tools/v1/sitemaps/list,https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap
+31,sitemap.xml M-27,https://developers.google.com/webmaster-tools/v1/urlInspection.index/inspect,
+32,sitemap.xml M-27,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler,https://github.com/crawlseo/crawlseo#background-jobs
+33,HTML-карта сайта M-29,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler,
+34,HTML-карта сайта M-29,https://github.com/crawlseo/crawlseo#tools,
+35,HTML-карта сайта M-29,,https://developers.google.com/search/docs/crawling-indexing/links-crawlable
+36,Важные страницы в индексе M-X2,https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#environment-variables
+37,Важные страницы в индексе M-X2,https://developers.google.com/webmaster-tools/v1/urlInspection.index/inspect,https://support.google.com/webmasters/answer/9012289?hl=ru
+38,Кодировка URL M-30,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler,
+39,Кодировка URL M-30,https://github.com/crawlseo/crawlseo#tools,
+40,Кодировка URL M-30,,https://developers.google.com/search/docs/crawling-indexing/url-structure
+41,Структура и содержание URL M-31,https://docs.canonry.ai/api/agent-readiness/#get-apiv1projectsnameagent-readinessstructure,https://docs.canonry.ai/cli/agent-readiness/#cnry-agent-readiness-structure
+42,Структура и содержание URL M-31,https://docs.canonry.ai/api/agent-readiness/#get-apiv1projectsnameagent-readinesscrawlpages,
+43,Спам в URL M-32,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler,
+44,Спам в URL M-32,https://github.com/crawlseo/crawlseo#tools,
+45,Спам в URL M-32,,https://developers.google.com/search/docs/crawling-indexing/url-structure
+46,H1 M-33,https://openseo.so/docs/site-audits#use-your-assistant,https://openseo.so/docs/site-audits#read-the-results
+47,title M-34,https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler
+48,title M-34,https://developers.google.com/webmaster-tools/v1/searchanalytics/query,https://developers.google.com/search/docs/appearance/title-link
+49,description M-35,https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler
+50,description M-35,https://developers.google.com/webmaster-tools/v1/searchanalytics/query,https://developers.google.com/search/docs/appearance/snippet
+51,Перелинковка M-38,https://docs.canonry.ai/api/agent-readiness/#get-apiv1projectsnameagent-readinessinternal-links,https://docs.canonry.ai/cli/agent-readiness/#cnry-agent-readiness-links
+52,Перелинковка M-38,https://docs.canonry.ai/api/agent-readiness/#get-apiv1projectsnameagent-readinesspath,https://docs.canonry.ai/cli/agent-readiness/#cnry-agent-readiness-path
+53,Перелинковка M-38,https://developers.google.com/webmaster-tools/v1/searchanalytics/query,
+54,Анкоры ссылок M-39,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler,
+55,Анкоры ссылок M-39,https://github.com/crawlseo/crawlseo#tools,
+56,Анкоры ссылок M-39,,https://developers.google.com/search/docs/crawling-indexing/links-crawlable
+57,Хлебные крошки M-40,https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler
+58,Хлебные крошки M-40,,https://developers.google.com/search/docs/appearance/structured-data/breadcrumb
+59,alt изображений M-41,https://openseo.so/docs/site-audits#use-your-assistant,https://openseo.so/docs/site-audits#read-the-results
+60,alt изображений M-41,,https://www.w3.org/WAI/tutorials/images/decision-tree/
+61,Пагинация M-46,https://docs.canonry.ai/api/agent-readiness/#get-apiv1projectsnameagent-readinessinternal-links,https://docs.canonry.ai/cli/agent-readiness/#cnry-agent-readiness-path
+62,Пагинация M-46,https://docs.canonry.ai/api/agent-readiness/#get-apiv1projectsnameagent-readinesspath,
+63,Пагинация M-46,,https://developers.google.com/search/docs/specialty/ecommerce/pagination-and-incremental-page-loading
+64,Текстовая оптимизация посадочных M-47,https://openseo.so/docs/google-integrations#use-your-assistant,https://openseo.so/docs/google-integrations#search-console-data-in-the-app
+65,Текстовая оптимизация посадочных M-47,https://docs.dataforseo.com/v3/dataforseo_labs/google/domain_intersection/live/,https://dataforseo.com/help-center/uncover-keyword-gaps-with-dataforseo-api
+66,"Organization, хлебные крошки M-48a",https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler
+67,"Organization, хлебные крошки M-48a",https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler,
+68,"Organization, хлебные крошки M-48a",,https://schema.org/docs/validator.html
+69,"Organization, хлебные крошки M-48a",,https://developers.google.com/search/docs/appearance/structured-data/organization
+70,"Organization, хлебные крошки M-48a",,https://developers.google.com/search/docs/appearance/structured-data/breadcrumb
+71,"Статьи, события, FAQ, отзывы, товары M-48b",https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler
+72,"Статьи, события, FAQ, отзывы, товары M-48b",https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler,
+73,"Статьи, события, FAQ, отзывы, товары M-48b",,https://developers.google.com/search/docs/appearance/structured-data/event
+74,"Статьи, события, FAQ, отзывы, товары M-48b",,https://developers.google.com/search/docs/appearance/structured-data/product-snippet
+75,"Статьи, события, FAQ, отзывы, товары M-48b",,https://developers.google.com/search/docs/appearance/structured-data/review-snippet
+76,"Статьи, события, FAQ, отзывы, товары M-48b",,https://developers.google.com/search/docs/appearance/structured-data/article
+77,Страницы на разных языках (hreflang) M-49,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler,
+78,Страницы на разных языках (hreflang) M-49,https://github.com/crawlseo/crawlseo#tools,
+79,Страницы на разных языках (hreflang) M-49,,https://developers.google.com/search/docs/specialty/international/localized-versions
+80,Отзывы M-50,https://docs.dataforseo.com/v3/business_data/google/reviews/task_post/,https://dataforseo.com/help-center/collect-google-reviews
+81,Отзывы M-50,https://docs.dataforseo.com/v3/business_data/google/reviews/task_get/,https://dataforseo.com/help-center/what-is-cid-place-id-feature-id
+82,Отзывы M-50,https://developers.google.com/my-business/reference/rest/v4/accounts.locations.reviews/list,
+83,Поиск по сайту M-53,https://openseo.so/docs/google-integrations#use-your-assistant,https://openseo.so/docs/google-integrations#connect-a-project
+84,Поиск по сайту M-53,https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport,https://support.google.com/analytics/answer/9216061?hl=ru
+85,Аккаунты в соцсетях M-56,,https://www.elmohq.com/docs/user-guide/agent-readiness-audit#what-it-checks
+86,Аккаунты в соцсетях M-56,,https://schema.org/sameAs
+87,"Проблемы безопасности, меры вручную M-X4",,https://support.google.com/webmasters/answer/9044175?hl=ru
+88,"Проблемы безопасности, меры вручную M-X4",,https://support.google.com/webmasters/answer/9044101?hl=ru
+89,"Удобство для мобильных, как видит робот M-X5",https://developers.google.com/webmaster-tools/v1/urlInspection.index/inspect,https://support.google.com/webmasters/answer/9012289?hl=ru
+90,"Добавить sitemap, анализ исключённых M-X6",https://developers.google.com/webmaster-tools/v1/sitemaps/list,https://support.google.com/webmasters/answer/7440203?hl=ru
+91,"Добавить sitemap, анализ исключённых M-X6",https://developers.google.com/webmaster-tools/v1/sitemaps/submit,
+92,"Добавить sitemap, анализ исключённых M-X6",https://developers.google.com/webmaster-tools/v1/urlInspection.index/inspect,
+93,"Добавить sitemap, анализ исключённых M-X6",https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler,https://github.com/crawlseo/crawlseo#environment-variables
+94,"Клики, показы, позиции, quick wins M-X7",https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#search-console-data
+95,"Клики, показы, позиции, quick wins M-X7",https://docs.canonry.ai/api/bing/#get-apiv1projectsnamebingqueries,https://docs.canonry.ai/bing-webmaster-setup/#stored-bing-data
+96,"Клики, показы, позиции, quick wins M-X7",https://docs.canonry.ai/api/bing/#get-apiv1projectsnamebingpages,
+97,Доступ ИИ-ботов в robots.txt M-61,https://docs.canonry.ai/api/traffic/#get-apiv1projectsnametrafficevents,
+98,Доступ ИИ-ботов в robots.txt M-61,,https://www.elmohq.com/docs/user-guide/agent-readiness-audit#what-it-checks
+99,Доступ ИИ-ботов в robots.txt M-61,,https://developers.openai.com/api/docs/bots
+100,Доступ ИИ-ботов в robots.txt M-61,,https://docs.perplexity.ai/docs/resources/perplexity-crawlers
+101,Решение по ботам обучения M-62,,https://www.elmohq.com/docs/user-guide/agent-readiness-audit#what-it-checks
+102,Решение по ботам обучения M-62,,https://developers.openai.com/api/docs/bots
+103,Решение по ботам обучения M-62,,https://support.claude.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler
+104,Заходы ИИ-ботов по логам M-65,https://docs.canonry.ai/api/traffic/#post-apiv1projectsnametrafficimport,https://docs.canonry.ai/cli/traffic/#cnry-traffic-import
+105,Заходы ИИ-ботов по логам M-65,https://docs.canonry.ai/api/traffic/#get-apiv1projectsnametrafficevents,https://docs.canonry.ai/guides/crawlers-citations-referrals/
+106,Заходы ИИ-ботов по логам M-65,https://docs.canonry.ai/api/traffic/#get-apiv1projectsnametrafficstatus,
+107,Контент без JavaScript M-66,https://openseo.so/docs/site-audits#use-your-assistant,
+108,Контент без JavaScript M-66,,https://www.elmohq.com/docs/user-guide/agent-readiness-audit#what-it-checks
+109,"Мета-теги и заголовки, ограничивающие ИИ M-67",,https://www.elmohq.com/docs/user-guide/agent-readiness-audit#what-it-checks
+110,"Мета-теги и заголовки, ограничивающие ИИ M-67",,https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag
+111,Sitemap для ИИ (lastmod) M-70,,https://www.elmohq.com/docs/user-guide/agent-readiness-audit#what-it-checks
+112,Sitemap для ИИ (lastmod) M-70,,https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap
+113,Content Signals M-71,,https://www.elmohq.com/docs/user-guide/agent-readiness-audit#what-it-checks
+114,Content Signals M-71,,https://contentsignals.org/
+115,JSON-LD о компании и услугах M-72,https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler
+116,JSON-LD о компании и услугах M-72,,https://schema.org/Organization
+117,JSON-LD о компании и услугах M-72,,https://schema.org/Service
+118,llms.txt M-73,https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler
+119,llms.txt M-73,,https://llmstxt.org/#format
+120,Агентные интерфейсы M-76,https://docs.canonry.ai/api/agent-readiness/#get-apiv1projectsnameagent-readinesscrawlpagesaudit,https://docs.canonry.ai/cli/agent-readiness/#cnry-agent-readiness-page-audit
+121,Внешняя оценка готовности M-77,https://docs.canonry.ai/api/agent-readiness/#post-apiv1projectsnameagent-readinessruns,https://docs.canonry.ai/cli/agent-readiness/#cnry-agent-readiness-run
+122,Внешняя оценка готовности M-77,https://docs.canonry.ai/api/agent-readiness/#get-apiv1projectsnameagent-readinessrunsrunidprogress,https://docs.canonry.ai/site-health/#compare-scans-and-prioritize
+123,Внешняя оценка готовности M-77,https://docs.canonry.ai/api/agent-readiness/#get-apiv1projectsnameagent-readinessissuesissueidpages,
+124,Внешняя оценка готовности M-77,https://docs.canonry.ai/api/agent-readiness/#get-apiv1projectsnameagent-readiness,
+125,"Бренд и конкуренты, видимость 0–100 M-V1",https://www.elmohq.com/docs/api/analytics/getBrandAnalytics,https://www.elmohq.com/docs/user-guide/visibility#understanding-visibility-scores
+126,"Бренд и конкуренты, видимость 0–100 M-V1",https://www.elmohq.com/docs/api/prompts/listPrompts,https://www.elmohq.com/docs/user-guide/settings#brand-settings
+127,"Бренд и конкуренты, видимость 0–100 M-V1",,https://www.elmohq.com/docs/user-guide/countries-and-languages#supported-countries-and-languages
+128,"Бренд и конкуренты, видимость 0–100 M-V1",,https://www.elmohq.com/features/share-of-voice
+129,"Бренд и конкуренты, видимость 0–100 M-V1",https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/locations/,
+130,"Бренд и конкуренты, видимость 0–100 M-V1",https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/languages/,
+131,"Бренд и конкуренты, видимость 0–100 M-V1",https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_post/,
+132,"Бренд и конкуренты, видимость 0–100 M-V1",https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_get/advanced/,
+133,Характеристики по моделям M-V2,https://www.elmohq.com/docs/api/runs/listPromptRuns,https://www.elmohq.com/docs/user-guide/visibility#per-prompt-detail
+134,Характеристики по моделям M-V2,https://www.elmohq.com/docs/api/runs/getRun,https://www.elmohq.com/docs/developer-guide/configuration
+135,Характеристики по моделям M-V2,https://www.elmohq.com/docs/api/prompts/listPrompts,
+136,Характеристики по моделям M-V2,https://www.elmohq.com/docs/api/models/listModels,
+137,Характеристики по моделям M-V2,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_get/advanced/,
+138,Источники и площадки M-V3,https://www.elmohq.com/docs/api/analytics/listBrandCitationUrls,https://www.elmohq.com/docs/user-guide/citations#channels
+139,Источники и площадки M-V3,https://www.elmohq.com/docs/api/analytics/listBrandCitationDomains,https://www.elmohq.com/docs/user-guide/citations#citation-categories
+140,Источники и площадки M-V3,https://www.elmohq.com/docs/api/runs/getRun,
+141,Источники и площадки M-V3,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_get/advanced/,
+142,Репутация и барьеры доверия M-V4,https://www.elmohq.com/docs/api/analytics/listBrandPromptPerformance,https://www.elmohq.com/docs/user-guide/sentiment#reading-a-response
+143,Репутация и барьеры доверия M-V4,https://www.elmohq.com/docs/api/runs/getRun,https://www.elmohq.com/docs/user-guide/sentiment#sentiment-page
+144,План ИИ-видимости M-V5,https://www.elmohq.com/docs/api/opportunities/getBrandOpportunities,https://www.elmohq.com/features/aeo-recommendations
+145,Размещения и их эффект M-V6,https://www.elmohq.com/docs/api/analytics/listBrandCitationUrls,https://www.elmohq.com/docs/user-guide/citations#using-citation-data
+146,Размещения и их эффект M-V6,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_get/advanced/,
+147,Переходы из ИИ на сайт M-V7,https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport,https://developers.google.com/analytics/devguides/reporting/data/v1/api-schema
+148,Комплексное управление доступом AI-ботов F-01,https://docs.canonry.ai/api/traffic/#get-apiv1projectsnametrafficevents,https://docs.canonry.ai/traffic/#the-funnel-and-what-measures-each-step
+149,Комплексное управление доступом AI-ботов F-01,,https://www.elmohq.com/docs/user-guide/agent-readiness-audit#what-it-checks
+150,"Техническая и индексационная гигиена (SSR, IndexNow) F-02",https://docs.canonry.ai/api/indexnow/#get-apiv1projectsnameindexnow,https://docs.canonry.ai/indexing/#indexnow
+151,"Техническая и индексационная гигиена (SSR, IndexNow) F-02",https://docs.canonry.ai/api/indexnow/#get-apiv1projectsnameindexnowsubmissions,
+152,"Техническая и индексационная гигиена (SSR, IndexNow) F-02",https://openseo.so/docs/site-audits#use-your-assistant,https://openseo.so/docs/site-audits#start-an-audit
+153,"Техническая и индексационная гигиена (SSR, IndexNow) F-02",https://developers.google.com/webmaster-tools/v1/urlInspection.index/inspect,
+154,"Структурированные данные для AI (llms.txt, API) F-03",https://docs.canonry.ai/api/agent-readiness/#get-apiv1projectsnameagent-readinessissues,https://docs.canonry.ai/cli/agent-readiness/#cnry-agent-readiness-issue-pages
+155,"Структурированные данные для AI (llms.txt, API) F-03",https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler
+156,Семантические и стабильные URL (ЧПУ) F-04,https://docs.canonry.ai/api/agent-readiness/#get-apiv1projectsnameagent-readinesschanges,https://docs.canonry.ai/cli/agent-readiness/#cnry-agent-readiness-changes
+157,Семантические и стабильные URL (ЧПУ) F-04,https://docs.canonry.ai/api/agent-readiness/#get-apiv1projectsnameagent-readinessstructure,
+158,Декомпозиция: «одна страница = один промпт» F-05,https://www.elmohq.com/docs/api/prompts/listPrompts,https://www.elmohq.com/docs/user-guide/settings#prompt-settings
+159,Декомпозиция: «одна страница = один промпт» F-05,https://openseo.so/docs/mcp-tools,https://openseo.so/docs/ai-visibility#research-explore-and-track
+160,Перевёрнутая пирамида и прямые ответы F-06,,https://www.elmohq.com/docs/user-guide/agent-readiness-audit#what-it-checks
+161,Актуальность и тематическая кластеризация F-07,https://docs.canonry.ai/api/agent-readiness/#get-apiv1projectsnameagent-readinessinternal-links,https://docs.canonry.ai/cli/agent-readiness/#cnry-agent-readiness-links
+162,Актуальность и тематическая кластеризация F-07,https://openseo.so/keyword-research-mcp,
+163,Защита от каннибализации F-08,https://openseo.so/docs/google-integrations#use-your-assistant,https://openseo.so/docs/google-integrations#search-console-data-in-the-app
+164,Сначала усилить текущую страницу F-09,https://openseo.so/docs/google-integrations#use-your-assistant,https://openseo.so/docs/google-integrations#connect-a-project
+165,Верифицируемость и унификация данных (NAP) F-11,https://docs.dataforseo.com/v3/business_data/google/my_business_info/live/,https://dataforseo.com/help-center/what-is-cid-place-id-feature-id
+166,Верифицируемость и унификация данных (NAP) F-11,,https://dataforseo.com/help-center/no-google-my-business-info-for-request
+167,Верифицируемость и унификация данных (NAP) F-11,https://developers.google.com/my-business/reference/businessinformation/rest/v1/locations/get,
+168,Доверительные сигналы (E-E-A-T) и медиа-факты F-12,,https://www.elmohq.com/docs/user-guide/agent-readiness-audit#what-it-checks
+169,Масштабирование упоминаний в авторитетных источниках F-14,https://www.elmohq.com/docs/api/analytics/listBrandCitationDomains,https://www.elmohq.com/docs/user-guide/citations#channels
+170,Масштабирование упоминаний в авторитетных источниках F-14,https://docs.dataforseo.com/v3/backlinks/referring_domains/live/,https://dataforseo.com/help-center/referring-pages-vs-backlinks
+171,Присутствие в базах знаний и сообществах F-16,https://www.elmohq.com/docs/api/analytics/listBrandCitationUrls,https://www.elmohq.com/docs/user-guide/citations#citation-categories
+172,Присутствие в базах знаний и сообществах F-16,,https://www.elmohq.com/docs/user-guide/agent-readiness-audit#what-it-checks
+173,Ассоциативное связывание с лидерами рынка F-17,https://www.elmohq.com/docs/api/runs/getRun,https://www.elmohq.com/docs/user-guide/settings#competitor-settings
+174,Ассоциативное связывание с лидерами рынка F-17,,https://www.elmohq.com/docs/user-guide/visibility#how-mentions-are-decided
+175,Ассоциативное связывание с лидерами рынка F-17,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_get/advanced/,
+176,"Рискованные тактики (PBN, спам, накрутка) F-18",https://docs.dataforseo.com/v3/backlinks/backlinks/live/,https://dataforseo.com/help-center/remove-spammy-backlinks-and-domains
+177,"Рискованные тактики (PBN, спам, накрутка) F-18",https://docs.dataforseo.com/v3/backlinks/anchors/live/,https://dataforseo.com/help-center/what_is_rank_in_backlinks_api
+178,S-01. Второй аудит готовности к ИИ: Elmo Site Audit,https://docs.canonry.ai/api/agent-readiness/#get-apiv1projectsnameagent-readinessissues,
+179,S-01. Второй аудит готовности к ИИ: Elmo Site Audit,,https://www.elmohq.com/docs/user-guide/agent-readiness-audit#options
+180,S-01. Второй аудит готовности к ИИ: Elmo Site Audit,,https://www.elmohq.com/docs/user-guide/agent-readiness-audit#what-it-checks
+181,S-02. Проверка подлинности ИИ-ботов и анализ их пути (M-65),https://docs.canonry.ai/api/traffic/#get-apiv1projectsnametrafficagent-journeys,https://docs.canonry.ai/cli/traffic/#cnry-traffic-agent-journeys
+182,S-02. Проверка подлинности ИИ-ботов и анализ их пути (M-65),https://docs.canonry.ai/api/traffic/#get-apiv1projectsnametrafficagent-journeysjourneyid,https://docs.canonry.ai/guides/crawlers-citations-referrals/
+183,S-02. Проверка подлинности ИИ-ботов и анализ их пути (M-65),https://docs.canonry.ai/api/traffic/#get-apiv1projectsnametrafficevents,
+184,"S-03. Bing Webmaster: обход, карты, блокировки и спрос",https://docs.canonry.ai/api/bing/#get-apiv1projectsnamebingstatus,https://docs.canonry.ai/bing-webmaster-setup/#step-3--configure-the-api-key-in-canonry
+185,"S-03. Bing Webmaster: обход, карты, блокировки и спрос",https://docs.canonry.ai/api/bing/#post-apiv1projectsnamebingsync,https://docs.canonry.ai/bing-webmaster-setup/#step-4--connect-bing-to-a-project-and-set-your-site
+186,"S-03. Bing Webmaster: обход, карты, блокировки и спрос",https://docs.canonry.ai/api/bing/#get-apiv1projectsnamebinginspections,
+187,S-04. Lighthouse: тяжёлые изображения и неиспользуемые JS/CSS,https://openseo.so/docs/site-audits#use-your-assistant,https://openseo.so/docs/site-audits#start-an-audit
+188,S-04. Lighthouse: тяжёлые изображения и неиспользуемые JS/CSS,,https://openseo.so/docs/site-audits#read-the-results
+189,S-05. Получение анкоров и хешей контента из CrawlSEO,https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#create-a-key
+190,S-05. Получение анкоров и хешей контента из CrawlSEO,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler,
+191,S-06. Ежедневный контроль индекса и доступность данных о кликах из ИИ-поиска Google,https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#google-ai-data
+192,S-06. Ежедневный контроль индекса и доступность данных о кликах из ИИ-поиска Google,,https://github.com/crawlseo/crawlseo#environment-variables
+193,S-06. Ежедневный контроль индекса и доступность данных о кликах из ИИ-поиска Google,https://developers.google.com/webmaster-tools/v1/searchanalytics/query,
+194,S-06. Ежедневный контроль индекса и доступность данных о кликах из ИИ-поиска Google,https://developers.google.com/webmaster-tools/v1/urlInspection.index/inspect,
+195,S-07. Расширение выборки PageSpeed для CrawlSEO,https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#background-jobs
+196,S-07. Расширение выборки PageSpeed для CrawlSEO,https://developers.google.com/speed/docs/insights/v5/reference/pagespeedapi/runpagespeed,
+197,S-07. Расширение выборки PageSpeed для CrawlSEO,https://openseo.so/docs/site-audits#use-your-assistant,https://openseo.so/docs/site-audits#limits
+198,S-08. Ответы ChatGPT и Google AI Mode в пользовательских интерфейсах,https://docs.dataforseo.com/v3/serp/google/ai_mode/task_post/,https://dataforseo.com/help-center/what-is-google-ai-mode-and-how-to-retrieve-data-from-it
+199,S-08. Ответы ChatGPT и Google AI Mode в пользовательских интерфейсах,https://docs.dataforseo.com/v3/serp/google/ai_mode/task_get/advanced/,https://dataforseo.com/help-center/how-to-access-search-queries-data-from-chatgpt
+200,S-08. Ответы ChatGPT и Google AI Mode в пользовательских интерфейсах,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_post/,
+201,S-08. Ответы ChatGPT и Google AI Mode в пользовательских интерфейсах,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_get/advanced/,
+202,S-08. Ответы ChatGPT и Google AI Mode в пользовательских интерфейсах,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/locations/,
+203,S-08. Ответы ChatGPT и Google AI Mode в пользовательских интерфейсах,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/languages/,
+204,S-08. Ответы ChatGPT и Google AI Mode в пользовательских интерфейсах,https://docs.dataforseo.com/v3/serp/google/locations/,
+205,S-08. Ответы ChatGPT и Google AI Mode в пользовательских интерфейсах,https://docs.dataforseo.com/v3/serp/google/ai_mode/languages/,
+206,S-09. Добавление Perplexity и Claude к мониторингу,https://www.elmohq.com/docs/api/models/listModels,https://www.elmohq.com/docs/user-guide/providers#direct-model-apis
+207,S-09. Добавление Perplexity и Claude к мониторингу,https://www.elmohq.com/docs/api/runs/listPromptRuns,https://www.elmohq.com/docs/developer-guide/configuration
+208,S-09. Добавление Perplexity и Claude к мониторингу,https://www.elmohq.com/docs/api/runs/getRun,
+209,S-10. Opportunities: рекомендации по цитированию бренда,https://www.elmohq.com/docs/api/opportunities/getBrandOpportunities,https://www.elmohq.com/features/aeo-recommendations
+210,S-11. Второй замер тональности в Canonry,https://docs.canonry.ai/api/sentiment/#get-apiv1projectsnamesentimentevidence,https://docs.canonry.ai/sentiment/#enablement-and-authority
+211,S-11. Второй замер тональности в Canonry,https://docs.canonry.ai/api/sentiment/#get-apiv1projectsnamesentimentsettings,https://docs.canonry.ai/sentiment/#reads-retries-and-comparison
+212,S-11. Второй замер тональности в Canonry,https://docs.canonry.ai/api/sentiment/#get-apiv1projectsnamesentimentbackfill-preview,
+213,S-12. Мониторинг позиций фиксированного ядра и конкурентов,https://openseo.so/docs/mcp-tools,https://openseo.so/docs/rank-tracking#set-up-a-tracker
+214,S-12. Мониторинг позиций фиксированного ядра и конкурентов,,https://openseo.so/docs/rank-tracking#schedule-checks
+215,S-12. Мониторинг позиций фиксированного ядра и конкурентов,,https://openseo.so/docs/rank-tracking#keywords-marked-not-checked
+216,S-12. Мониторинг позиций фиксированного ядра и конкурентов,https://docs.dataforseo.com/v3/serp/google/organic/task_post/,
+217,S-12. Мониторинг позиций фиксированного ядра и конкурентов,https://docs.dataforseo.com/v3/serp/google/organic/task_get/advanced/,
+218,"S-13. Подбор ключей: идеи, частотность, запросы домена",https://openseo.so/keyword-research-mcp,https://openseo.so/docs/skills/seo-project-setup
+219,"S-13. Подбор ключей: идеи, частотность, запросы домена",https://docs.dataforseo.com/v3/dataforseo_labs/locations_and_languages/,https://dataforseo.com/blog/dataforseo-labs-api-your-elaborate-search-analytics-equipment
+220,"S-13. Подбор ключей: идеи, частотность, запросы домена",https://docs.dataforseo.com/v3/dataforseo_labs/google/ranked_keywords/live/,
+221,"S-13. Подбор ключей: идеи, частотность, запросы домена",https://docs.dataforseo.com/v3/dataforseo_labs/google/keyword_ideas/live/,
+222,"S-13. Подбор ключей: идеи, частотность, запросы домена",https://docs.dataforseo.com/v3/dataforseo_labs/google/keyword_overview/live/,
+223,"S-14. Локальное SEO: профиль, вопросы, отзывы и сетка позиций",https://docs.dataforseo.com/v3/business_data/google/questions_and_answers/task_post/,https://dataforseo.com/help-center/how-do-i-get-questions-and-answers-about-a-business-entity-in-google-my-business
+224,"S-14. Локальное SEO: профиль, вопросы, отзывы и сетка позиций",https://docs.dataforseo.com/v3/business_data/google/questions_and_answers/task_get/,https://dataforseo.com/help-center/track-local-pack-local-finder-and-google-maps-rankings-with-api
+225,"S-14. Локальное SEO: профиль, вопросы, отзывы и сетка позиций",https://docs.dataforseo.com/v3/serp/google/maps/task_get/advanced/,
+226,"S-14. Локальное SEO: профиль, вопросы, отзывы и сетка позиций",https://developers.google.com/my-business/reference/businessinformation/rest/v1/accounts.locations/list,
+227,"S-14. Локальное SEO: профиль, вопросы, отзывы и сетка позиций",https://developers.google.com/my-business/reference/rest/v4/accounts.locations.reviews/list,
+228,S-15. Диагностика настройки GA4 и внутреннего поиска,https://openseo.so/docs/google-integrations#use-your-assistant,https://openseo.so/docs/google-integrations#connect-a-project
+229,S-15. Диагностика настройки GA4 и внутреннего поиска,https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport,https://support.google.com/analytics/answer/7201382?hl=ru
+230,S-15. Диагностика настройки GA4 и внутреннего поиска,https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/checkCompatibility,https://support.google.com/analytics/answer/9216061?hl=ru
+231,S-16. Передача данных в adops через REST или MCP и контроль доступа к отчётам,https://github.com/crawlseo/crawlseo#mcp,https://github.com/crawlseo/crawlseo#create-a-key
+232,S-16. Передача данных в adops через REST или MCP и контроль доступа к отчётам,https://openseo.so/docs/mcp,https://openseo.so/docs/mcp#connect-with-an-api-key
+233,S-16. Передача данных в adops через REST или MCP и контроль доступа к отчётам,https://docs.canonry.ai/api/,
+234,S-16. Передача данных в adops через REST или MCP и контроль доступа к отчётам,https://www.elmohq.com/docs/api,
+235,S-16. Передача данных в adops через REST или MCP и контроль доступа к отчётам,https://docs.dataforseo.com/v3/appendix/user_data/,https://docs.dataforseo.com/v3/auth/
+236,S-17. Уведомления после обхода: webhook или почта,https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#alert-webhooks
+237,S-17. Уведомления после обхода: webhook или почта,https://github.com/crawlseo/crawlseo#alert-webhooks,https://github.com/crawlseo/crawlseo#alert-emails
+238,N-01. Полнота семантического ядра,https://docs.dataforseo.com/v3/dataforseo_labs/google/ranked_keywords/live/,https://dataforseo.com/blog/dataforseo-labs-api-your-elaborate-search-analytics-equipment
+239,N-01. Полнота семантического ядра,https://docs.dataforseo.com/v3/dataforseo_labs/google/keyword_ideas/live/,
+240,N-01. Полнота семантического ядра,https://docs.dataforseo.com/v3/dataforseo_labs/locations_and_languages/,
+241,N-01. Полнота семантического ядра,https://openseo.so/keyword-research-mcp,https://openseo.so/docs/skills/seo-project-setup
+242,N-01. Полнота семантического ядра,https://developers.google.com/webmaster-tools/v1/searchanalytics/query,
+243,N-02. Частотность и сезонность запросов,https://docs.dataforseo.com/v3/dataforseo_labs/google/keyword_overview/live/,https://dataforseo.com/help-center/getting-keyword-data-with-keyword-overview-and-historical-keyword-data-endpoints
+244,N-02. Частотность и сезонность запросов,https://docs.dataforseo.com/v3/dataforseo_labs/locations_and_languages/,https://dataforseo.com/help-center/dataforseo-labs-api-update-time
+245,N-03. Кластеризация запросов,https://docs.dataforseo.com/v3/serp/google/organic/task_post/,https://dataforseo.com/help-center/supported-serp-features
+246,N-03. Кластеризация запросов,https://docs.dataforseo.com/v3/serp/google/organic/tasks_ready/,https://dataforseo.com/help-center/how-to-run-serp-analysis-for-seo-with-dataforseo-labs-api
+247,N-03. Кластеризация запросов,https://docs.dataforseo.com/v3/serp/google/organic/task_get/advanced/,
+248,N-03. Кластеризация запросов,https://docs.dataforseo.com/v3/serp/google/locations/,
+249,N-03. Кластеризация запросов,https://docs.dataforseo.com/v3/serp/google/languages/,
+250,N-04. Соответствие поискового интента странице,https://docs.dataforseo.com/v3/serp/google/organic/task_get/advanced/,https://dataforseo.com/help-center/supported-serp-features
+251,N-05. Распределение семантики по URL,https://openseo.so/docs/google-integrations#use-your-assistant,https://openseo.so/docs/google-integrations#search-console-data-in-the-app
+252,N-05. Распределение семантики по URL,,https://developers.google.com/webmaster-tools/v1/how-tos/all-your-data
+253,N-06. Отсутствующие посадочные страницы,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler,https://github.com/crawlseo/crawlseo#background-jobs
+254,N-06. Отсутствующие посадочные страницы,https://openseo.so/keyword-research-mcp,https://openseo.so/docs/google-integrations#search-console-data-in-the-app
+255,N-06. Отсутствующие посадочные страницы,https://openseo.so/docs/google-integrations#use-your-assistant,
+256,N-07. Потенциал роста запросов на позициях 4–20,https://openseo.so/docs/google-integrations#use-your-assistant,https://openseo.so/docs/google-integrations#search-console-data-in-the-app
+257,N-08. Сравнение контента с ТОП-10 выдачи,https://docs.dataforseo.com/v3/serp/google/organic/task_get/advanced/,https://dataforseo.com/help-center/supported-serp-features
+258,N-09. Полнота раскрытия темы,https://docs.dataforseo.com/v3/serp/google/organic/task_get/advanced/,https://dataforseo.com/serp-feature/people-also-ask
+259,N-09. Полнота раскрытия темы,https://docs.dataforseo.com/v3/serp/google/organic/task_post/,
+260,N-09. Полнота раскрытия темы,https://openseo.so/docs/google-integrations#use-your-assistant,https://openseo.so/docs/google-integrations#search-console-data-in-the-app
+261,N-10. Устаревший контент,https://developers.google.com/webmaster-tools/v1/searchanalytics/query,
+262,N-10. Устаревший контент,,https://www.elmohq.com/docs/user-guide/agent-readiness-audit#what-it-checks
+263,"N-11. Страницы, теряющие органический трафик",https://developers.google.com/webmaster-tools/v1/searchanalytics/query,
+264,"N-11. Страницы, теряющие органический трафик",https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport,
+265,"N-11. Страницы, теряющие органический трафик",https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/ResponseMetaData,
+266,"N-11. Страницы, теряющие органический трафик",,https://openseo.so/docs/google-integrations#connect-a-project
+267,N-12. Страницы без трафика за выбранный период,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler,https://github.com/crawlseo/crawlseo#search-console-data
+268,N-12. Страницы без трафика за выбранный период,https://developers.google.com/webmaster-tools/v1/searchanalytics/query,https://developers.google.com/webmaster-tools/v1/how-tos/all-your-data
+269,N-12. Страницы без трафика за выбранный период,https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport,
+270,N-13. Контентные пробелы относительно конкурентов,https://docs.dataforseo.com/v3/dataforseo_labs/google/ranked_keywords/live/,https://dataforseo.com/help-center/dataforseo-labs-api-update-time
+271,N-13. Контентные пробелы относительно конкурентов,,https://dataforseo.com/help-center/uncover-keyword-gaps-with-dataforseo-api
+272,N-14. Определение поисковых конкурентов,https://docs.dataforseo.com/v3/dataforseo_labs/google/competitors_domain/live/,https://dataforseo.com/blog/dataforseo-labs-api-your-elaborate-search-analytics-equipment
+273,N-14. Определение поисковых конкурентов,https://docs.dataforseo.com/v3/serp/google/organic/task_get/advanced/,https://dataforseo.com/help-center/dataforseo-labs-api-update-time
+274,N-15. Сравнение видимости конкурентов,https://openseo.so/keyword-research-mcp,https://openseo.so/docs/rank-tracking#read-the-results
+275,N-15. Сравнение видимости конкурентов,https://docs.dataforseo.com/v3/serp/google/organic/task_get/advanced/,
+276,N-16. Keyword Gap,https://docs.dataforseo.com/v3/dataforseo_labs/google/domain_intersection/live/,https://dataforseo.com/help-center/uncover-keyword-gaps-with-dataforseo-api
+277,N-16. Keyword Gap,,https://dataforseo.com/blog/80-billion-reasons-to-use-dataforseo-domain-intersection-api
+278,N-16. Keyword Gap,https://developers.google.com/webmaster-tools/v1/searchanalytics/query,
+279,N-17. Сравнение структуры сайтов,https://docs.canonry.ai/api/agent-readiness/#get-apiv1projectsnameagent-readinessstructure,https://docs.canonry.ai/cli/agent-readiness/#cnry-agent-readiness-structure
+280,N-17. Сравнение структуры сайтов,https://docs.canonry.ai/api/agent-readiness/#get-apiv1projectsnameagent-readinesspath,https://docs.canonry.ai/cli/agent-readiness/#cnry-agent-readiness-path
+281,N-19. Количество и динамика ссылок,https://docs.dataforseo.com/v3/backlinks/summary/live/,https://dataforseo.com/help-center/access-backlink-summary-data
+282,N-19. Количество и динамика ссылок,https://docs.dataforseo.com/v3/backlinks/timeseries_new_lost_summary/live/,https://dataforseo.com/help-center/referring-pages-vs-backlinks
+283,N-20. Качество и тематичность доноров,https://docs.dataforseo.com/v3/backlinks/referring_domains/live/,https://dataforseo.com/help-center/what_is_rank_in_backlinks_api
+284,N-20. Качество и тематичность доноров,https://docs.dataforseo.com/v3/backlinks/backlinks/live/,https://dataforseo.com/help-center/remove-spammy-backlinks-and-domains
+285,N-21. Анализ анкорного профиля внешних ссылок,https://docs.dataforseo.com/v3/backlinks/anchors/live/,https://dataforseo.com/help-center/referring-pages-vs-backlinks
+286,N-21. Анализ анкорного профиля внешних ссылок,https://docs.dataforseo.com/v3/backlinks/backlinks/live/,
+287,N-22. Backlink Gap относительно конкурентов,https://docs.dataforseo.com/v3/backlinks/domain_intersection/live/,https://dataforseo.com/help-center/find-competitors-by-backlinks
+288,N-27. Проверка пути пользователя до конверсии,https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1alpha/properties/runFunnelReport,
+289,N-28. Корректность установки GA4,https://developers.google.com/analytics/devguides/config/admin/v1/rest/v1beta/properties.dataStreams/list,https://support.google.com/analytics/answer/7201382?hl=ru
+290,N-28. Корректность установки GA4,https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport,
+291,N-29. Настройка ключевых событий,https://developers.google.com/analytics/devguides/config/admin/v1/rest/v1beta/properties.keyEvents/list,https://support.google.com/analytics/answer/7201382?hl=ru
+292,N-29. Настройка ключевых событий,https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport,
+293,N-30. Корректность передачи покупок и дохода,https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport,https://developers.google.com/analytics/devguides/collection/ga4/ecommerce
+294,N-30. Корректность передачи покупок и дохода,https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/checkCompatibility,
+295,N-31. Атрибуция переходов между доменами и виджетами,https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport,https://support.google.com/analytics/answer/10071811?hl=ru
+296,N-32. Полнота Google Business Profile,https://docs.dataforseo.com/v3/business_data/google/my_business_info/task_post/,https://dataforseo.com/help-center/what-is-cid-place-id-feature-id
+297,N-32. Полнота Google Business Profile,https://docs.dataforseo.com/v3/business_data/google/my_business_info/task_get/,https://dataforseo.com/help-center/no-google-my-business-info-for-request
+298,N-32. Полнота Google Business Profile,https://developers.google.com/my-business/reference/businessinformation/rest/v1/accounts.locations/list,
+299,N-32. Полнота Google Business Profile,https://developers.google.com/my-business/reference/businessinformation/rest/v1/locations,
+300,N-33. Позиции в Google Maps и Local Pack,https://docs.dataforseo.com/v3/serp/google/maps/task_post/,https://dataforseo.com/help-center/track-local-pack-local-finder-and-google-maps-rankings-with-api
+301,N-33. Позиции в Google Maps и Local Pack,https://docs.dataforseo.com/v3/serp/google/maps/task_get/advanced/,
+302,N-33. Позиции в Google Maps и Local Pack,https://docs.dataforseo.com/v3/serp/google/organic/task_post/,
+303,N-33. Позиции в Google Maps и Local Pack,https://docs.dataforseo.com/v3/serp/google/organic/task_get/advanced/,
+304,N-34. Сравнение рейтингов и отзывов конкурентов,https://docs.dataforseo.com/v3/business_data/google/reviews/task_post/,https://dataforseo.com/help-center/collect-google-reviews
+305,N-34. Сравнение рейтингов и отзывов конкурентов,https://docs.dataforseo.com/v3/business_data/google/reviews/task_get/,https://dataforseo.com/help-center/what-is-cid-place-id-feature-id
+306,N-34. Сравнение рейтингов и отзывов конкурентов,https://developers.google.com/my-business/reference/rest/v4/accounts.locations.reviews/list,
+307,N-35. Присутствие в локальных каталогах и справочниках,https://docs.dataforseo.com/v3/serp/google/organic/task_post/,https://dataforseo.com/help-center/supported-serp-features
+308,N-35. Присутствие в локальных каталогах и справочниках,https://docs.dataforseo.com/v3/serp/google/organic/task_get/advanced/,
+309,N-36. Разделение упоминаний и рекомендаций,https://www.elmohq.com/docs/api/runs/getRun,https://www.elmohq.com/docs/user-guide/visibility#how-mentions-are-decided
+310,N-36. Разделение упоминаний и рекомендаций,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_get/advanced/,
+311,N-37. Проверка достоверности ответов,https://www.elmohq.com/docs/api/runs/getRun,https://www.elmohq.com/docs/user-guide/visibility#per-prompt-detail
+312,N-37. Проверка достоверности ответов,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_get/advanced/,
+313,N-38. Анализ сущности бренда,https://www.elmohq.com/docs/api/runs/getRun,https://www.elmohq.com/docs/user-guide/settings#brand-settings
+314,N-38. Анализ сущности бренда,,https://www.elmohq.com/docs/user-guide/visibility#how-mentions-are-decided
+315,N-38. Анализ сущности бренда,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_get/advanced/,https://dataforseo.com/help-center/how-to-extract-chatgpt-brand-entities-with-llm-scraper-api
+316,N-39. Анализ ассоциаций бренда,https://www.elmohq.com/docs/api/runs/getRun,https://www.elmohq.com/docs/user-guide/settings#prompt-settings
+317,N-39. Анализ ассоциаций бренда,https://www.elmohq.com/docs/api/prompts/listPrompts,
+318,N-39. Анализ ассоциаций бренда,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_get/advanced/,
+319,N-40. Анализ репутационных рисков,https://www.elmohq.com/docs/api/runs/getRun,https://www.elmohq.com/docs/user-guide/sentiment#filtering-responses-by-sentiment
+320,N-40. Анализ репутационных рисков,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_get/advanced/,
+321,N-41. Анализ источников конкурентов,https://www.elmohq.com/docs/api/analytics/listBrandCitationUrls,https://www.elmohq.com/docs/user-guide/citations#channels
+322,N-41. Анализ источников конкурентов,https://www.elmohq.com/docs/api/runs/getRun,
+323,N-41. Анализ источников конкурентов,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_get/advanced/,
+324,N-42. Отсутствие бренда в ответах,https://www.elmohq.com/docs/api/analytics/listBrandPromptPerformance,https://www.elmohq.com/docs/user-guide/visibility#how-mentions-are-decided
+325,N-42. Отсутствие бренда в ответах,https://www.elmohq.com/docs/api/prompts/listPrompts,
+326,N-42. Отсутствие бренда в ответах,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_get/advanced/,
+327,N-43. Анализ прямых ответов на сайте,,https://www.elmohq.com/docs/user-guide/agent-readiness-audit#what-it-checks
+328,N-44. Анализ Featured Snippets,https://docs.dataforseo.com/v3/serp/google/organic/task_get/advanced/,https://dataforseo.com/serp-feature/featured-snippet
+329,N-45. Анализ People Also Ask,https://docs.dataforseo.com/v3/serp/google/organic/task_get/advanced/,https://dataforseo.com/serp-feature/people-also-ask
+330,N-45. Анализ People Also Ask,https://docs.dataforseo.com/v3/serp/google/organic/task_post/,
+331,N-46. Анализ AI Overviews,https://docs.dataforseo.com/v3/serp/google/organic/task_post/,https://dataforseo.com/help-center/how-to-scrape-google-ai-overviews-with-serp-api
+332,N-46. Анализ AI Overviews,https://docs.dataforseo.com/v3/serp/google/organic/task_get/advanced/,
+333,N-47. Query Fan-out,https://www.elmohq.com/docs/api/analytics/getBrandQueryFanout,https://www.elmohq.com/features/query-fan-out
+334,N-47. Query Fan-out,https://www.elmohq.com/docs/api/runs/getRun,
+335,N-47. Query Fan-out,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_get/advanced/,https://dataforseo.com/help-center/how-to-access-search-queries-data-from-chatgpt
+336,N-48. Мониторинг изменений после публикаций,https://www.elmohq.com/docs/api/analytics/getBrandAnalytics,https://www.elmohq.com/docs/user-guide/dashboard#visibility-trends
+337,N-48. Мониторинг изменений после публикаций,https://www.elmohq.com/docs/api/analytics/listBrandCitationUrls,https://www.elmohq.com/docs/user-guide/citations#using-citation-data
+338,N-48. Мониторинг изменений после публикаций,https://developers.google.com/webmaster-tools/v1/searchanalytics/query,
+339,N-48. Мониторинг изменений после публикаций,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_get/advanced/,
+340,N-49. Сравнение результатов разных моделей,https://www.elmohq.com/docs/api/analytics/getBrandAnalytics,https://www.elmohq.com/docs/user-guide/visibility#filtering-and-sorting
+341,N-49. Сравнение результатов разных моделей,https://www.elmohq.com/docs/api/runs/getRun,https://www.elmohq.com/docs/user-guide/providers
+342,N-49. Сравнение результатов разных моделей,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_get/advanced/,
+343,N-50. Контент-план под ИИ,https://www.elmohq.com/docs/api/opportunities/getBrandOpportunities,https://www.elmohq.com/features/aeo-recommendations
+344,N-50. Контент-план под ИИ,https://openseo.so/keyword-research-mcp,
+345,N-50. Контент-план под ИИ,https://docs.dataforseo.com/v3/dataforseo_labs/google/keyword_overview/live/,https://dataforseo.com/help-center/getting-keyword-data-with-keyword-overview-and-historical-keyword-data-endpoints
+346,A-10. Контроль качества выборки ответов ИИ,https://www.elmohq.com/docs/api/runs/listPromptRuns,https://www.elmohq.com/docs/user-guide/settings#prompt-settings
+347,A-10. Контроль качества выборки ответов ИИ,https://www.elmohq.com/docs/api/prompts/listPrompts,https://www.elmohq.com/docs/user-guide/dashboard#waiting-for-data
+348,A-10. Контроль качества выборки ответов ИИ,https://www.elmohq.com/docs/api/analytics/listBrandPromptPerformance,
+349,A-10. Контроль качества выборки ответов ИИ,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_get/advanced/,
+350,A-13. Конверсия органических посадочных страниц,https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport,https://developers.google.com/analytics/devguides/reporting/data/v1/api-schema
+351,A-13. Конверсия органических посадочных страниц,https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/getMetadata,
+352,A-15. Жизненный цикл мероприятия (ETKO),https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#%EF%B8%8F-site-crawler
+353,A-15. Жизненный цикл мероприятия (ETKO),https://developers.google.com/webmaster-tools/v1/urlInspection.index/inspect,https://developers.google.com/search/docs/appearance/structured-data/event
+354,A-16. Контроль полноты обхода и свежести данных,https://github.com/crawlseo/crawlseo#tools,https://github.com/crawlseo/crawlseo#background-jobs
+355,A-16. Контроль полноты обхода и свежести данных,https://docs.canonry.ai/api/agent-readiness/#get-apiv1projectsnameagent-readinesscrawl,https://docs.canonry.ai/site-health/#interpret-states-before-findings
+356,A-16. Контроль полноты обхода и свежести данных,https://developers.google.com/webmaster-tools/v1/searchanalytics/query,
+357,A-16. Контроль полноты обхода и свежести данных,https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport,
+358,A-17. Регрессии и результаты внедрения,https://help.planfix.com/restapidocs/#/Task/get-task-by-id,
+359,A-17. Регрессии и результаты внедрения,,https://planfix.com/ru/help/REST_API
+360,A-18. Контроль расходов и повторных списаний API,https://docs.dataforseo.com/v3/appendix/user_data/,https://dataforseo.com/help-center/how-to-track-api-usage-with-tag
+361,A-18. Контроль расходов и повторных списаний API,https://docs.dataforseo.com/v3/serp/google/organic/task_post/,
+362,A-18. Контроль расходов и повторных списаний API,https://docs.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/task_post/,
+363,A-18. Контроль расходов и повторных списаний API,,https://openseo.so/docs/billing
