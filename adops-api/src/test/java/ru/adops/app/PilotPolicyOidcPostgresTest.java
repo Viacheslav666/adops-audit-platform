@@ -286,7 +286,7 @@ class PilotPolicyOidcPostgresTest {
             var denied=service.run(workspace,project,run.runId(),actor);assertEquals(0,denied.verdictCounts().getOrDefault("PASS",0));
             assertTrue(service.evidence(workspace,project,run.runId(),actor).items().stream().noneMatch(r->r.source().equals("HTTP_STATIC")));
             assertTrue(runs.claim(workspace,project,LiveV3Policy.REVISION).isEmpty()); // no retry of dispatched attempt, even after OWNER restoration
-            assertEquals(0,tx.execute(t->{db.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,workspace.toString());return db.queryForObject("SELECT count(*)::int FROM s2_live_v2_intent WHERE workspace_id=? AND run_id=? AND phase='DIAL'",Integer.class,workspace,run.runId());}));
+            Integer dialIntents=tx.execute(t->{db.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,workspace.toString());return db.queryForObject("SELECT count(*)::int FROM s2_live_v2_intent WHERE workspace_id=? AND run_id=? AND phase='DIAL'",Integer.class,workspace,run.runId());});assertNotNull(dialIntents);assertEquals(0,dialIntents.intValue());
         }
     }
 }
