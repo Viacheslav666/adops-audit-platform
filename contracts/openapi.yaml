@@ -1,10 +1,11 @@
 openapi: 3.1.0
 info:
   title: AdOps Audit Platform
-  version: 0.9.0-s5a
+  version: 0.10.0-s3c
   description: Dev/test form-login and explicit staging-only OIDC/PLAN_ONLY. In dev/test the gated synthetic
-    and controlled HTTP/import pilots remain separate; staging forbids fixture, scope, real DNS/HTTP and
-    provider execution. Read-only S4b dashboard. No production deployment.
+    and controlled HTTP/import pilots remain separate; stored CrawlSEO, Canonry and OpenSEO reads. Staging
+    forbids fixture, scope, real DNS/HTTP and all provider execution. Read-only S4b dashboard. No production
+    deployment.
 servers:
 - url: /
 security:
@@ -1538,6 +1539,149 @@ paths:
                 enum:
                 - /
                 - /?login=denied
+  /api/v1/projects/{id}/openseo-connection:
+    get:
+      operationId: getOpenSeoConnection
+      summary: Read masked admin binding readiness, no provider request
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenSeoConnection'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/openseo-imports:
+    get:
+      operationId: listOpenSeoImports
+      summary: Read scoped latest 100 source imports and full total
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenSeoImportList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+    post:
+      operationId: createOpenSeoImport
+      summary: OWNER explicitly import one exact completed stored OpenSEO audit; never start crawl. Stale
+        preview 409 IMPORT_PREVIEW_STALE
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenSeoImport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenSeoImportCreate'
+  /api/v1/projects/{id}/openseo-imports/{importId}:
+    get:
+      operationId: getOpenSeoImport
+      summary: Read scoped exact source receipt
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ImportId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenSeoImport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/openseo-imports/{importId}/cancel:
+    post:
+      operationId: cancelOpenSeoImport
+      summary: OWNER cancel; no retry or further read admission
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ImportId'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenSeoImport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyRequest'
 components:
   securitySchemes:
     sessionCookie:
@@ -5275,6 +5419,499 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CanonryImport'
+          minItems: 0
+          maxItems: 100
+        total:
+          type: integer
+          minimum: 0
+    OpenSeoConnection:
+      type: object
+      additionalProperties: false
+      required:
+      - available
+      - connectorId
+      - configVersionId
+      - providerProjectId
+      - expectedDomain
+      - bindingRevision
+      - sourceVersion
+      - blockers
+      properties:
+        available:
+          type: boolean
+        connectorId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        configVersionId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        providerProjectId:
+          anyOf:
+          - type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          - type: 'null'
+        expectedDomain:
+          anyOf:
+          - type: string
+            maxLength: 239
+          - type: 'null'
+        bindingRevision:
+          anyOf:
+          - type: string
+            pattern: ^[0-9a-f]{64}$
+          - type: 'null'
+        sourceVersion:
+          const: v0.1.37
+        blockers:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          minItems: 0
+          maxItems: 32
+          uniqueItems: true
+    OpenSeoImportCreate:
+      type: object
+      additionalProperties: false
+      required:
+      - connectorId
+      - configVersionId
+      - providerProjectId
+      - expectedDomain
+      - bindingRevision
+      - providerAuditId
+      - confirmReadExisting
+      properties:
+        connectorId:
+          type: string
+          format: uuid
+        configVersionId:
+          type: string
+          format: uuid
+        providerProjectId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,128}$
+        expectedDomain:
+          type: string
+          maxLength: 239
+        bindingRevision:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        providerAuditId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,128}$
+          not:
+            pattern: ^[Ll][Aa][Tt][Ee][Ss][Tt]$
+        confirmReadExisting:
+          const: true
+    OpenSeoMetadata:
+      type: object
+      additionalProperties: false
+      required:
+      - auditId
+      - startUrlSha256
+      - status
+      - trigger
+      - scheduledFor
+      - startedAt
+      - completedAt
+      - pagesCrawled
+      - pagesTotal
+      - ranLighthouse
+      - renderedJavaScript
+      properties:
+        auditId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,128}$
+          not:
+            pattern: ^[Ll][Aa][Tt][Ee][Ss][Tt]$
+        startUrlSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        status:
+          const: COMPLETED
+        trigger:
+          type: string
+          maxLength: 64
+        scheduledFor:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        startedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+        pagesCrawled:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        pagesTotal:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        ranLighthouse:
+          type: boolean
+        renderedJavaScript:
+          type: boolean
+    OpenSeoPage:
+      type: object
+      additionalProperties: false
+      required:
+      - idSha256
+      - urlSha256
+      - sameDomain
+      - statusCode
+      - fetchClass
+      - indexable
+      - crawlDepth
+      - inSitemap
+      - wordCount
+      - h1Count
+      - imagesTotal
+      - imagesMissingAlt
+      - internalLinks
+      - responseTimeMs
+      - missingTitle
+      - hasTitle
+      - hasMetaDescription
+      properties:
+        idSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        urlSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        sameDomain:
+          type: boolean
+        statusCode:
+          anyOf:
+          - type: integer
+            minimum: 100
+            maximum: 599
+          - type: 'null'
+        fetchClass:
+          enum:
+          - OK
+          - BLOCKED
+          - RATE_LIMITED
+          - ERROR
+        indexable:
+          type: boolean
+        crawlDepth:
+          anyOf:
+          - type: integer
+            minimum: 0
+            maximum: 2147483647
+          - type: 'null'
+        inSitemap:
+          type: boolean
+        wordCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        h1Count:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        imagesTotal:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        imagesMissingAlt:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        internalLinks:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        responseTimeMs:
+          anyOf:
+          - type: integer
+            minimum: 0
+            maximum: 2147483647
+          - type: 'null'
+        missingTitle:
+          type: boolean
+        hasTitle:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        hasMetaDescription:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+    OpenSeoIssueSummary:
+      type: object
+      additionalProperties: false
+      required:
+      - issueType
+      - severity
+      - count
+      properties:
+        issueType:
+          type: string
+          maxLength: 128
+        severity:
+          enum:
+          - CRITICAL
+          - WARNING
+          - INFO
+        count:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+    OpenSeoIssue:
+      type: object
+      additionalProperties: false
+      required:
+      - issueType
+      - severity
+      - urlSha256
+      - sameDomain
+      properties:
+        issueType:
+          type: string
+          maxLength: 128
+        severity:
+          enum:
+          - CRITICAL
+          - WARNING
+          - INFO
+        urlSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        sameDomain:
+          type: boolean
+    OpenSeoListCoverage:
+      type: object
+      additionalProperties: false
+      required:
+      - state
+      - total
+      - returned
+      properties:
+        state:
+          enum:
+          - COMPLETE_RETAINED
+          - PARTIAL_LIMIT
+        total:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        returned:
+          type: integer
+          minimum: 0
+          maximum: 500
+    OpenSeoSourceEvidence:
+      type: object
+      additionalProperties: false
+      required:
+      - phase
+      - tool
+      - ordinal
+      - requestSha256
+      - rawResponseSha256
+      - rawResponseBytes
+      - fetchedAt
+      properties:
+        phase:
+          enum:
+          - LIST
+          - PAGES
+          - ISSUES
+          - RECHECK
+        tool:
+          enum:
+          - LIST_SITE_AUDITS
+          - GET_AUDIT_PAGES
+          - GET_AUDIT_ISSUES
+        ordinal:
+          type: integer
+          minimum: 1
+          maximum: 12
+        requestSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        rawResponseSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        rawResponseBytes:
+          type: integer
+          minimum: 1
+          maximum: 1048576
+        fetchedAt:
+          type: string
+          format: date-time
+    OpenSeoReceipt:
+      type: object
+      additionalProperties: false
+      required:
+      - metadata
+      - auditCoverage
+      - crawlStopTypes
+      - pagesCoverage
+      - pages
+      - issuesCoverage
+      - summary
+      - issues
+      - sources
+      - normalizerRevision
+      properties:
+        metadata:
+          $ref: '#/components/schemas/OpenSeoMetadata'
+        auditCoverage:
+          enum:
+          - COMPLETED_CRAWL_STOP
+          - COMPLETED_SITE_COVERAGE_UNKNOWN
+        crawlStopTypes:
+          type: array
+          items:
+            enum:
+            - crawl-rate-limited
+            - crawl-time-limit
+            - crawl-credits-exhausted
+            - crawl-page-limit
+          minItems: 0
+          maxItems: 4
+          uniqueItems: true
+        pagesCoverage:
+          $ref: '#/components/schemas/OpenSeoListCoverage'
+        pages:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpenSeoPage'
+          minItems: 0
+          maxItems: 500
+        issuesCoverage:
+          $ref: '#/components/schemas/OpenSeoListCoverage'
+        summary:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpenSeoIssueSummary'
+          minItems: 0
+          maxItems: 1000
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpenSeoIssue'
+          minItems: 0
+          maxItems: 500
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpenSeoSourceEvidence'
+          minItems: 4
+          maxItems: 12
+        normalizerRevision:
+          const: openseo-stored-audit-v1
+      description: Exact completed historical provider audit only. Completed status and complete retained
+        lists do not establish completeness of whole-site crawl; explicit crawl-stop warnings. Provider
+        summary descriptor severity and individual stored row severity are independent. Identical issue
+        occurrences retained (no stable issue ID). Ordered source LIST/PAGES(max5)/ISSUES(max5)/RECHECK;
+        fixed typed MCP tools/call only, 4MiB aggregate, no raw URL/title/details/message or credential.
+    OpenSeoImport:
+      type: object
+      additionalProperties: false
+      required:
+      - importId
+      - projectId
+      - connectorId
+      - configVersionId
+      - providerProjectId
+      - expectedDomain
+      - bindingRevision
+      - providerAuditId
+      - sourceVersion
+      - status
+      - createdAt
+      - startedAt
+      - finishedAt
+      - reason
+      - authorizesMetricPass
+      - result
+      properties:
+        importId:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        connectorId:
+          type: string
+          format: uuid
+        configVersionId:
+          type: string
+          format: uuid
+        providerProjectId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,128}$
+        expectedDomain:
+          type: string
+          maxLength: 239
+        bindingRevision:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        providerAuditId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,128}$
+          not:
+            pattern: ^[Ll][Aa][Tt][Ee][Ss][Tt]$
+        sourceVersion:
+          const: v0.1.37
+        status:
+          enum:
+          - QUEUED
+          - RUNNING
+          - COMPLETED
+          - FAILED
+          - CANCELLED
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        finishedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        reason:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+        authorizesMetricPass:
+          const: false
+        result:
+          anyOf:
+          - $ref: '#/components/schemas/OpenSeoReceipt'
+          - type: 'null'
+      description: Durable exact historical import only. Provider run FAILED/REFUSED/RUNNING -> AUDIT_NOT_COMPLETED
+        after first LIST, no polling or result. No result except local COMPLETED. Explicit owner confirm,
+        exact current config/domain/binding revision for new key, exact historical replay before gate,
+        one active per project, 10/hour, 1000 history; no retry on ambiguity.
+    OpenSeoImportList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpenSeoImport'
           minItems: 0
           maxItems: 100
         total:

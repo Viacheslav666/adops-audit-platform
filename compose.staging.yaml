@@ -82,6 +82,9 @@ services:
       ADOPS_CANONRY_ENABLED: "false"
       ADOPS_CANONRY_WORKER_ENABLED: "false"
       ADOPS_CANONRY_EGRESS_APPROVED: "false"
+      ADOPS_OPENSEO_ENABLED: "false"
+      ADOPS_OPENSEO_WORKER_ENABLED: "false"
+      ADOPS_OPENSEO_EGRESS_APPROVED: "false"
       ADOPS_CATALOG_PATH: /app/catalog/rules.json
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=65.0
     secrets:
