@@ -7,6 +7,7 @@ import java.util.*;
 
 /** Immutable server-bound fixture contract only; no acquisition or authorization. */
 public final class IndexingEvidence {
+    public static final String REVISION="indexing-fixtures-v2";
     private IndexingEvidence() {}
     public record Scope(PlanBinding binding, Instant from, Instant to, boolean policyDefined, boolean complete) {
         public Scope {

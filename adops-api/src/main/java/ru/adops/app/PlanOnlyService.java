@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 import ru.adops.domain.CatalogSnapshot;
 import java.nio.charset.StandardCharsets;
@@ -23,10 +24,13 @@ import static ru.adops.app.PlanOnlyModels.*;
 @Service
 public class PlanOnlyService {
     static final String MODE="PLAN_ONLY";
+    static final String FIXTURE_MODE="FIXTURE_ONLY";
     static final String UNIMPLEMENTED="AUDIT_EXECUTION_NOT_IMPLEMENTED";
     private final JdbcTemplate db;
     private final ObjectMapper json;
-    public PlanOnlyService(JdbcTemplate db,ObjectMapper json) { this.db=db; this.json=json; }
+    private final FixtureRegistry fixtures;
+    @Autowired public PlanOnlyService(JdbcTemplate db,ObjectMapper json,FixtureRegistry fixtures) { this.db=db; this.json=json; this.fixtures=fixtures; }
+    public PlanOnlyService(JdbcTemplate db,ObjectMapper json) { this(db,json,new FixtureRegistry(json,false,java.util.Set.of())); }
 
     static UUID workspaceFor(String principal) {
         return UUID.nameUUIDFromBytes(("adops-dev:"+principal).getBytes(StandardCharsets.UTF_8));
@@ -49,12 +53,17 @@ public class PlanOnlyService {
         return new Items<>(db.query("SELECT w.workspace_id,w.name,m.role FROM s1_workspace w JOIN s1_member m USING(workspace_id) WHERE w.workspace_id=? AND m.principal=?",
                 (r,n)->new Workspace(r.getObject(1,UUID.class),r.getString(2),r.getString(3)),workspace,principal));
     }
-    private void authorized(UUID workspace,String principal,boolean write) {
+    private String authorized(UUID workspace,String principal,boolean write) {
         tenant(workspace);
         // Selection is not authorization. S1a accounts have one configured workspace.
         var roles=db.queryForList("SELECT role FROM s1_member WHERE workspace_id=? AND principal=?",String.class,workspace,principal);
         if(roles.isEmpty()) throw PlanOnlyProblem.missing();
         if(write && !roles.getFirst().equals("OWNER")) throw PlanOnlyProblem.denied();
+        return roles.getFirst();
+    }
+    @Transactional(readOnly=true)
+    public Items<FixtureSummary> fixtures(UUID ws,String principal){
+        return fixtures.list(ws,authorized(ws,principal,false).equals("OWNER"));
     }
     @Transactional
     public Project createProject(UUID ws,String principal,CreateProject body) {
@@ -109,17 +118,32 @@ public class PlanOnlyService {
         var ids=PlanOnlyValidation.ids(body.ruleIds());
         var known=db.queryForList("SELECT rule_id FROM catalog_rule WHERE version=?",String.class,CatalogSnapshot.BASELINE);
         if(!known.containsAll(ids)) throw PlanOnlyProblem.bad("INVALID_RULES","Unknown catalog rule");
+        String mode=body.executionMode()==null?MODE:body.executionMode();
+        Fixture fixture=null;
+        if(mode.equals(MODE)&&body.fixtureId()!=null || mode.equals(FIXTURE_MODE)&&(body.fixtureId()==null||body.fixtureId().isBlank()) || (!mode.equals(MODE)&&!mode.equals(FIXTURE_MODE)))
+            throw PlanOnlyProblem.bad("INVALID_EXECUTION_MODE","Invalid execution mode or fixture");
+        if(mode.equals(FIXTURE_MODE))fixture=fixtures.resolve(ws,body.fixtureId());
         UUID planId=UUID.randomUUID();
         Instant expires=Instant.now().plusSeconds(600);
-        String hash=hash(write(List.of(ws,projectId,planId,p.configVersionId(),CatalogSnapshot.BASELINE,p.config(),ids,expires.toString(),MODE,0)));
-        db.update("INSERT INTO s1_plan(workspace_id,project_id,id,config_id,catalog_version,plan_hash,expires_at,rule_ids) VALUES(?,?,?,?,?,?,?,?::jsonb)",
-            ws,projectId,planId,p.configVersionId(),CatalogSnapshot.BASELINE,hash,OffsetDateTime.ofInstant(expires,ZoneOffset.UTC),write(ids));
+        var supported=supported(ids,fixture);var unsupported=unsupported(ids,supported);
+        String planHash=hash(write(java.util.Arrays.asList(ws,projectId,planId,p.configVersionId(),CatalogSnapshot.BASELINE,p.config(),ids,expires.toString(),mode,0,fixture,supported,unsupported)));
+        db.update("""
+            INSERT INTO s1_plan(workspace_id,project_id,id,config_id,catalog_version,plan_hash,expires_at,rule_ids,
+              execution_mode,fixture_id,fixture_revision,fixture_sha256,fixture_label)
+            VALUES(?,?,?,?,?,?,?,?::jsonb,?,?,?,?,?)
+            """,ws,projectId,planId,p.configVersionId(),CatalogSnapshot.BASELINE,planHash,OffsetDateTime.ofInstant(expires,ZoneOffset.UTC),write(ids),
+            mode,fixture==null?null:fixture.id(),fixture==null?null:fixture.revision(),fixture==null?null:fixture.sha256(),fixture==null?null:fixture.label());
         Config c=p.config();
-        return new Plan(planId,hash,new Versions(p.configVersionId(),CatalogSnapshot.BASELINE),expires,ids.size(),
-             new Scope(c.siteUrl(),c.maxPages(),c.maxDepth(),c.market(),c.language(),c.device()),0,List.of(UNIMPLEMENTED),
-             ids.size(),0,"USD","USD_MICROS",List.of(),MODE);
+        return new Plan(planId,planHash,new Versions(p.configVersionId(),CatalogSnapshot.BASELINE),expires,ids.size(),
+             new Scope(c.siteUrl(),c.maxPages(),c.maxDepth(),c.market(),c.language(),c.device()),0,
+             fixture==null?List.of(UNIMPLEMENTED):List.of("LIVE_SOURCES_NOT_ACQUIRED"),ids.size(),0,"USD","USD_MICROS",List.of(),mode,fixture,supported,unsupported);
     }
-    private record SavedPlan(UUID configId,String catalog,String hash,Instant expires,List<String> ids) {}
+    private List<String> supported(List<String> ids,Fixture f){return f==null?List.of():ids.stream().filter(fixtures.supported()::contains).toList();}
+    private static List<String> unsupported(List<String> ids,List<String> supported){return ids.stream().filter(x->!supported.contains(x)).toList();}
+    private static Fixture readFixture(java.sql.ResultSet r,int i)throws java.sql.SQLException{
+        String id=r.getString(i);return id==null?null:new Fixture(id,r.getString(i+1),r.getString(i+2),r.getString(i+3));
+    }
+    private record SavedPlan(UUID configId,String catalog,String hash,Instant expires,List<String> ids,String mode,Fixture fixture) {}
     @Transactional
     public Run launch(UUID ws,String principal,UUID projectId,String idem,Launch body) {
         authorized(ws,principal,true);lockProject(ws,projectId);
@@ -134,16 +158,24 @@ public class PlanOnlyService {
             if(!replay.hash().equals(bodyHash)) throw PlanOnlyProblem.conflict("IDEMPOTENCY_CONFLICT","Idempotency key already used with different request");
             return initial(run(ws,projectId,replay.id()));
         }
-        var p=one(db.query("SELECT config_id,catalog_version,plan_hash,expires_at,rule_ids::text FROM s1_plan WHERE workspace_id=? AND project_id=? AND id=?",
-            (r,n)->new SavedPlan(r.getObject(1,UUID.class),r.getString(2),r.getString(3),time(r,4),readIds(r.getString(5))),ws,projectId,body.planId()));
+        var p=one(db.query("SELECT config_id,catalog_version,plan_hash,expires_at,rule_ids::text,execution_mode,fixture_id,fixture_revision,fixture_sha256,fixture_label FROM s1_plan WHERE workspace_id=? AND project_id=? AND id=?",
+            (r,n)->new SavedPlan(r.getObject(1,UUID.class),r.getString(2),r.getString(3),time(r,4),readIds(r.getString(5)),r.getString(6),readFixture(r,7)),ws,projectId,body.planId()));
         if(!db.queryForList("SELECT id FROM s1_run WHERE workspace_id=? AND project_id=? AND plan_id=?",UUID.class,ws,projectId,body.planId()).isEmpty())
             throw PlanOnlyProblem.conflict("PLAN_USED","Plan already launched");
         if(!p.hash().equals(body.planHash()) || !p.expires().isAfter(Instant.now()) ||
            !p.configId().equals(project(ws,projectId).configVersionId()) || !p.catalog().equals(CatalogSnapshot.BASELINE))
             throw PlanOnlyProblem.conflict("PLAN_STALE","Plan expired, changed or invalid; create a new plan");
+        Fixture fixture=p.fixture();
+        if(p.mode().equals(FIXTURE_MODE)){
+            Fixture current=fixtures.resolve(ws,fixture.id());
+            if(!current.equals(fixture))throw PlanOnlyProblem.conflict("FIXTURE_CHANGED","Offline fixture changed; create a new plan");
+        }
         UUID runId=UUID.randomUUID();
-        db.update("INSERT INTO s1_run(workspace_id,project_id,id,plan_id,config_id,catalog_version,idem_key,body_hash,status,selected) VALUES(?,?,?,?,?,?,?,?,'QUEUED',?)",
-            ws,projectId,runId,body.planId(),p.configId(),p.catalog(),key,bodyHash,p.ids().size());
+        db.update("""
+            INSERT INTO s1_run(workspace_id,project_id,id,plan_id,config_id,catalog_version,idem_key,body_hash,status,selected,
+              execution_mode,fixture_id,fixture_revision,fixture_sha256,fixture_label) VALUES(?,?,?,?,?,?,?,?,'QUEUED',?,?,?,?,?,?)
+            """,ws,projectId,runId,body.planId(),p.configId(),p.catalog(),key,bodyHash,p.ids().size(),
+            p.mode(),fixture==null?null:fixture.id(),fixture==null?null:fixture.revision(),fixture==null?null:fixture.sha256(),fixture==null?null:fixture.label());
         int ordinal=0;
         for(String rule:p.ids())
             db.update("INSERT INTO s1_job(workspace_id,project_id,run_id,id,catalog_version,rule_id,ordinal,status) VALUES(?,?,?,?,?,?,?,'QUEUED')",
@@ -153,7 +185,7 @@ public class PlanOnlyService {
     private Run initial(Run current) {
         var execution=execution();execution.put("QUEUED",current.selected());
         return new Run(current.runId(),current.projectId(),"QUEUED",current.createdAt(),current.configVersionId(),current.catalogVersionId(),
-                       current.selected(),execution,verdicts(),MODE,0,new Coverage(0,current.selected(),0d),null);
+                       current.selected(),execution,verdicts(),current.executionMode(),0,new Coverage(0,current.selected(),0d),null,current.fixture(),current.supportedRuleIds(),current.unsupportedRuleIds());
     }
 
     @Transactional
@@ -167,22 +199,49 @@ public class PlanOnlyService {
     public Run getRun(UUID ws,String principal,UUID projectId,UUID runId) {
         authorized(ws,principal,false);return run(ws,projectId,runId);
     }
-    private record RunRow(UUID id,UUID project,String status,Instant created,UUID config,String catalog,int selected) {}
+    private record RunRow(UUID id,UUID project,String status,Instant created,UUID config,String catalog,int selected,String mode,Fixture fixture) {}
     private Run run(UUID ws,UUID projectId,UUID runId) {
         // Worker and cancel also lock run first. This read observes one consistent set of counts.
-        var r=one(db.query("SELECT id,project_id,status,created_at,config_id,catalog_version,selected FROM s1_run WHERE workspace_id=? AND project_id=? AND id=? FOR SHARE",
-            (rs,n)->new RunRow(rs.getObject(1,UUID.class),rs.getObject(2,UUID.class),rs.getString(3),time(rs,4),rs.getObject(5,UUID.class),rs.getString(6),rs.getInt(7)),ws,projectId,runId));
+        var r=one(db.query("SELECT id,project_id,status,created_at,config_id,catalog_version,selected,execution_mode,fixture_id,fixture_revision,fixture_sha256,fixture_label FROM s1_run WHERE workspace_id=? AND project_id=? AND id=? FOR SHARE",
+            (rs,n)->new RunRow(rs.getObject(1,UUID.class),rs.getObject(2,UUID.class),rs.getString(3),time(rs,4),rs.getObject(5,UUID.class),rs.getString(6),rs.getInt(7),rs.getString(8),readFixture(rs,9)),ws,projectId,runId));
         var execution=execution();var verdicts=verdicts();
         db.query("SELECT status,verdict,count(*)::int FROM s1_job WHERE workspace_id=? AND project_id=? AND run_id=? GROUP BY status,verdict",
-            rs->{execution.put(rs.getString(1),rs.getInt(3));if(rs.getString(2)!=null) verdicts.merge(rs.getString(2),rs.getInt(3),Integer::sum);},ws,projectId,runId);
+            rs->{execution.merge(rs.getString(1),rs.getInt(3),Integer::sum);if(rs.getString(2)!=null) verdicts.merge(rs.getString(2),rs.getInt(3),Integer::sum);},ws,projectId,runId);
         if(execution.values().stream().mapToInt(Integer::intValue).sum()!=r.selected()) throw new IllegalStateException("Plan queue count inconsistent");
-        return new Run(r.id(),r.project(),r.status(),r.created(),r.config(),r.catalog(),r.selected(),execution,verdicts,MODE,0,new Coverage(0,r.selected(),0d),null);
+        var ids=db.queryForList("SELECT rule_id FROM s1_job WHERE workspace_id=? AND run_id=? ORDER BY ordinal",String.class,ws,runId);
+        var supported=supported(ids,r.fixture());var unsupported=unsupported(ids,supported);
+        int informative=db.queryForObject("SELECT count(*)::int FROM s1_fixture_result WHERE workspace_id=? AND run_id=? AND complete AND verdict IN ('PASS','FAIL')",Integer.class,ws,runId);
+        int passed=db.queryForObject("SELECT count(*)::int FROM s1_fixture_result WHERE workspace_id=? AND run_id=? AND complete AND verdict='PASS'",Integer.class,ws,runId);
+        int eligible=r.selected()-verdicts.get("NOT_APPLICABLE");
+        return new Run(r.id(),r.project(),r.status(),r.created(),r.config(),r.catalog(),r.selected(),execution,verdicts,r.mode(),informative,
+            new Coverage(informative,eligible,eligible==0?null:(double)informative/eligible),informative==0?null:(double)passed/informative,
+            r.fixture(),supported,unsupported);
     }
     @Transactional
     public Items<RuleState> rules(UUID ws,String principal,UUID projectId,UUID runId) {
         authorized(ws,principal,false);run(ws,projectId,runId);
-        return new Items<>(db.query("SELECT rule_id,status,verdict,reason FROM s1_job WHERE workspace_id=? AND project_id=? AND run_id=? ORDER BY ordinal",
-            (r,n)->new RuleState(r.getString(1),r.getString(2),r.getString(3),r.getString(4)),ws,projectId,runId));
+        return new Items<>(db.query("""
+            SELECT j.rule_id,j.status,j.verdict,j.reason,r.complete,r.reason_codes::text,r.missing_sources::text,
+              COALESCE((SELECT jsonb_agg(l.evidence_id ORDER BY l.evidence_id) FROM s1_fixture_result_evidence l
+                 WHERE l.workspace_id=j.workspace_id AND l.job_id=j.id),'[]'::jsonb)::text
+            FROM s1_job j LEFT JOIN s1_fixture_result r ON r.workspace_id=j.workspace_id AND r.job_id=j.id
+            WHERE j.workspace_id=? AND j.project_id=? AND j.run_id=? ORDER BY j.ordinal
+            """,(r,n)->{
+                String status=r.getString(2),reason=r.getString(4);Boolean complete=(Boolean)r.getObject(5);
+                if(complete==null&&!status.equals("QUEUED")&&!status.equals("RUNNING"))complete=false;
+                return new RuleState(r.getString(1),status,r.getString(3),reason,complete,
+                    r.getString(6)==null?(reason==null?List.of():List.of(reason)):readIds(r.getString(6)),
+                    readIds(r.getString(8)),r.getString(7)==null?List.of():readIds(r.getString(7)));
+            },ws,projectId,runId));
+    }
+    @Transactional
+    public Items<EvidenceState> evidence(UUID ws,String principal,UUID projectId,UUID runId){
+        authorized(ws,principal,false);run(ws,projectId,runId);
+        return new Items<>(db.query("""
+            SELECT e.evidence_id,e.rule_id,e.probe_id,e.source,e.observed_at,e.fetched_at,e.artifact_sha256,e.artifact_type,e.artifact_bytes,e.normalizer_revision
+            FROM s1_fixture_result_evidence l JOIN s1_evidence e ON e.workspace_id=l.workspace_id AND e.evidence_id=l.evidence_id
+            WHERE e.workspace_id=? AND e.project_id=? AND e.run_id=? ORDER BY e.rule_id,e.evidence_id
+            """,(r,n)->new EvidenceState(r.getObject(1,UUID.class),r.getString(2),r.getObject(3,UUID.class),r.getString(4),time(r,5),time(r,6),r.getString(7),r.getString(8),r.getLong(9),r.getString(10)),ws,projectId,runId));
     }
     @Transactional
     public Run cancel(UUID ws,String principal,UUID runId) {
