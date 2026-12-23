@@ -34,6 +34,40 @@ describe('run snapshot concurrency',()=>{
   vi.stubGlobal('fetch',f);
   expect(await loadRunSnapshot(w,p,run.runId,new AbortController().signal)).toEqual({run:finished,rules:states});expect(f).toHaveBeenCalledTimes(4)
  });
+ it('after all three fast reads race, keeps selected run pending and accepts a later coherent snapshot',async()=>{
+  vi.useFakeTimers();try{
+   const f=vi.fn().mockImplementationOnce(()=>Promise.resolve(json(run))).mockImplementationOnce(()=>Promise.resolve(json({items:states,total:2}))).mockImplementationOnce(()=>Promise.resolve(json(run))).mockImplementationOnce(()=>Promise.resolve(json({items:states,total:2}))).mockImplementationOnce(()=>Promise.resolve(json(run))).mockImplementationOnce(()=>Promise.resolve(json({items:states,total:2}))).mockImplementationOnce(()=>Promise.resolve(json(finished))).mockImplementationOnce(()=>Promise.resolve(json({items:states,total:2})));
+   vi.stubGlobal('fetch',f);
+   const reading=loadRunSnapshot(w,p,run.runId,new AbortController().signal),expected=expect(reading).resolves.toEqual({run:finished,rules:states});
+   await vi.runAllTimersAsync();await expected;expect(f).toHaveBeenCalledTimes(8);
+  }finally{vi.useRealTimers()}
+ });
+ it('terminal aggregate plus still-active rule list is a transitional pair, then retries exact result',async()=>{
+  const activeRows:RunRule[]=[{ruleId:'M-01',status:'RUNNING',verdict:null,reason:null},{ruleId:'M-02',status:'QUEUED',verdict:null,reason:null}];
+  const f=vi.fn().mockResolvedValueOnce(json(finished)).mockResolvedValueOnce(json({items:activeRows,total:2})).mockResolvedValueOnce(json(finished)).mockResolvedValueOnce(json({items:states,total:2}));vi.stubGlobal('fetch',f);
+  expect(await loadRunSnapshot(w,p,run.runId,new AbortController().signal)).toEqual({run:finished,rules:states});expect(f).toHaveBeenCalledTimes(4)
+ });
+ it('terminal mismatch fails immediately and never invents or retries terminal state',async()=>{
+  const f=vi.fn().mockResolvedValueOnce(json(finished)).mockResolvedValueOnce(json({items:states.slice(0,1),total:1}));vi.stubGlobal('fetch',f);
+  await expect(loadRunSnapshot(w,p,run.runId,new AbortController().signal)).rejects.toThrow('завершённого запуска');expect(f).toHaveBeenCalledTimes(2)
+ });
+ it('abort during retry wait prevents further paired reads',async()=>{
+  vi.useFakeTimers();try{
+   const controller=new AbortController();let calls=0;
+   const f=vi.fn().mockImplementation(()=>{calls++;return Promise.resolve(json(calls%2?run:{items:states,total:2}))});vi.stubGlobal('fetch',f);
+   const reading=loadRunSnapshot(w,p,run.runId,controller.signal),expected=expect(reading).rejects.toBeDefined();
+   // Let immediate HTTP mock response parsing settle and the retry timer be armed.
+   await vi.advanceTimersByTimeAsync(0);expect(calls).toBe(6);
+   controller.abort();await expected;await vi.runAllTimersAsync();expect(calls).toBe(6)
+  }finally{vi.useRealTimers()}
+ });
+ it('bounded retry budget rejects persistent non-atomic responses instead of showing inconsistent data',async()=>{
+  vi.useFakeTimers();try{
+   let calls=0;const f=vi.fn().mockImplementation(()=>{calls++;return Promise.resolve(json(calls%2?run:{items:states,total:2}))});vi.stubGlobal('fetch',f);
+   const reading=loadRunSnapshot(w,p,run.runId,new AbortController().signal),expected=expect(reading).rejects.toThrow('Состояние очереди изменилось');
+   await vi.runAllTimersAsync();await expected;expect(calls).toBe(48)
+  }finally{vi.useRealTimers()}
+ });
 });
 
 describe('S1d synthetic data contract',()=>{

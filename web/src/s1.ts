@@ -144,12 +144,28 @@ export function isConsistentRunSnapshot(run:Run,rules:RunRule[]):boolean{
  if(rules.some(r=>r.complete===true&&(r.missingSources?.length??0)>0))return false;
  return informative===run.informative&&(informative===0?run.quality===null:run.quality!==null&&Math.abs(run.quality-pass/informative)<0.0001);
 }
+// A run and its rule list are independently read snapshots. An active worker
+// may commit between *every* pair during a busy transition. Keep strict
+// validation, but wait for a coherent pair rather than stop selected-run polling.
+const RUN_SNAPSHOT_BATCHES=8,RUN_SNAPSHOT_RETRY_MS=1500;
+function waitForSnapshotRetry(signal:AbortSignal):Promise<void>{
+ return new Promise((resolve,reject)=>{
+  if(signal.aborted){reject(signal.reason);return}
+  const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve()},RUN_SNAPSHOT_RETRY_MS);
+  function abort(){clearTimeout(timer);signal.removeEventListener('abort',abort);reject(signal.reason)}
+  signal.addEventListener('abort',abort,{once:true});
+ })
+}
 export async function loadRunSnapshot(w:string,id:string,runId:string,signal:AbortSignal){
- for(let attempt=0;attempt<3;attempt++){
-  const run=await getRun(w,id,runId,signal);
-  const rules=await getRunRules(w,id,runId,signal);
-  if(isConsistentRunSnapshot(run,rules))return {run,rules};
-  if(run.status==='COMPLETED_PARTIAL'||run.status==='CANCELLED'||run.status==='COMPLETED')break;
+ for(let batch=0;batch<RUN_SNAPSHOT_BATCHES;batch++){
+  for(let attempt=0;attempt<3;attempt++){
+   signal.throwIfAborted();
+   const run=await getRun(w,id,runId,signal);
+   const rules=await getRunRules(w,id,runId,signal);
+   if(isConsistentRunSnapshot(run,rules))return {run,rules};
+   if((run.status==='COMPLETED_PARTIAL'||run.status==='CANCELLED'||run.status==='COMPLETED')&&rules.every(r=>r.status!=='QUEUED'&&r.status!=='RUNNING'))throw Error('Состояние завершённого запуска не соответствует результатам; обновите данные');
+  }
+  if(batch+1<RUN_SNAPSHOT_BATCHES)await waitForSnapshotRetry(signal);
  }
  throw Error('Состояние очереди изменилось; обновите данные');
 }
