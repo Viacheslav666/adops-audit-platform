@@ -8,7 +8,7 @@ import static ru.adops.app.StoredImportRepository.*;
 /** Versioned, local-only evaluation of explicitly bound immutable provider receipts.
  * No acquisition, no provider clients, no arbitrary request JSON. Does not authorize PASS. */
 final class StoredImportEvaluator {
-    static final String REVISION="stored-import-evaluator-v1";
+    static final String REVISION="stored-import-evaluator-v1",REVISION_V2="stored-import-evaluator-v2";
     static final Set<String> SUPPORTED=Set.of("M-05","M-06","M-33","M-34","M-35","M-41","M-77","A-16","N-47","M-V2");
     private static final Set<Integer> REDIRECTS=Set.of(301,302,307,308);
     private static final Set<String> CRAWL=Set.of("CRAWLSEO","OPENSEO","CANONRY");
@@ -31,26 +31,30 @@ final class StoredImportEvaluator {
                 boolean loaded,boolean indexable,Long h1,Long missingAlt,Boolean missingTitle,
                 Boolean hasTitle,Boolean hasDescription){}
     record Issue(EvidenceRef ref,String sha,boolean sameDomain,String type){}
-    record Source(SourceSnapshot snapshot,JsonNode receipt,List<Page> pages,List<Issue> issues){
+    record ManualRow(EvidenceRef ref,String sha,Long clicks,Long impressions,java.math.BigDecimal position){}
+    record Source(SourceSnapshot snapshot,JsonNode receipt,List<Page> pages,List<Issue> issues,List<ManualRow> manualRows){
         String name(){return snapshot.source();}
         boolean fresh(){return "FRESH".equals(snapshot.freshness());}
-        EvidenceRef metadata(){return new EvidenceRef(name(),snapshot.importId(),name().equals("ELMO")?"OBSERVATION":"CRAWL",null);}
+        EvidenceRef metadata(){return new EvidenceRef(name(),snapshot.importId(),name().equals("ELMO")?"OBSERVATION":name().equals("GSC_PAGE_CSV")?"SUMMARY":"CRAWL",null);}
     }
 
     List<Outcome> evaluate(Plan plan,List<SourceData> receipts){
         Objects.requireNonNull(plan);Objects.requireNonNull(receipts);
-        if(plan.sources().size()!=receipts.size()||receipts.size()>4)throw invalid();
+        boolean v2=REVISION_V2.equals(plan.evaluatorRevision());
+        if(!v2&&!REVISION.equals(plan.evaluatorRevision())||plan.sources().size()!=receipts.size()||receipts.size()>(v2?5:4))throw invalid();
         Map<String,Source> sources=new TreeMap<>();
         for(var d:receipts){
             var ss=d.source();if(!plan.sources().contains(ss)||sources.containsKey(ss.source()))throw invalid();
             sources.put(ss.source(),parse(plan,d));
         }
+        var manual=sources.get("GSC_PAGE_CSV");if(v2!=(manual!=null))throw invalid();
         List<Outcome> results=new ArrayList<>();
-        for(String rule:plan.ruleIds())results.add(rule(rule,sources,new HashSet<>(plan.importantUrlSha256())));
+        for(String rule:plan.ruleIds()){var original=rule(rule,sources,new HashSet<>(plan.importantUrlSha256()));results.add(v2?augment(rule,original,sources,manual):original);}
         return List.copyOf(results);
     }
     private static Source parse(Plan plan,SourceData d){
         var s=d.source();var r=d.receipt();
+        if("GSC_PAGE_CSV".equals(s.source()))return parseManual(plan,d);
         if(r==null||!r.isObject()||!str(r,"projectId").equals(plan.projectId().toString())||
             !str(r,s.source().equals("CRAWLSEO")?"importId":"runId").equals(s.importId().toString())||
             !str(r,"sourceVersion").equals(s.sourceVersion())||
@@ -77,7 +81,93 @@ final class StoredImportEvaluator {
             case "ELMO" -> {requireVersion(s,"v0.8.2","elmo-run-v2-relative-sha");obj(r,"observation");}
             default -> throw invalid();
         }
-        return new Source(s,r,List.copyOf(pages),List.copyOf(issues));
+        return new Source(s,r,List.copyOf(pages),List.copyOf(issues),List.of());
+    }
+    private static Source parseManual(Plan plan,SourceData d){
+        var s=d.source();var r=d.receipt();requireVersion(s,"owner-upload-v1","gsc-page-csv-v1");
+        // V018 receipt.importId is the server-created preview identity, not terminal import ID.
+        // V019 storage function verifies that exact immutable confirmed preview/receipt link and config.
+        var m=obj(r,"declared");
+        if(!str(r,"projectId").equals(plan.projectId().toString())||!str(r,"configVersionId").equals(plan.configVersionId().toString())||
+            !str(r,"revision").equals(s.normalizerRevision())||!"OWNER_UPLOADED_UNVERIFIED".equals(str(r,"sourceTrust"))||!"OWNER_UPLOADED_UNVERIFIED".equals(s.sourceTrust())||
+            !sha(r,"normalizedSha256").equals(s.normalizedSha256())||!sha(m,"sitePropertySha256").equals(s.propertySha256())||
+            !str(m,"searchType").equals(s.searchType())||!str(m,"scope").equals(s.scope())||
+            !str(m,"startDate").equals(s.startDate().toString())||!str(m,"endDate").equals(s.endDate().toString())||
+            !Objects.equals(boolOrNull(m,"ownerDeclaredFinal"),s.ownerDeclaredFinal())||!"America/Los_Angeles".equals(str(m,"timezone"))||
+            bool(r,"populationCoverageKnown")||bool(r,"authorizesMetricPass"))throw invalid();
+        List<ManualRow> rows=new ArrayList<>();int n=0;
+        var a=arr(r,"rows");if(a.size()>1000||count(r,"returnedRows")!=a.size())throw invalid();
+        for(var row:a){n++;if(count(row,"ordinal")!=n)throw invalid();rows.add(new ManualRow(ref(s,"PAGE",n),sha(row,"urlSha256"),positiveLongOrNull(row,"clicks"),positiveLongOrNull(row,"impressions"),positiveDecimalOrNull(row,"position")));}
+        return new Source(s,r,List.of(),List.of(),List.copyOf(rows));
+    }
+    private static Long positiveLongOrNull(JsonNode row,String field){var n=field(row,field);if(n.isNull())return null;if(!n.isIntegralNumber()||!n.canConvertToLong()||n.longValue()<=0)throw invalid();return n.longValue();}
+    private static java.math.BigDecimal positiveDecimalOrNull(JsonNode row,String field){var n=field(row,field);if(n.isNull())return null;if(!n.isNumber()||n.decimalValue().signum()<=0)throw invalid();return n.decimalValue();}
+    private static boolean freshManual(Source manual){return manual.fresh()&&"WEB".equals(manual.snapshot().searchType())&&"OVERALL".equals(manual.snapshot().scope());}
+    private static List<String> manualMissing(String id){
+        if(id.equals("M-X7"))return List.of("VERIFIED_GSC","QUERY_PAGE_REPORT","BING","COMPARABLE_PERIODS");
+        var missing=new ArrayList<>(MISSING.get(id));missing.add("VERIFIED_GSC");return List.copyOf(missing);
+    }
+    private static Outcome augment(String id,Outcome base,Map<String,Source> sources,Source manual){
+        // Independent, authenticated historical failures always dominate. Never attach a manual row to FAIL.
+        if(base.verdict().equals("FAIL"))return base;
+        if(id.equals("M-X7")){
+            if(!freshManual(manual)){var missing=new ArrayList<>(manualMissing(id));missing.add("FRESH_COMPATIBLE_IMPORT");
+                return outcome(id,"COMPLETED","NO_DATA",List.of("SOURCE_MISSING_OR_STALE"),missing,List.of(),List.of());}
+            var opportunities=manual.manualRows().stream().filter(r->r.impressions()!=null&&r.impressions()>=100&&r.position()!=null&&r.position().compareTo(java.math.BigDecimal.valueOf(4))>=0&&r.position().compareTo(java.math.BigDecimal.valueOf(20))<=0).map(ManualRow::ref).toList();
+            return outcome(id,"COMPLETED","PARTIAL",List.of(opportunities.isEmpty()?"OWNER_DECLARED_SAMPLE_ONLY":"OWNER_DECLARED_PAGE_OPPORTUNITY"),
+                manualMissing(id),opportunities.isEmpty()?List.of(manual.metadata()):opportunities,List.of());
+        }
+        if(id.equals("A-16")){
+            // Manual report age is declaration only; even stale is PARTIAL. Authentic failures handled above.
+            var reason=switch(manual.snapshot().freshness()){case "FRESH"->"OWNER_DECLARED_REPORT_FRESH";case "STALE"->"OWNER_DECLARED_REPORT_STALE";default->"OWNER_DECLARED_REPORT_UNVERIFIED";};
+            var refs=new ArrayList<EvidenceRef>();refs.add(manual.metadata());refs.addAll(base.evidence());
+            var reasons=new ArrayList<String>();reasons.add(reason);if(!base.evidence().isEmpty())reasons.addAll(base.reasonCodes());
+            return outcome(id,"COMPLETED","PARTIAL",reasons,manualMissing(id),refs,List.of(manual.metadata()));
+        }
+        if(!freshManual(manual))return base;
+        var fresh=sources.values().stream().filter(Source::fresh).toList();
+        if(id.equals("M-06")){
+            var clicked=manual.manualRows().stream().filter(r->r.clicks()!=null&&r.clicks()>0).toList();if(clicked.isEmpty())return base;
+            var candidates=clicked.stream().map(ManualRow::ref).toList();
+            Map<String,EvidenceRef> clickedByHash=new HashMap<>();clicked.forEach(r->clickedByHash.put(r.sha(),r.ref()));
+            // The optional HTTP-error link is exact SHA equality with an actual retained same-domain page, not generic broken-link summary.
+            var compatible=of(fresh,"OPENSEO","CANONRY");
+            var matched=compatible.stream().flatMap(src->src.pages().stream()).filter(Page::sameDomain)
+                .filter(p->httpError(p.status())&&clickedByHash.containsKey(p.sha())).toList();
+            var providerRefs=matched.stream().map(Page::ref).toList();
+            var reasons=new ArrayList<String>();reasons.add("OWNER_DECLARED_HISTORICAL_LANDING");
+            if(matched.isEmpty())return outcome(id,"COMPLETED","PARTIAL",reasons,manualMissing(id),candidates,List.of(candidates.getFirst()));
+            reasons.add("HTTP_ERROR_CANDIDATE");
+            // If capped, do not retain any provider page without its manual match.
+            var all=new TreeSet<>(ORDER);all.addAll(candidates);all.addAll(providerRefs);var retained=new LinkedHashSet<EvidenceRef>();
+            for(var page:matched){var next=new LinkedHashSet<>(retained);next.add(page.ref());next.add(clickedByHash.get(page.sha()));if(next.size()<=100)retained=next;else break;}
+            for(var ref:candidates){if(retained.size()==100)break;retained.add(ref);}
+            var refs=retained.stream().sorted(ORDER).toList();
+            return new Outcome(id,"COMPLETED","PARTIAL",false,reasons,manualMissing(id),refs,all.size(),all.size()-refs.size());
+        }
+        if(id.equals("M-34")||id.equals("M-35")){
+            boolean title=id.equals("M-34");var compatible=of(fresh,"CRAWLSEO","OPENSEO");
+            Map<String,List<EvidenceRef>> issueByHash=new HashMap<>();
+            for(var src:compatible)for(var issue:src.issues())if(issue.sameDomain()&&candidateIssue(issue,title))issueByHash.computeIfAbsent(issue.sha(),k->new ArrayList<>()).add(issue.ref());
+            var pairs=new ArrayList<List<EvidenceRef>>();
+            for(var row:manual.manualRows())if(row.impressions()!=null&&row.impressions()>0&&issueByHash.containsKey(row.sha()))
+                for(var issue:issueByHash.get(row.sha()))pairs.add(List.of(row.ref(),issue));
+            if(pairs.isEmpty())return base;
+            // Each retained manual PAGE must have its exact retained issue witness, even across cap 100.
+            var providerRefs=join(pages(compatible,p->p.loaded()&&p.indexable()&&(title?Boolean.TRUE.equals(p.missingTitle())||Boolean.FALSE.equals(p.hasTitle()):Boolean.FALSE.equals(p.hasDescription()))),
+                issues(compatible,i->candidateIssue(i,title)));
+            var all=new TreeSet<>(ORDER);all.addAll(providerRefs);pairs.forEach(all::addAll);
+            var retained=new LinkedHashSet<EvidenceRef>();
+            for(var pair:pairs){var next=new LinkedHashSet<>(retained);next.addAll(pair);if(next.size()<=100){retained=next;}else break;}
+            for(var ref:providerRefs.stream().sorted(ORDER).toList()){if(retained.size()==100)break;retained.add(ref);}
+            var refs=retained.stream().sorted(ORDER).toList();
+            return new Outcome(id,"COMPLETED","PARTIAL",false,List.of("OWNER_DECLARED_IMPRESSION_CANDIDATE",title?"TITLE_CANDIDATE":"DESCRIPTION_CANDIDATE"),manualMissing(id),refs,all.size(),all.size()-refs.size());
+        }
+        return base;
+    }
+    private static boolean candidateIssue(Issue i,boolean title){
+        if(i.ref().source().equals("CRAWLSEO"))return (title?Set.of("MISSING_TITLE","DUPLICATE_TITLE"):Set.of("MISSING_DESCRIPTION","DUPLICATE_DESCRIPTION")).contains(i.type());
+        return i.ref().source().equals("OPENSEO")&&(title?Set.of("missing-title","duplicate-title"):Set.of("missing-meta-description","duplicate-meta-description")).contains(i.type());
     }
     private static void requireVersion(SourceSnapshot s,String version,String revision){
         if(!version.equals(s.sourceVersion())||!revision.equals(s.normalizerRevision()))throw invalid();

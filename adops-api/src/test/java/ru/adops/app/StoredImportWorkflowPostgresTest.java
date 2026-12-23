@@ -95,17 +95,17 @@ class StoredImportWorkflowPostgresTest {
         String route="/api/v1/projects/"+id;
         assertEquals(403,post(b,route+"/stored-import-plans",input,null,null).statusCode());
         var invalid=input.deepCopy();invalid.put("providerUrl","https://not-called.invalid");assertEquals(400,post(b,route+"/stored-import-plans",invalid,csrf,null).statusCode());
-        var plan=body(post(b,route+"/stored-import-plans",input,csrf,null),201);assertEquals("STORED_IMPORT_ONLY",plan.path("mode").asText());
+        var plan=body(post(b,route+"/stored-import-plans",input,csrf,null),201);assertEquals("STORED_IMPORT_ONLY",plan.path("mode").asText());assertFalse(plan.has("evaluatorRevision"));assertFalse(plan.path("sources").get(0).has("sourceTrust"));
         assertEquals("FRESH",plan.path("sources").get(0).path("freshness").asText());assertEquals("OPENSEO",plan.path("sources").get(0).path("source").asText());
         assertEquals(plan,body(get(b,route+"/stored-import-plans/"+plan.path("planId").asText()),200));
         var request=J.createObjectNode().put("planId",plan.path("planId").asText()).put("planHash",plan.path("planHash").asText());String key=UUID.randomUUID().toString();
-        var run=body(post(b,route+"/stored-import-runs",request,csrf,key),201);assertEquals("COMPLETED_PARTIAL",run.path("status").asText());assertEquals(0,run.path("informative").asInt());
+        var run=body(post(b,route+"/stored-import-runs",request,csrf,key),201);assertEquals("COMPLETED_PARTIAL",run.path("status").asText());assertFalse(run.has("evaluatorRevision"));assertEquals(0,run.path("informative").asInt());
         assertEquals(3,run.path("verdictCounts").path("FAIL").asInt());assertEquals(2,run.path("verdictCounts").path("PARTIAL").asInt());assertEquals(1,run.path("verdictCounts").path("NO_DATA").asInt());
         assertEquals(0,run.path("verdictCounts").path("PASS").asInt());assertTrue(run.path("quality").isNull());assertEquals(6,run.path("coverage").path("denominator").asInt());
         String runPath=route+"/stored-import-runs/"+run.path("runId").asText();
         assertEquals(run,body(get(b,runPath),200));var results=body(get(b,runPath+"/rules"),200);var evidence=body(get(b,runPath+"/evidence"),200);
         assertEquals(6,results.path("total").asInt());Set<String> seen=new HashSet<>();Map<String,String> verdicts=new HashMap<>();
-        for(var x:evidence.path("items")){assertEquals(queued.id().toString(),x.path("importId").asText());assertEquals(plan.path("sources").get(0).path("normalizedSha256"),x.path("normalizedSha256"));seen.add(x.path("evidenceId").asText());}
+        for(var x:evidence.path("items")){assertFalse(x.has("sourceTrust"));assertEquals(queued.id().toString(),x.path("importId").asText());assertEquals(plan.path("sources").get(0).path("normalizedSha256"),x.path("normalizedSha256"));seen.add(x.path("evidenceId").asText());}
         for(var x:results.path("items")){assertFalse(x.path("complete").asBoolean());verdicts.put(x.path("ruleId").asText(),x.path("verdict").asText());for(var ref:x.path("evidenceIds"))assertTrue(seen.contains(ref.asText()));}
         assertEquals("FAIL",verdicts.get("M-05"));assertEquals("FAIL",verdicts.get("M-06"));assertEquals("FAIL",verdicts.get("M-33"));
         assertEquals("NO_DATA",verdicts.get("M-08"));assertEquals(run,body(post(b,route+"/stored-import-runs",request,csrf,key),201));
