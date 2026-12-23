@@ -1,5 +1,5 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {clearPending,createProject,initialConfig,isConsistentRunSnapshot,loadRunSnapshot,listProjects,parsePlan,parseProject,parseRun,readPending,savePending,startRun,type Plan,type Project,type Run,type RunRule} from './s1';
+import {clearPending,consistentEvidence,createProject,getRunRules,initialConfig,isConsistentRunSnapshot,loadRunSnapshot,listProjects,listFixtures,planRun,parseEvidence,parseFixtures,parsePlan,parseProject,parseRun,readPending,savePending,startRun,type Plan,type Project,type Run,type RunRule} from './s1';
 const w='10000000-0000-0000-0000-000000000001',p='20000000-0000-0000-0000-000000000001',configVersionId='30000000-0000-0000-0000-000000000001';
 const config={...initialConfig,siteUrl:'https://example.test'};
 const project:Project={id:p,workspaceId:w,name:'Test',configVersionId,configVersion:1,config,createdAt:'2026-12-23T12:00:00Z'};
@@ -35,3 +35,53 @@ describe('run snapshot concurrency',()=>{
   expect(await loadRunSnapshot(w,p,run.runId,new AbortController().signal)).toEqual({run:finished,rules:states});expect(f).toHaveBeenCalledTimes(4)
  });
 });
+
+describe('S1d synthetic data contract',()=>{
+ const fixture={id:'synthetic-01',revision:'1',label:'Синтетический набор',sha256:'c'.repeat(64),supportedRuleIds:['M-01']};
+ const ref={id:fixture.id,revision:fixture.revision,label:fixture.label,sha256:fixture.sha256};
+ const fields={fixture:ref,supportedRuleIds:['M-01'],unsupportedRuleIds:['M-02']};
+ const fxPlan:Plan={...plan,...fields,executionMode:'FIXTURE_ONLY',missingSources:[]};
+ const fxRun:Run={...run,...fields,executionMode:'FIXTURE_ONLY',status:'COMPLETED_PARTIAL',executionCounts:{COMPLETED:1,SKIPPED:1},verdictCounts:{PASS:1,NO_DATA:1},informative:1,coverage:{numerator:1,denominator:2,value:0.5},quality:1};
+ const eid='60000000-0000-0000-0000-000000000001';
+ const fxRules:RunRule[]=[{ruleId:'M-01',status:'COMPLETED',verdict:'PASS',reason:null,complete:true,reasonCodes:[],evidenceIds:['60000000-0000-0000-0000-000000000001'],missingSources:[]},{ruleId:'M-02',status:'SKIPPED',verdict:'NO_DATA',reason:'UNSUPPORTED',complete:false,reasonCodes:['UNSUPPORTED'],evidenceIds:[],missingSources:[]}];
+ it('uses only server fixture allowlist and rejects tampered manifest or plan',()=>{
+  expect(parseFixtures({items:[fixture],total:1})).toEqual([fixture]);
+  expect(()=>parseFixtures({items:[fixture,fixture],total:2})).toThrow();
+  expect(parsePlan(fxPlan,project,['M-01','M-02'],'FIXTURE_ONLY',fixture)).toEqual(fxPlan);
+  expect(()=>parsePlan(fxPlan,project,['M-01','M-02'])).toThrow();
+  expect(()=>parsePlan({...fxPlan,fixture:{...ref,sha256:'d'.repeat(64)}},project,['M-01','M-02'],'FIXTURE_ONLY',fixture)).toThrow();
+  expect(()=>parsePlan({...fxPlan,supportedRuleIds:['M-02'],unsupportedRuleIds:['M-01']},project,['M-01','M-02'],'FIXTURE_ONLY',fixture)).toThrow();
+ });
+ it('requires explicit fixture mode, matching immutable evidence-linked outcomes and excludes unsupported rows',()=>{
+  expect(parseRun(fxRun,p)).toEqual(fxRun);expect(isConsistentRunSnapshot(fxRun,fxRules)).toBe(true);
+  const backendCounts={PASS:1,FAIL:0,PARTIAL:0,NO_DATA:1,NOT_APPLICABLE:0,MANUAL_REVIEW:0};expect(parseRun({...fxRun,verdictCounts:backendCounts},p).verdictCounts).toEqual(backendCounts);expect(()=>parseRun({...fxRun,verdictCounts:{...backendCounts,NOT_APPLICABLE:1}},p)).toThrow();expect(()=>parseRun({...fxRun,verdictCounts:{...backendCounts,MANUAL_REVIEW:1}},p)).toThrow();expect(()=>parseRun({...fxRun,verdictCounts:{...backendCounts,UNKNOWN:0}},p)).toThrow();
+  expect(()=>parseRun({...fxRun,executionMode:'PLAN_ONLY'},p)).toThrow();
+  expect(()=>parseRun({...fxRun,coverage:{numerator:1,denominator:2,value:1}},p)).toThrow();
+  expect(isConsistentRunSnapshot({...fxRun,quality:0},fxRules)).toBe(false);
+  expect(isConsistentRunSnapshot(fxRun,[{...fxRules[0]!,complete:false},fxRules[1]!])).toBe(false);
+ });
+ it('calls scoped fixture list and explicit fixture planning while default stays PLAN_ONLY',async()=>{
+  const f=vi.fn().mockResolvedValueOnce(json({items:[fixture],total:1})).mockResolvedValueOnce(json(csrf)).mockResolvedValueOnce(json(fxPlan)).mockResolvedValueOnce(json(csrf)).mockResolvedValueOnce(json(plan));vi.stubGlobal('fetch',f);
+  const signal=new AbortController().signal;
+  expect(await listFixtures(w,signal)).toEqual([fixture]);expect(await planRun(w,project,['M-01','M-02'],signal,fixture)).toEqual(fxPlan);
+  expect(await planRun(w,project,['M-01','M-02'],signal)).toEqual(plan);
+  expect(new Headers((f.mock.calls[0]?.[1] as RequestInit).headers).get('X-Workspace-Id')).toBe(w);
+  expect(JSON.parse((f.mock.calls[2]?.[1] as RequestInit).body as string)).toEqual({configVersionId,ruleIds:['M-01','M-02'],executionMode:'FIXTURE_ONLY',fixtureId:fixture.id});
+  expect(JSON.parse((f.mock.calls[4]?.[1] as RequestInit).body as string)).toEqual({configVersionId,ruleIds:['M-01','M-02']});
+ });
+ it('rejects forged incomplete PASS, wrong terminal verdict, and mismatched evidence ownership',async()=>{
+  const bad={...fxRules[0]!,complete:false};const f=vi.fn().mockResolvedValueOnce(json({items:[bad],total:1})).mockResolvedValueOnce(json({items:[{...fxRules[0]!,status:'ERROR'}],total:1})).mockResolvedValueOnce(json({items:[{...fxRules[0]!,verdict:'PARTIAL',complete:false,evidenceIds:[]}],total:1}));vi.stubGlobal('fetch',f);const signal=new AbortController().signal;
+  await expect(getRunRules(w,p,run.runId,signal)).rejects.toThrow();await expect(getRunRules(w,p,run.runId,signal)).rejects.toThrow();await expect(getRunRules(w,p,run.runId,signal)).rejects.toThrow();
+  const evidence=parseEvidence({evidenceId:eid,ruleId:'M-01',probeId:'70000000-0000-0000-0000-000000000001',source:'FIXTURE_HTTP',observedAt:'2026-12-23T12:00:00Z',fetchedAt:'2026-12-23T12:00:01Z',artifactSha256:'c'.repeat(64),artifactType:'JSON',artifactBytes:42,normalizerRevision:'v1'});
+  expect(consistentEvidence(fxRules,[evidence])).toBe(true);expect(consistentEvidence(fxRules,[{...evidence,ruleId:'M-02'}])).toBe(false);expect(consistentEvidence([{...fxRules[0]!},{...fxRules[1]!,evidenceIds:[eid]}],[evidence])).toBe(false);
+  expect(()=>parseEvidence({...evidence,probeId:'bad'})).toThrow();expect(()=>parseEvidence({...evidence,source:'LIVE_HTTP'})).toThrow();expect(()=>parseEvidence({...evidence,artifactBytes:4194305})).toThrow();expect(()=>parseEvidence({...evidence,observedAt:'2026-12-23T12:00:02Z'})).toThrow();
+ });
+ it('rejects recovered launch responses with changed config or selected-rule partition',async()=>{
+  const saved=savePending(storage(),w,p,fxPlan,'key-123456789012','alice');const f=vi.fn().mockResolvedValueOnce(json(csrf)).mockResolvedValueOnce(json({...fxRun,configVersionId:p})).mockResolvedValueOnce(json(csrf)).mockResolvedValueOnce(json({...fxRun,supportedRuleIds:['M-02'],unsupportedRuleIds:['M-01']}));vi.stubGlobal('fetch',f);
+  const signal=new AbortController().signal;await expect(startRun(w,p,saved,signal)).rejects.toThrow();await expect(startRun(w,p,saved,signal)).rejects.toThrow();
+ });
+ it('persists fixture identity across launch retries',()=>{
+  const s=storage();const saved=savePending(s,w,p,fxPlan,'key-123456789012','alice');expect(saved.fixture).toEqual(ref);expect(readPending(s,w,p,'alice')).toEqual(saved);
+ })
+});
+

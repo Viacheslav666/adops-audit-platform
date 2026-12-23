@@ -22,6 +22,8 @@ class PlanOnlyController {
     }
     @GetMapping("/workspaces")
     Items<Workspace> workspaces(Authentication auth) {return service.workspaces(auth.getName());}
+    @GetMapping("/fixtures")
+    Items<FixtureSummary> fixtures(@RequestHeader(name=W,required=false) String w,Authentication auth){return service.fixtures(ws(w),auth.getName());}
     @GetMapping("/projects")
     Items<Project> projects(@RequestHeader(name=W,required=false) String w,Authentication auth) {return service.projects(ws(w),auth.getName());}
     @PostMapping("/projects") @ResponseStatus(HttpStatus.CREATED)
@@ -41,6 +43,9 @@ class PlanOnlyController {
     Run run(@RequestHeader(name=W,required=false) String w,Authentication auth,@PathVariable UUID id,@PathVariable UUID runId) {return service.getRun(ws(w),auth.getName(),id,runId);}
     @GetMapping("/projects/{id}/runs/{runId}/rules")
     Items<RuleState> rules(@RequestHeader(name=W,required=false) String w,Authentication auth,@PathVariable UUID id,@PathVariable UUID runId) {return service.rules(ws(w),auth.getName(),id,runId);}
+    @GetMapping("/projects/{id}/runs/{runId}/evidence")
+    Items<EvidenceState> evidence(@RequestHeader(name=W,required=false) String w,Authentication auth,@PathVariable UUID id,@PathVariable UUID runId) {return service.evidence(ws(w),auth.getName(),id,runId);}
     @PostMapping("/runs/{runId}/cancel")
     Run cancel(@RequestHeader(name=W,required=false) String w,Authentication auth,@PathVariable UUID runId) {return service.cancel(ws(w),auth.getName(),runId);}
 }
+
