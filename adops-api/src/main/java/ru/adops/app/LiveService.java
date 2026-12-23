@@ -1,6 +1,11 @@
 package ru.adops.app;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Autowired;
+import com.fasterxml.jackson.databind.*;
+import com.fasterxml.jackson.core.type.TypeReference;
+import ru.adops.domain.audit.LiveV2PolicyCompiler;
+import ru.adops.domain.audit.LiveV2PolicyCompiler.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -14,6 +19,8 @@ import static ru.adops.app.ScopeModels.Items;
 @Service
 class LiveService {
     private static final List<String> SUPPORTED=List.of("M-08");
+    private static final List<String> V2_SUPPORTED=List.of("M-01","M-02","M-03","M-04","M-08","M-10","M-26","M-27","M-28");
+    private static final String V2="live-http-audit-v2";
     private static final ScopeModels.Limits LIMITS=new ScopeModels.Limits(32,64,4194304,32768,3,1,120000);
     private final OwnershipAccess access;
     private final ScopeSetupGate setup;
@@ -26,11 +33,20 @@ class LiveService {
     private final LiveEvidenceResultRepository evidence;
     private final PlanOnlyService projects;
     private final TransactionTemplate readTx;
+    private final LiveAuditRepository audit;private final ObjectMapper policyJson;
     LiveService(OwnershipAccess access,ScopeSetupGate setup,LivePilotGate gate,FutureAuditDraftRepository drafts,
         DomainScopeRepository scopes,ControlledTxtVerificationRepository controlled,LiveConsentRepository consents,
         LiveRunRepository runs,LiveEvidenceResultRepository evidence,PlanOnlyService projects,PlatformTransactionManager tx){
+        this(access,setup,gate,drafts,scopes,controlled,consents,runs,evidence,projects,tx,null,new ObjectMapper());
+    }
+    @Autowired LiveService(OwnershipAccess access,ScopeSetupGate setup,LivePilotGate gate,FutureAuditDraftRepository drafts,
+        DomainScopeRepository scopes,ControlledTxtVerificationRepository controlled,LiveConsentRepository consents,
+        LiveRunRepository runs,LiveEvidenceResultRepository evidence,PlanOnlyService projects,PlatformTransactionManager tx,
+        LiveAuditRepository audit,ObjectMapper json){
         this.access=access;this.setup=setup;this.gate=gate;this.drafts=drafts;this.scopes=scopes;this.controlled=controlled;this.consents=consents;
-        this.runs=runs;this.evidence=evidence;this.projects=projects;readTx=new TransactionTemplate(tx);readTx.setReadOnly(true);readTx.setTimeout(5);
+        this.runs=runs;this.evidence=evidence;this.projects=projects;this.audit=audit;
+        this.policyJson=json.copy().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).disable(MapperFeature.ALLOW_COERCION_OF_SCALARS).setSerializationInclusion(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS);
+        readTx=new TransactionTemplate(tx);readTx.setReadOnly(true);readTx.setTimeout(5);
     }
     private void authorize(UUID ws,UUID p,String actor,boolean write){
         if(TransactionSynchronizationManager.isActualTransactionActive())throw new IllegalStateException("Live operation requires own transaction boundaries");
@@ -45,7 +61,7 @@ class LiveService {
     }
     private Capability capability(UUID ws){
         var b=new ArrayList<>(gate.blockers(ws));if(!setup.enabled(ws))b.add("SCOPE_SETUP_DISABLED");
-        return new Capability(setup.enabled(ws)&&gate.proofAvailable(ws),setup.enabled(ws)&&gate.liveAvailable(ws),List.copyOf(b),SUPPORTED);
+        return new Capability(setup.enabled(ws)&&gate.proofAvailable(ws),setup.enabled(ws)&&gate.liveAvailable(ws),List.copyOf(b),SUPPORTED,V2_SUPPORTED);
     }
     public Optional<ControlledProof> proof(UUID ws,UUID p,UUID claim,String actor){
         authorize(ws,p,actor,false);
@@ -94,6 +110,75 @@ class LiveService {
             throw ex;
         }
     }
+    public V2Preview previewV2(UUID ws,UUID p,UUID actorDraft,String actor,V2PreviewRequest body){
+        authorize(ws,p,actor,true);
+        if(body==null||body.policies()==null||!body.policies().isArray()||body.policies().size()>9||body.policies().isEmpty())
+            throw PlanOnlyProblem.bad("INVALID_LIVE_PREVIEW","Explicit typed rule policies required");
+        var ds=draftScope(ws,p,actorDraft,actor);var d=ds.draft().draft();var scope=ds.scope();
+        var targets=scope.targets().stream().map(DomainScopeRepository.Target::url).toList();
+        Frozen frozen;
+        try{
+            validatePolicyShape(body.policies());
+            List<PolicyInput> input=policyJson.convertValue(body.policies(),new TypeReference<List<PolicyInput>>(){});
+            frozen=new LiveV2PolicyCompiler().freeze(new Input(ws,p,scope.id(),scope.scopeSha256(),d.configVersionId(),d.catalogVersion(),
+                Set.copyOf(targets),Set.copyOf(d.selectedRuleIds()),input));
+        }catch(RuntimeException invalid){throw PlanOnlyProblem.bad("INVALID_LIVE_PREVIEW","Invalid or conflicting exact scoped rule policies");}
+        var blockers=new ArrayList<>(capability(ws).blockers());
+        if(!ds.draft().status().equals("PREPARED"))blockers.add("DRAFT_INACTIVE");
+        if(!ds.current())blockers.add("SCOPE_STALE");
+        if(!readTx.execute(t->projects.getProject(ws,actor,p)).configVersionId().equals(d.configVersionId()))blockers.add("CONFIG_STALE");
+        var proofs=new ArrayList<Proof>();
+        for(UUID claim:scope.targets().stream().map(DomainScopeRepository.Target::claimId).distinct().sorted().toList()){
+            var proof=proof(ws,p,claim,actor);
+            if(proof.isEmpty()||!proof.get().status().equals("VERIFIED")){if(!blockers.contains("CONTROLLED_PROOF_REQUIRED"))blockers.add("CONTROLLED_PROOF_REQUIRED");}
+            else {var x=proof.get();proofs.add(new Proof(claim,x.attemptId(),x.validUntil(),x.receiptSha256()));}
+        }
+        if(audit==null){blockers.add("LIVE_V2_UNAVAILABLE");}
+        if(!blockers.isEmpty())return v2View(null,d,scope,frozen,proofs,null,false,blockers);
+        try{
+            var approved=audit.preview(ws,p,actor,actorDraft,policyJson.valueToTree(frozen.rules()).toString(),policyJson.valueToTree(frozen.acquisitionRoots()).toString());
+            var b=approved.base();var bound=b.proofBindings().stream().map(x->new Proof(x.claimId(),x.attemptId(),x.validUntil(),x.receiptSha256())).toList();
+            return v2View(b,d,scope,frozen,bound,b.expiresAt(),true,List.of());
+        }catch(LiveAuditRepository.Problem ex){
+            if(ex.status()==409)return v2View(null,d,scope,frozen,proofs,null,false,List.of(ex.code()));
+            throw ex;
+        }
+    }
+    /** Reject scalar coercion and oversized nested input before materializing policy records. */
+    private static void validatePolicyShape(JsonNode policies){
+        for(JsonNode p:policies){
+            if(!p.isObject()||!p.path("ruleId").isTextual())throw new IllegalArgumentException();
+            for(String key:List.of("canonicalUrl","missingUrl","tlsUrl"))scalar(p,key,false);
+            scalar(p,"confirmKnownMissing",true);strings(p,"mirrorUrls",3);
+            arrayObjects(p,"pairs",8,List.of("from","to"),List.of());
+            arrayObjects(p,"robotsPaths",100,List.of("robotsUrl","targetUrl","agent"),List.of("shouldAllow","fileRequired"));
+            var sitemap=p.get("sitemap");if(sitemap!=null&&!sitemap.isNull()){
+                if(!sitemap.isObject())throw new IllegalArgumentException();
+                for(String key:List.of("rootUrls","documentUrls","pageUrls","requiredPageUrls"))strings(sitemap,key,8);
+            }
+            var meta=p.get("metaPages");if(meta!=null&&!meta.isNull()){
+                if(!meta.isArray()||meta.size()>8)throw new IllegalArgumentException();
+                for(JsonNode row:meta){if(!row.isObject())throw new IllegalArgumentException();scalar(row,"url",false);strings(row,"agents",16);}
+            }
+        }
+    }
+    private static void scalar(JsonNode p,String field,boolean bool){var x=p.get(field);if(x!=null&&!x.isNull()&&(bool?!x.isBoolean():!x.isTextual()||x.textValue().length()>4096))throw new IllegalArgumentException();}
+    private static void strings(JsonNode p,String field,int max){var x=p.get(field);if(x==null||x.isNull())return;
+        if(!x.isArray()||x.size()>max)throw new IllegalArgumentException();
+        for(JsonNode item:x)if(!item.isTextual()||item.textValue().length()>4096)throw new IllegalArgumentException();
+    }
+    private static void arrayObjects(JsonNode p,String field,int max,List<String> textual,List<String> bools){
+        var x=p.get(field);if(x==null||x.isNull())return;if(!x.isArray()||x.size()>max)throw new IllegalArgumentException();
+        for(JsonNode item:x){if(!item.isObject())throw new IllegalArgumentException();textual.forEach(k->scalar(item,k,false));bools.forEach(k->scalar(item,k,true));}
+    }
+    private V2Preview v2View(LiveConsentRepository.Preview v,FutureAuditDraftRepository.Draft d,DomainScopeRepository.Scope scope,Frozen frozen,
+        List<Proof> proofs,Instant expires,boolean eligible,List<String> blockers){
+        var ids=d.selectedRuleIds();var supported=frozen.rules().stream().filter(r->r.policy()!=null).map(RuleRow::ruleId).toList();
+        int max=frozen.acquisitionRoots().stream().mapToInt(r->1+r.maxRedirects()).sum();
+        return new V2Preview(v==null?null:v.id(),v==null?null:v.previewSha256(),d.id(),scope.id(),scope.scopeSha256(),d.configVersionId(),d.catalogVersion(),ids,
+            supported,ids.stream().filter(x->!supported.contains(x)).toList(),scope.targets().stream().map(DomainScopeRepository.Target::url).toList(),null,proofs,LIMITS,max,max*2,expires,eligible,List.copyOf(blockers),0,"USD",V2,
+            policyJson.valueToTree(frozen.rules()),policyJson.valueToTree(frozen.acquisitionRoots()));
+    }
     private Preview previewView(UUID id,String digest,FutureAuditDraftRepository.Draft d,DomainScopeRepository.Scope scope,
         String missing,List<Proof> proofs,Instant expires,boolean eligible,List<String> blockers){
         var ids=d.selectedRuleIds();return new Preview(id,digest,d.id(),scope.id(),scope.scopeSha256(),d.configVersionId(),d.catalogVersion(),
@@ -135,7 +220,12 @@ class LiveService {
     public Run run(UUID ws,UUID p,UUID id,String actor){authorize(ws,p,actor,false);return mapRun(ws,p,actor,id);}
     public Items<RuleState> rules(UUID ws,UUID p,UUID id,String actor){
         authorize(ws,p,actor,false);var snapshot=runs.snapshot(ws,p,id,actor).orElseThrow(PlanOnlyProblem::missing);
+        var pv=consents.getPreview(ws,p,snapshot.run().previewId(),actor).orElseThrow();
+        Map<String,LiveAuditRepository.RuleView> outcomes=new HashMap<>();
+        if(V2.equals(pv.quotaRevision())&&audit!=null)audit.ruleResults(ws,p,id,actor).forEach(o->outcomes.put(o.ruleId(),o));
         return new Items<>(snapshot.jobs().stream().map(j->{
+            var o=outcomes.get(j.ruleId());
+            if(o!=null)return new RuleState(j.ruleId(),o.status(),o.verdict(),o.reason(),o.complete(),o.reasonCodes().isEmpty()&&o.reason()!=null?List.of(o.reason()):o.reasonCodes(),o.evidenceIds().stream().map(UUID::toString).toList(),o.missingSources());
             Boolean complete=j.complete();
             if(complete==null&&!j.status().equals("QUEUED")&&!j.status().equals("RUNNING"))complete=false;
             return new RuleState(j.ruleId(),j.status(),j.verdict(),j.reason(),complete,j.reason()==null?List.of():List.of(j.reason()),
@@ -143,7 +233,15 @@ class LiveService {
         }).toList());
     }
     public Items<Evidence> evidence(UUID ws,UUID p,UUID id,String actor){
-        authorize(ws,p,actor,false);runs.get(ws,p,id,actor).orElseThrow(PlanOnlyProblem::missing);
+        authorize(ws,p,actor,false);var run=runs.get(ws,p,id,actor).orElseThrow(PlanOnlyProblem::missing);
+        var pv=consents.getPreview(ws,p,run.previewId(),actor).orElseThrow();
+        if(V2.equals(pv.quotaRevision())&&audit!=null){
+            var walkHistory=audit.evidence(ws,p,id,actor);Map<UUID,List<String>> linked=new HashMap<>();
+            for(var o:audit.ruleResults(ws,p,id,actor))for(UUID evidenceId:o.evidenceIds())linked.computeIfAbsent(evidenceId,k->new ArrayList<>()).add(o.ruleId());
+            return new Items<>(walkHistory.stream().map(e->{var rules=linked.getOrDefault(e.id(),List.of()).stream().distinct().sorted().toList();
+                return new Evidence(e.id(),rules.isEmpty()?null:rules.getFirst(),"HTTP",e.observedAt(),e.observedAt(),e.artifactSha256(),"JSON",e.artifactBytes(),"acquired-audit-v1",rules);
+            }).toList());
+        }
         return new Items<>(evidence.evidence(ws,p,id,actor).stream().map(e->new Evidence(e.id(),e.ruleId(),e.source(),e.observedAt(),e.observedAt(),e.artifactSha256(),"JSON",e.artifactBytes(),e.normalizerRevision())).toList());
     }
     public Run cancel(UUID ws,UUID p,UUID id,String actor){
@@ -159,9 +257,16 @@ class LiveService {
                 if(Boolean.TRUE.equals(j.complete())&&("PASS".equals(j.verdict())||"FAIL".equals(j.verdict()))){informative++;if("PASS".equals(j.verdict()))passed++;}}
             if(jobs.size()!=r.selected())throw new IllegalStateException("Live job count inconsistent");
             var pv=consents.getPreview(ws,p,r.previewId(),actor).orElseThrow();
+            List<String> supported=V2.equals(pv.quotaRevision())?v2Supported(ws,p,r.previewId(),actor):supported(ids);
             int eligible=r.selected()-verdicts.get("NOT_APPLICABLE");
             return new Run(r.id(),r.projectId(),r.status(),r.createdAt(),pv.configVersionId(),pv.catalogVersion(),r.selected(),execution,verdicts,r.mode(),informative,
                 new PlanOnlyModels.Coverage(informative,eligible,eligible==0?null:(double)informative/eligible),informative==0?null:(double)passed/informative,
-                r.consentId(),r.previewId(),pv.scopeVersionId(),supported(ids),unsupported(ids));
+                r.consentId(),r.previewId(),pv.scopeVersionId(),supported,ids.stream().filter(x->!supported.contains(x)).toList(),pv.quotaRevision());
+    }
+    private List<String> v2Supported(UUID ws,UUID p,UUID preview,String actor){
+        if(audit==null)throw new IllegalStateException("Live v2 repository unavailable");
+        try{return policyJson.readValue(audit.getPreview(ws,p,preview,actor).orElseThrow().rulePolicyJson(),new TypeReference<List<RuleRow>>(){}).stream()
+            .filter(x->x.policy()!=null).map(RuleRow::ruleId).toList();}
+        catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalStateException("Stored live v2 policy invalid");}
     }
 }

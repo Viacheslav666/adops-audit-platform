@@ -1,5 +1,6 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {approveConsent,clearVerificationOnDenied,consistentLiveEvidence,consistentLiveRun,createPreview,getCapability,getControlledProof,getVerificationKey,launchLive,listConsents,loadLiveRun,matchesPendingRun,parseCapability,parseLiveEvidence,parseLiveRule,parseLiveRun,parsePreview,parseProof,parseUnknownConsent,pilotLimits,readPendingLaunch,readSavedConsent,recoverConsent,saveConsent,savePendingLaunch,verificationResolved,verifyControlled,type Capability,type Consent,type LiveEvidence,type LiveRule,type LiveRun,type Preview} from './livePilot';
+import {approveConsent,clearVerificationOnDenied,consistentLiveEvidence,consistentLiveRun,createPreview,createPreviewV2,getCapability,getControlledProof,getVerificationKey,launchLive,listConsents,loadLiveRun,matchesPendingRun,parseCapability,parseLiveEvidence,parseLiveRule,parseLiveRun,parsePreview,parsePreviewV2,parseProof,parseUnknownConsent,pilotLimits,readPendingLaunch,readSavedConsent,recoverConsent,saveConsent,savePendingLaunch,verificationResolved,verifyControlled,type Capability,type Consent,type LiveEvidence,type LiveRule,type LiveRun,type Preview,type PreviewV2} from './livePilot';
+import {compilePolicies,type PolicyInput,v2RuleIds} from './livePolicy';
 import type {DomainClaim,ScopeVersion} from './setup';
 import type {Draft,VerificationAttempt} from './preparation';
 const w='10000000-0000-0000-0000-000000000001',p='20000000-0000-0000-0000-000000000001',c='30000000-0000-0000-0000-000000000001',s='40000000-0000-0000-0000-000000000001',a='50000000-0000-0000-0000-000000000001',d='60000000-0000-0000-0000-000000000001',cv='70000000-0000-0000-0000-000000000001',pv='80000000-0000-0000-0000-000000000001',co='90000000-0000-0000-0000-000000000001',r='a0000000-0000-0000-0000-000000000001',e='b0000000-0000-0000-0000-000000000001';
@@ -10,9 +11,9 @@ const draft:Draft={draftId:d,scopeVersionId:s,scopeSha256:scope.scopeSha256,conf
 const capability:Capability={dnsVerificationAvailable:false,liveHttpAvailable:false,blockers:['REAL_PROOF_DISABLED','LIVE_HTTP_DISABLED'],supportedRuleIds:['M-08']};
 const proof={attemptId:a,observedAt:'2026-12-23T12:30:02Z',validUntil:'2026-12-23T13:00:00Z',source:'CONTROLLED_DNS_TXT',receiptSha256:'c'.repeat(64),status:'VERIFIED',productionEligible:false};
 const attempt:VerificationAttempt={attemptId:a,claimId:c,source:'CONTROLLED_DNS_TXT',question:claim.challengeName+'.',requestedAt:'2026-12-23T12:30:00Z',deadlineAt:'2026-12-23T12:30:30Z',status:'COMPLETED',decision:'MATCHED_CONTROLLED',observedAt:proof.observedAt,responseSha256:proof.receiptSha256,productionEligible:false};
-const preview:Preview={previewId:pv,previewSha256:'d'.repeat(64),draftId:d,scopeVersionId:s,scopeSha256:scope.scopeSha256,configVersionId:cv,catalogVersionId:'2026-12-23-v1',ruleIds:draft.ruleIds,supportedRuleIds:['M-08'],unsupportedRuleIds:['M-03'],targets:[url],missingUrl:url,proofs:[{claimId:c,attemptId:a,validUntil:proof.validUntil,receiptSha256:proof.receiptSha256}],limits:pilotLimits,expectedMaxRequests:1,expectedMaxDnsQueries:2,expiresAt:'2026-12-23T12:35:00Z',eligible:true,blockers:[],estimatedMaxCost:0,currency:'USD'};
+const preview:Preview={quotaRevision:'live-http-pilot-v1',previewId:pv,previewSha256:'d'.repeat(64),draftId:d,scopeVersionId:s,scopeSha256:scope.scopeSha256,configVersionId:cv,catalogVersionId:'2026-12-23-v1',ruleIds:draft.ruleIds,supportedRuleIds:['M-08'],unsupportedRuleIds:['M-03'],targets:[url],missingUrl:url,proofs:[{claimId:c,attemptId:a,validUntil:proof.validUntil,receiptSha256:proof.receiptSha256}],limits:pilotLimits,expectedMaxRequests:1,expectedMaxDnsQueries:2,expiresAt:'2026-12-23T12:35:00Z',eligible:true,blockers:[],estimatedMaxCost:0,currency:'USD'};
 const consent:Consent={consentId:co,consentSha256:'e'.repeat(64),previewId:pv,expiresAt:'2026-12-23T12:50:00Z',status:'APPROVED'};
-const run:LiveRun={runId:r,projectId:p,status:'COMPLETED_PARTIAL',createdAt:'2026-12-23T12:32:00Z',configVersionId:cv,catalogVersionId:'2026-12-23-v1',selected:2,executionCounts:{QUEUED:0,RUNNING:0,COMPLETED:1,ERROR:0,SKIPPED:1,CANCELLED:0},verdictCounts:{PASS:1,FAIL:0,PARTIAL:0,NO_DATA:1,NOT_APPLICABLE:0,MANUAL_REVIEW:0},executionMode:'LIVE_HTTP_ONLY',informative:1,coverage:{numerator:1,denominator:2,value:0.5},quality:1,consentId:co,previewId:pv,scopeVersionId:s,supportedRuleIds:['M-08'],unsupportedRuleIds:['M-03']};
+const run:LiveRun={quotaRevision:'live-http-pilot-v1',runId:r,projectId:p,status:'COMPLETED_PARTIAL',createdAt:'2026-12-23T12:32:00Z',configVersionId:cv,catalogVersionId:'2026-12-23-v1',selected:2,executionCounts:{QUEUED:0,RUNNING:0,COMPLETED:1,ERROR:0,SKIPPED:1,CANCELLED:0},verdictCounts:{PASS:1,FAIL:0,PARTIAL:0,NO_DATA:1,NOT_APPLICABLE:0,MANUAL_REVIEW:0},executionMode:'LIVE_HTTP_ONLY',informative:1,coverage:{numerator:1,denominator:2,value:0.5},quality:1,consentId:co,previewId:pv,scopeVersionId:s,supportedRuleIds:['M-08'],unsupportedRuleIds:['M-03']};
 const rule:LiveRule={ruleId:'M-08',status:'COMPLETED',verdict:'PASS',complete:true,reason:null,reasonCodes:[],evidenceIds:[e],missingSources:[]};
 const skipped:LiveRule={ruleId:'M-03',status:'SKIPPED',verdict:'NO_DATA',complete:false,reason:'NOT_SUPPORTED',reasonCodes:['NOT_SUPPORTED'],evidenceIds:[],missingSources:[]};
 const evidence:LiveEvidence={evidenceId:e,ruleId:'M-08',source:'HTTP',observedAt:'2026-12-23T12:32:01Z',fetchedAt:'2026-12-23T12:32:02Z',artifactSha256:'f'.repeat(64),artifactType:'JSON',artifactBytes:256,normalizerRevision:'http-live-v1'};
@@ -79,6 +80,50 @@ describe('S2d guarded pilot frontend contract',()=>{
   const saved=savePendingLaunch(storage(),w,p,'alice',preview,consent,'launch-123456789012',known);
   const f=vi.fn().mockResolvedValueOnce(json(csrf)).mockResolvedValueOnce(json({...consent,previewId:a},201)).mockResolvedValueOnce(json(csrf)).mockResolvedValueOnce(json({...run,consentId:a},202));vi.stubGlobal('fetch',f);
   await expect(approveConsent(w,p,preview,draft,signal)).rejects.toThrow();await expect(launchLive(w,p,saved,known,signal)).rejects.toThrow()
+ })
+});
+
+describe('S2e v2 preview, run and shared evidence contract',()=>{
+ const policyDraft:Draft={...draft,ruleIds:['M-04','M-08','M-03']};
+ const policies:PolicyInput[]=[{ruleId:'M-08',missingUrl:url,confirmKnownMissing:true},{ruleId:'M-04',pairs:[]}];
+ const compiled=compilePolicies(policyDraft.ruleIds,[url],policies);
+ const v2:PreviewV2={...preview,quotaRevision:'live-http-audit-v2',ruleIds:policyDraft.ruleIds,supportedRuleIds:compiled.supportedRuleIds,unsupportedRuleIds:compiled.unsupportedRuleIds,missingUrl:null,rulePolicy:compiled.rulePolicy,acquisitionRoots:compiled.acquisitionRoots,expectedMaxRequests:compiled.expectedMaxRequests,expectedMaxDnsQueries:compiled.expectedMaxDnsQueries};
+ const catalog=[...known,'M-04','M-02'];
+ it('keeps v1 capability and preview semantics, validates exact v2 compiled rows and request including omitted NO_DATA',async()=>{
+  expect(parseCapability({...capability,v2SupportedRuleIds:[...v2RuleIds]}).v2SupportedRuleIds).toEqual([...v2RuleIds]);
+  expect(()=>parseCapability({...capability,v2SupportedRuleIds:['M-08']})).toThrow();
+  expect(parsePreviewV2(v2,policyDraft,scope,compiled,catalog)).toEqual(v2);
+  expect(()=>parsePreviewV2({...v2,missingUrl:url},policyDraft,scope,compiled,catalog)).toThrow();
+  expect(()=>parsePreviewV2({...v2,expectedMaxRequests:4},policyDraft,scope,compiled,catalog)).toThrow();
+  expect(()=>parsePreviewV2({...v2,acquisitionRoots:[{...compiled.acquisitionRoots[0],maxRedirects:3}]},policyDraft,scope,compiled,catalog)).toThrow();
+  expect(()=>parsePreviewV2({...v2,supportedRuleIds:['M-08','M-03'],unsupportedRuleIds:['M-04']},policyDraft,scope,compiled,catalog)).toThrow();
+  const f=vi.fn().mockResolvedValueOnce(json(csrf)).mockResolvedValueOnce(json(v2));vi.stubGlobal('fetch',f);
+  expect(await createPreviewV2(w,p,policyDraft,scope,policies,catalog,signal)).toEqual(v2);
+  expect(f.mock.calls.map(x=>x[0])).toEqual(['/api/v1/csrf','/api/v1/projects/'+p+'/audit-drafts/'+d+'/live-preview-v2']);
+  expect(JSON.parse((f.mock.calls[1]?.[1] as RequestInit).body as string)).toEqual({policies:[{ruleId:'M-04',pairs:[]},{ruleId:'M-08',missingUrl:url,confirmKnownMissing:true}]})
+ });
+ it('supports M04 explicit N/A and shared evidence, but not fabricated N/A or unsupported PASS',()=>{
+  const v2run:LiveRun={...run,quotaRevision:'live-http-audit-v2',selected:4,supportedRuleIds:['M-01','M-02','M-04'],unsupportedRuleIds:['M-03'],executionCounts:{COMPLETED:3,SKIPPED:1},verdictCounts:{PASS:1,FAIL:0,PARTIAL:1,NO_DATA:1,NOT_APPLICABLE:1,MANUAL_REVIEW:0},informative:1,coverage:{numerator:1,denominator:3,value:1/3},quality:1};
+  const r1:LiveRule={...rule,ruleId:'M-01'},r2:LiveRule={...rule,ruleId:'M-02',verdict:'PARTIAL',complete:false,missingSources:['CANONRY']},na:LiveRule={...rule,ruleId:'M-04',verdict:'NOT_APPLICABLE',complete:true,reason:'NO_LEGACY_ALIAS_POLICY',reasonCodes:['NO_LEGACY_ALIAS_POLICY'],evidenceIds:[]};
+  const shared:LiveEvidence={...evidence,ruleId:'M-01',ruleIds:['M-01','M-02'],normalizerRevision:'acquired-audit-v1'};
+  const parsed=parseLiveRun(v2run,p,catalog);
+  expect(parsed).toEqual(v2run);
+  expect(parseLiveRule(na,'live-http-audit-v2')).toEqual(na);expect(()=>parseLiveRule(na)).toThrow();expect(()=>parseLiveRule({...na,ruleId:'M-03'},'live-http-audit-v2')).toThrow();expect(()=>parseLiveRule({...na,reason:'OTHER'},'live-http-audit-v2')).toThrow();expect(()=>parseLiveRule({...rule,ruleId:'M-02'},'live-http-audit-v2')).toThrow();
+  expect(consistentLiveRun(parsed,[r1,r2,na,skipped])).toBe(true);
+  expect(parseLiveEvidence(shared,'live-http-audit-v2')).toEqual(shared);
+  expect(consistentLiveEvidence([r1,r2,na,skipped],[shared],'live-http-audit-v2')).toBe(true);
+  expect(consistentLiveEvidence([r1,r2,na,skipped],[{...shared,ruleIds:['M-01']}],'live-http-audit-v2')).toBe(false);
+  expect(consistentLiveEvidence([r1,r2,na,skipped],[{...shared,ruleIds:['M-01','M-03']}],'live-http-audit-v2')).toBe(false);
+  const orphan={...shared,evidenceId:'b0000000-0000-0000-0000-000000000002',ruleId:null,ruleIds:[]};
+  expect(parseLiveEvidence(orphan,'live-http-audit-v2')).toEqual(orphan);expect(consistentLiveEvidence([r1,r2,na,skipped],[shared,orphan],'live-http-audit-v2')).toBe(true);
+  expect(()=>parseLiveRun({...v2run,coverage:{numerator:1,denominator:4,value:.25}},p,catalog)).toThrow();
+  expect(()=>parseLiveRun({...run,verdictCounts:{...run.verdictCounts,NOT_APPLICABLE:1}},p,catalog)).toThrow();
+  expect(consistentLiveRun(parsed,[r1,{...r2,ruleId:'M-03'},{...na}, {...skipped,ruleId:'M-02'}])).toBe(false)
+ });
+ it('pins quota revision in persisted consent launch and recovers legacy v1 markers without treating v2 as v1',()=>{
+  const st=storage(),saved=savePendingLaunch(st,w,p,'alice',v2,consent,'launch-123456789012',catalog);
+  expect(saved.quotaRevision).toBe('live-http-audit-v2');expect(readPendingLaunch(st,w,p,'alice',catalog)).toEqual(saved);expect(matchesPendingRun(run,saved)).toBe(false);
+  expect(matchesPendingRun({...run,quotaRevision:'live-http-audit-v2',supportedRuleIds:compiled.supportedRuleIds,unsupportedRuleIds:compiled.unsupportedRuleIds},saved)).toBe(true)
  })
 });
 
