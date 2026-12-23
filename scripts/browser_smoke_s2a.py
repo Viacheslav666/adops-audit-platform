@@ -30,10 +30,25 @@ target_url = f"https://{host}/"
 browser_path = os.environ.get("ADOPS_CHROMIUM")
 mandatory_blockers = {"LIVE_MODE_UNAVAILABLE", "PRODUCTION_OWNERSHIP_UNAVAILABLE"}
 
-def reply(response, code):
+def assert_ui_reply(response, code, expected_url):
     assert response.status == code, f"Expected HTTP {code}, got {response.status}"
+    assert response.url == expected_url
     assert response.request.headers.get("x-workspace-id") == workspace_id
+
+def read_project(page, project_id, endpoint):
+    # Authenticated same-origin GET from the browser cookie context rather than
+    # a DevTools response body that may disappear across React remounts.
+    assert re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", project_id)
+    assert endpoint in ("domain-claims", "scope-versions", "live-readiness")
+    response = page.request.get(base + "/api/v1/projects/" + project_id + "/" + endpoint,
+        headers={"Accept": "application/json", "X-Workspace-Id": workspace_id},
+        max_redirects=0, timeout=10000)
+    assert response.status == 200, f"Expected HTTP 200, got {response.status}"
     return response.json()
+
+def single_item(payload):
+    assert payload["total"] == len(payload["items"]) == 1
+    return payload["items"][0]
 
 def readiness(payload):
     assert payload["eligible"] is False
@@ -71,7 +86,18 @@ with sync_playwright() as pw:
         page.get_by_label("Адрес сайта", exact=True).fill(target_url)
         with page.expect_response(lambda r: r.url.startswith(base + "/api/v1/projects/") and r.url.endswith("/live-readiness") and r.request.method == "GET", timeout=20000) as ready_response:
             page.get_by_role("button", name="Создать проект", exact=True).click()
-        initial = reply(ready_response.value, 200)
+        expect(page.get_by_role("heading", name=project_name, exact=True)).to_be_visible(timeout=20000)
+        project = page.get_by_role("combobox", name="Проект", exact=True)
+        expect(project).to_be_visible()
+        created_option = project.locator("option").filter(has_text=re.compile(rf"^{re.escape(project_name)} · версия 1$"))
+        expect(created_option).to_have_count(1, timeout=20000)
+        project_id = created_option.get_attribute("value")
+        assert project_id is not None
+        expect(project).to_have_value(project_id)
+        assert re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", project_id)
+        project_api = base + "/api/v1/projects/" + project_id
+        assert_ui_reply(ready_response.value, 200, project_api + "/live-readiness")
+        initial = read_project(page, project_id, "live-readiness")
         blockers = readiness(initial)
         assert initial["scopeVersionId"] is None and initial["quotaPolicyRevision"] is None
         assert "SCOPE_VERSION_MISSING" in blockers
@@ -95,7 +121,9 @@ with sync_playwright() as pw:
             setup.get_by_label("Домен (имя хоста, без URL)", exact=True).fill(host)
             with page.expect_response(lambda r: r.url.startswith(base + "/api/v1/projects/") and r.url.endswith("/domain-claims") and r.request.method == "POST", timeout=20000) as claim_response:
                 create_button.click()
-            claim = reply(claim_response.value, 201)
+            assert_ui_reply(claim_response.value, 201, project_api + "/domain-claims")
+            expect(setup.get_by_role("heading", name=host, exact=True)).to_be_visible(timeout=20000)
+            claim = single_item(read_project(page, project_id, "domain-claims"))
             assert claim["host"] == host and claim["method"] == "DNS_TXT"
             assert claim["status"] == "PENDING" and claim["proofId"] is None and claim["productionEligible"] is False
             assert claim["challengeName"] == f"_adops-verify.{host}"
@@ -113,13 +141,16 @@ with sync_playwright() as pw:
             with page.expect_response(lambda r: r.url.startswith(base + "/api/v1/projects/") and r.url.endswith("/scope-versions") and r.request.method == "POST", timeout=20000) as scope_response:
                 with page.expect_response(lambda r: r.url.startswith(base + "/api/v1/projects/") and r.url.endswith("/live-readiness") and r.request.method == "GET", timeout=20000) as refreshed:
                     setup.get_by_role("button", name="Сохранить версию области", exact=True).click()
-            scope = reply(scope_response.value, 201)
+            assert_ui_reply(scope_response.value, 201, project_api + "/scope-versions")
+            assert_ui_reply(refreshed.value, 200, project_api + "/live-readiness")
+            expect(setup.get_by_role("heading", name="Версия области №1 · текущая", exact=True)).to_be_visible(timeout=20000)
+            scope = single_item(read_project(page, project_id, "scope-versions"))
             assert scope["version"] == 1 and scope["productionEligible"] is False
             assert scope["canonicalPolicyRevision"] == "scope-url-v1" and scope["quotaPolicyRevision"] == "s2a-fixed-v1"
             assert re.fullmatch(r"[0-9a-f]{64}", scope["scopeSha256"])
             assert scope["targets"] == [{"url": target_url, "claimId": claim["claimId"], "proofId": None}]
             assert scope["limits"] == {"maxRequests":10,"maxDnsQueries":10,"maxBodyBytes":1048576,"maxHeaderBytes":32768,"maxRedirects":3,"maxConcurrency":1,"totalTimeoutMs":30000}
-            after_scope = reply(refreshed.value, 200)
+            after_scope = read_project(page, project_id, "live-readiness")
             assert readiness(after_scope) >= mandatory_blockers | {"OWNERSHIP_UNVERIFIED"}
             assert after_scope["scopeVersionId"] == scope["scopeVersionId"]
             expect(setup.get_by_role("heading", name="Версия области №1 · текущая", exact=True)).to_be_visible(timeout=20000)
@@ -131,9 +162,12 @@ with sync_playwright() as pw:
             with page.expect_response(lambda r: r.url.startswith(base + "/api/v1/projects/") and r.url.endswith("/domain-claims/"+claim["claimId"]+"/revoke") and r.request.method == "POST", timeout=20000) as revoked_response:
                 with page.expect_response(lambda r: r.url.startswith(base + "/api/v1/projects/") and r.url.endswith("/live-readiness") and r.request.method == "GET", timeout=20000) as final_ready:
                     setup.get_by_role("button", name="Подтвердить отзыв", exact=True).click()
-            revoked = reply(revoked_response.value, 200)
+            assert_ui_reply(revoked_response.value, 200, project_api + "/domain-claims/" + claim["claimId"] + "/revoke")
+            assert_ui_reply(final_ready.value, 200, project_api + "/live-readiness")
+            expect(setup.get_by_text("Отозвано", exact=True)).to_be_visible(timeout=20000)
+            revoked = single_item(read_project(page, project_id, "domain-claims"))
             assert revoked["status"] == "REVOKED" and revoked["claimId"] == claim["claimId"] and revoked["proofId"] is None and revoked["productionEligible"] is False
-            final = reply(final_ready.value, 200)
+            final = read_project(page, project_id, "live-readiness")
             assert "SCOPE_PROOF_STALE" in readiness(final)
             assert final["scopeVersionId"] == scope["scopeVersionId"]
             expect(setup.get_by_text("Отозвано", exact=True)).to_be_visible(timeout=20000)
@@ -152,4 +186,5 @@ with sync_playwright() as pw:
             print("Browser S2a enabled: PASS (pending TXT, immutable scope, fixed limits, revoke+stale proof, real readiness false, 390px).")
     finally:
         browser.close()
+
 
