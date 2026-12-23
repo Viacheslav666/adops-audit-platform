@@ -1598,6 +1598,151 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/EmptyRequest'
+  /api/v1/projects/{id}/canonry-graph-connection:
+    get:
+      operationId: getCanonryGraphConnection
+      summary: Read masked admin binding readiness, no provider request
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CanonryGraphConnection'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/canonry-graph-imports:
+    get:
+      operationId: listCanonryGraphImports
+      summary: Read scoped latest 100 source imports and full total
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CanonryGraphImportList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+    post:
+      operationId: createCanonryGraphImport
+      summary: OWNER explicitly import retained graph from one exact existing Canonry run; never start scan. Stale preview
+        409 IMPORT_PREVIEW_STALE
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CanonryGraphImport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          description: Graph request exceeds 4096 bytes
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CanonryGraphImportCreate'
+  /api/v1/projects/{id}/canonry-graph-imports/{importId}:
+    get:
+      operationId: getCanonryGraphImport
+      summary: Read scoped exact source receipt
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ImportId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CanonryGraphImport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/canonry-graph-imports/{importId}/cancel:
+    post:
+      operationId: cancelCanonryGraphImport
+      summary: OWNER cancel; no retry or further read admission
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ImportId'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CanonryGraphImport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyRequest'
   /oauth2/authorization/adops:
     get:
       security: []
@@ -9345,6 +9490,20 @@ components:
         eight distinct shared acquisition roots, per-walk exact allowlist (no discovery), 32 GET, 64 wire
         DNS questions, 4 MiB aggregate body, 1 MiB per exchange, 120s per run, 30s per walk. Missing selected
         policies honest NO_DATA; M04 explicit empty pairs N/A if other acquisition root exists. Static policy applies only to first exact root response, no additional resource acquisition; all twenty-six static rules never PASS. Provider dependencies remain missing unless actual trusted evidence available.
+    CanonryGraphConnection: {"type":"object","additionalProperties":false,"required":["available","connectorId","configVersionId","providerProjectId","providerProjectName","expectedDomain","providerSiteKey","bindingRevision","sourceVersion","blockers"],"properties":{"available":{"type":"boolean"},"connectorId":{"anyOf":[{"type":"string","format":"uuid"},{"type":"null"}]},"configVersionId":{"anyOf":[{"type":"string","format":"uuid"},{"type":"null"}]},"providerProjectId":{"anyOf":[{"type":"string","pattern":"^[A-Za-z0-9_-]{1,128}$"},{"type":"null"}]},"providerProjectName":{"anyOf":[{"type":"string","pattern":"^[A-Za-z0-9_-]{1,128}$"},{"type":"null"}]},"expectedDomain":{"anyOf":[{"type":"string","maxLength":239},{"type":"null"}]},"providerSiteKey":{"anyOf":[{"type":"string","maxLength":239},{"type":"null"}]},"bindingRevision":{"anyOf":[{"type":"string","pattern":"^[0-9a-f]{64}$"},{"type":"null"}]},"sourceVersion":{"const":"v7.200.0"},"blockers":{"type":"array","items":{"type":"string"},"minItems":0,"maxItems":32}}}
+    CanonryGraphImportCreate: {"type":"object","additionalProperties":false,"required":["connectorId","configVersionId","providerProjectId","providerProjectName","expectedDomain","providerSiteKey","bindingRevision","providerRunId","confirmReadExisting"],"properties":{"connectorId":{"type":"string","format":"uuid"},"configVersionId":{"type":"string","format":"uuid"},"providerProjectId":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,128}$"},"providerProjectName":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,128}$"},"expectedDomain":{"type":"string","maxLength":239},"providerSiteKey":{"type":"string","maxLength":239},"bindingRevision":{"type":"string","pattern":"^[0-9a-f]{64}$"},"providerRunId":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,128}$","not":{"pattern":"^[Ll][Aa][Tt][Ee][Ss][Tt]$"}},"confirmReadExisting":{"const":true}}}
+    CanonryGraphImport: {"type":"object","additionalProperties":false,"required":["importId","projectId","connectorId","configVersionId","providerProjectId","providerProjectName","expectedDomain","providerSiteKey","bindingRevision","providerRunId","sourceVersion","status","createdAt","startedAt","finishedAt","reason","authorizesMetricPass","result"],"properties":{"importId":{"type":"string","format":"uuid"},"projectId":{"type":"string","format":"uuid"},"connectorId":{"type":"string","format":"uuid"},"configVersionId":{"type":"string","format":"uuid"},"providerProjectId":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,128}$"},"providerProjectName":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,128}$"},"expectedDomain":{"type":"string","maxLength":239},"providerSiteKey":{"type":"string","maxLength":239},"bindingRevision":{"type":"string","pattern":"^[0-9a-f]{64}$"},"providerRunId":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,128}$"},"sourceVersion":{"const":"v7.200.0"},"status":{"enum":["QUEUED","RUNNING","COMPLETED","FAILED","CANCELLED"]},"createdAt":{"type":"string","format":"date-time"},"startedAt":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}]},"finishedAt":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}]},"reason":{"anyOf":[{"type":"string"},{"type":"null"}]},"authorizesMetricPass":{"const":false},"result":{"anyOf":[{"$ref":"#/components/schemas/CanonryGraphReceipt"},{"type":"null"}]}}}
+    CanonryGraphImportList: {"type":"object","additionalProperties":false,"required":["items","total"],"properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/CanonryGraphImport"},"minItems":0,"maxItems":100},"total":{"type":"integer","minimum":0,"maximum":2147483647}}}
+    CanonryGraphReceipt: {"type":"object","additionalProperties":false,"required":["providerConfigRevision","runStatus","fetchedAt","observedAt","observationBasis","crawl","pagesCoverage","pages","edgesCoverage","templateDetection","edges","sources","normalizerRevision","normalizedSha256"],"properties":{"providerConfigRevision":{"type":"integer","minimum":0,"maximum":2147483647},"runStatus":{"enum":["COMPLETED","PARTIAL"]},"fetchedAt":{"type":"string","format":"date-time"},"observedAt":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}]},"observationBasis":{"enum":["SELECTED_RUN_CREATED_AT","UNKNOWN"]},"crawl":{"$ref":"#/components/schemas/CanonryGraphCrawl"},"pagesCoverage":{"$ref":"#/components/schemas/CanonryGraphCoverage"},"pages":{"type":"array","items":{"$ref":"#/components/schemas/CanonryGraphPage"},"minItems":0,"maxItems":500},"edgesCoverage":{"$ref":"#/components/schemas/CanonryGraphCoverage"},"templateDetection":{"enum":["APPLIED","APPLIED_PLACEMENT","APPLIED_PLACEMENT_WITH_UBIQUITY","APPLIED_PLACEMENT_PARTIAL","UNAVAILABLE_TOO_FEW_PAGES","UNAVAILABLE_LEGACY_SCAN"]},"edges":{"type":"array","items":{"$ref":"#/components/schemas/CanonryGraphEdge"},"minItems":0,"maxItems":1000},"sources":{"type":"array","items":{"$ref":"#/components/schemas/CanonryGraphSource"},"minItems":6,"maxItems":14},"normalizerRevision":{"const":"canonry-stored-graph-v1"},"normalizedSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}}}
+    CanonryGraphCrawl: {"type":"object","additionalProperties":false,"required":["complete","detailsAvailable","termination","rootUrlSha256","requestedRootUrlSha256","rootNodeSha256","versions","effectiveOptionsSha256","counts","inventory","siteRecorded","site","selectedDate"],"properties":{"complete":{"type":"boolean"},"detailsAvailable":{"const":true},"termination":{"anyOf":[{"enum":["COMPLETE","UNKNOWN","MAX_PAGES","MAX_EDGES","MAX_FETCHES","MAX_DURATION","MAX_BYTES","MAX_PAGE_BYTES","MAX_DEPTH","MAX_LINKS_PER_PAGE","MAX_QUERY_VARIANTS","MAX_SITEMAP_FANOUT","MAX_SITEMAP_URLS","ROOT_HOST_REDIRECT"]},{"type":"null"}]},"rootUrlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"requestedRootUrlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"rootNodeSha256":{"anyOf":[{"type":"string","pattern":"^[0-9a-f]{64}$"},{"type":"null"}]},"versions":{"$ref":"#/components/schemas/CanonryGraphVersions"},"effectiveOptionsSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"counts":{"$ref":"#/components/schemas/CanonryGraphCounts"},"inventory":{"anyOf":[{"$ref":"#/components/schemas/CanonryGraphInventory"},{"type":"null"}]},"siteRecorded":{"type":"boolean"},"site":{"anyOf":[{"$ref":"#/components/schemas/CanonryGraphSite"},{"type":"null"}]},"selectedDate":{"type":"string","format":"date"}}}
+    CanonryGraphVersions: {"type":"object","additionalProperties":false,"required":["crawlSchemaSha256","engineSha256","normalizationSha256","indexabilitySha256","linkScoreSha256"],"properties":{"crawlSchemaSha256":{"anyOf":[{"type":"string","pattern":"^[0-9a-f]{64}$"},{"type":"null"}]},"engineSha256":{"anyOf":[{"type":"string","pattern":"^[0-9a-f]{64}$"},{"type":"null"}]},"normalizationSha256":{"anyOf":[{"type":"string","pattern":"^[0-9a-f]{64}$"},{"type":"null"}]},"indexabilitySha256":{"anyOf":[{"type":"string","pattern":"^[0-9a-f]{64}$"},{"type":"null"}]},"linkScoreSha256":{"anyOf":[{"type":"string","pattern":"^[0-9a-f]{64}$"},{"type":"null"}]}}}
+    CanonryGraphCounts: {"type":"object","additionalProperties":false,"required":["pagesDiscovered","pagesFetched","pagesEligible","edges","internalLinks","findings"],"properties":{"pagesDiscovered":{"type":"integer","minimum":0,"maximum":2147483647},"pagesFetched":{"type":"integer","minimum":0,"maximum":2147483647},"pagesEligible":{"type":"integer","minimum":0,"maximum":2147483647},"edges":{"type":"integer","minimum":0,"maximum":2147483647},"internalLinks":{"anyOf":[{"type":"integer","minimum":0,"maximum":2147483647},{"type":"null"}]},"findings":{"type":"integer","minimum":0,"maximum":2147483647}}}
+    CanonryGraphInventory: {"type":"object","additionalProperties":false,"required":["total","eligible","excluded","urlVersions","urlVersionsNotFetched"],"properties":{"total":{"type":"integer","minimum":0,"maximum":2147483647},"eligible":{"type":"integer","minimum":0,"maximum":2147483647},"excluded":{"type":"integer","minimum":0,"maximum":2147483647},"urlVersions":{"anyOf":[{"type":"integer","minimum":0,"maximum":2147483647},{"type":"null"}]},"urlVersionsNotFetched":{"anyOf":[{"type":"integer","minimum":0,"maximum":2147483647},{"type":"null"}]}}}
+    CanonryGraphSite: {"type":"object","additionalProperties":false,"required":["rootUrlSha256","pages","pagesEligible","pagesAudited"],"properties":{"rootUrlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"pages":{"type":"integer","minimum":0,"maximum":2147483647},"pagesEligible":{"type":"integer","minimum":0,"maximum":2147483647},"pagesAudited":{"type":"integer","minimum":0,"maximum":2147483647}}}
+    CanonryGraphCoverage: {"type":"object","additionalProperties":false,"required":["state","total","returned"],"properties":{"state":{"enum":["COMPLETE_RETAINED","PARTIAL_LIMIT"]},"total":{"type":"integer","minimum":0,"maximum":2147483647},"returned":{"type":"integer","minimum":0,"maximum":2147483647}}}
+    CanonryGraphPage: {"type":"object","additionalProperties":false,"required":["ordinal","nodeKeySha256","urlSha256","pathSha256","parentPathSha256","pathDepth","hasQuery","finalUrlSha256","finalUrlSameDomain","canonicalUrlSha256","canonicalSameDomain","urlVersionOfSha256","urlVersionOfSameDomain","discoverySourceKnown","fetchStateKnown","httpStatus","indexabilityStateKnown","inventoryEligible","depth","inboundUniqueEdges","outboundUniqueEdges","inboundOccurrences","outboundOccurrences"],"properties":{"ordinal":{"type":"integer","minimum":1,"maximum":500},"nodeKeySha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"urlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"pathSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"parentPathSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"pathDepth":{"anyOf":[{"type":"integer","minimum":0,"maximum":8192},{"type":"null"}]},"hasQuery":{"type":"boolean"},"finalUrlSha256":{"anyOf":[{"type":"string","pattern":"^[0-9a-f]{64}$"},{"type":"null"}]},"finalUrlSameDomain":{"anyOf":[{"type":"boolean"},{"type":"null"}]},"canonicalUrlSha256":{"anyOf":[{"type":"string","pattern":"^[0-9a-f]{64}$"},{"type":"null"}]},"canonicalSameDomain":{"anyOf":[{"type":"boolean"},{"type":"null"}]},"urlVersionOfSha256":{"anyOf":[{"type":"string","pattern":"^[0-9a-f]{64}$"},{"type":"null"}]},"urlVersionOfSameDomain":{"anyOf":[{"type":"boolean"},{"type":"null"}]},"discoverySourceKnown":{"anyOf":[{"enum":["ROOT","SITEMAP","LINK","CRAWL"]},{"type":"null"}]},"fetchStateKnown":{"anyOf":[{"enum":["DISCOVERED","ROBOTS_BLOCKED","HTML","REDIRECT","NON_HTML","FETCH_ERROR"]},{"type":"null"}]},"httpStatus":{"anyOf":[{"type":"integer","minimum":200,"maximum":599},{"type":"null"}]},"indexabilityStateKnown":{"anyOf":[{"enum":["INDEXABLE","NOINDEX","BLOCKED","UNKNOWN"]},{"type":"null"}]},"inventoryEligible":{"type":"boolean"},"depth":{"anyOf":[{"type":"integer","minimum":0,"maximum":2147483647},{"type":"null"}]},"inboundUniqueEdges":{"type":"integer","minimum":0,"maximum":2147483647},"outboundUniqueEdges":{"type":"integer","minimum":0,"maximum":2147483647},"inboundOccurrences":{"type":"integer","minimum":0,"maximum":2147483647},"outboundOccurrences":{"type":"integer","minimum":0,"maximum":2147483647}}}
+    CanonryGraphEdge: {"type":"object","additionalProperties":false,"required":["ordinal","edgeKeySha256","sourceNodeKeySha256","sourceUrlSha256","targetNodeKeySha256","targetUrlSha256","relation","internal","followable","occurrences","followableOccurrences","nofollowOccurrences","anchorSamplesCount","isTemplate","templateRatio","templateSource","placementCounts"],"properties":{"ordinal":{"type":"integer","minimum":1,"maximum":1000},"edgeKeySha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"sourceNodeKeySha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"sourceUrlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"targetNodeKeySha256":{"anyOf":[{"type":"string","pattern":"^[0-9a-f]{64}$"},{"type":"null"}]},"targetUrlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"relation":{"enum":["ANCHOR","REDIRECT","CANONICAL","LEGACY_LINK","UNKNOWN"]},"internal":{"const":true},"followable":{"const":true},"occurrences":{"type":"integer","minimum":1,"maximum":2147483647},"followableOccurrences":{"type":"integer","minimum":0,"maximum":2147483647},"nofollowOccurrences":{"type":"integer","minimum":0,"maximum":2147483647},"anchorSamplesCount":{"type":"integer","minimum":0,"maximum":1000},"isTemplate":{"anyOf":[{"type":"boolean"},{"type":"null"}]},"templateRatio":{"anyOf":[{"type":"number","minimum":0,"maximum":1},{"type":"null"}]},"templateSource":{"enum":["PLACEMENT","UBIQUITY","UNMEASURED"]},"placementCounts":{"anyOf":[{"type":"object","additionalProperties":false,"required":["navigation","content","unknown"],"properties":{"navigation":{"type":"integer","minimum":0,"maximum":2147483647},"content":{"type":"integer","minimum":0,"maximum":2147483647},"unknown":{"type":"integer","minimum":0,"maximum":2147483647}}},{"type":"null"}]}}}
+    CanonryGraphSource: {"type":"object","additionalProperties":false,"required":["endpoint","requestSha256","rawResponseSha256","rawResponseBytes","fetchedAt"],"properties":{"endpoint":{"enum":["PROJECT","CRAWL","PAGES","EDGES","CRAWL_RECHECK","PROJECT_RECHECK"]},"requestSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"rawResponseSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"rawResponseBytes":{"type":"integer","minimum":1,"maximum":1048576},"fetchedAt":{"type":"string","format":"date-time"}}}
   parameters:
     WorkspaceId:
       name: X-Workspace-Id

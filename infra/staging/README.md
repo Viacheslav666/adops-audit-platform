@@ -71,3 +71,7 @@ After V024, reconcile exact stage grants. No new tables or provider routes, immu
 
 ### S2h V026 static structure evidence v5
 Apply V026 after V025 as owner, then reconcile exact staging head and version-pinned grants. Two new append-only structure evidence/link tables SELECT/INSERT only; no mutable privileges. V5 exact committed first DIAL, active target jobs, typed counters/digest and frozen policy; exact aggregate all informative roots, known M22 failure only explicit unambiguous supported mismatch. Shared budgets unchanged, no extra requests, no raw links/anchors/styles/HTML. V1–V4 history preserved; ordinary staging v5 default OFF, explicit separate S5b descriptor required for any approved egress. No deployment authorized.
+
+### S3i V027 Canonry stored graph
+
+Apply V027 after V026 as owner; reconcile exact staging head, FORCE RLS and version-pinned runtime grants. Separate tenant-scoped read-existing graph import, ordered admission/completion receipts and immutable normalized result, with current owner/config/site binding. Ordinary staging remains offline; CANONRY_GRAPH requires separate reviewed S5b descriptor and admin-pinned current config UUID. No graph discovery or fresh crawl, no raw URLs/anchor text/cursors/bodies, no rule score or absence inference. No new 184-rule path or deployment authorization.

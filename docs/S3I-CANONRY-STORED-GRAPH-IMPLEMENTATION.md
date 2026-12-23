@@ -22,3 +22,11 @@ Source files and test SHA manifest:
 - `adops-domain/src/test/java/ru/adops/domain/http/transport/CanonryGraphPinnedHttp11Test.java`: 63ee28ef38559241ceb7b37dd60a5075009ada03
 
 Primary upstream tag: [Canonry API routes](https://github.com/Canonry/canonry/blob/v7.200.0/packages/api-routes/src/technical-aeo.ts), [typed contracts](https://github.com/Canonry/canonry/blob/v7.200.0/packages/contracts/src/technical-aeo.ts), [operation access](https://github.com/Canonry/canonry/blob/v7.200.0/packages/contracts/src/operation-access.ts). Public source semantics pinned, no inference from newer docs.
+
+## Additional public test-only workflow fixture
+
+For the PostgreSQL workflow/role harness, a separate local graph TLS lab and generic exact six-read fixture were added without touching S3b. `CanonryGraphWorkflowFixtureTest` exercised **all six physical mapped loopback TLS requests** through the actual graph connector + pinned app/domain transports, exact paths, pin, certificate, Bearer and six pre-dial callbacks; combined **19/19 tests passed**. No real provider requests.
+
+- `adops-api/src/test/java/ru/adops/domain/http/transport/CanonryGraphWorkflowTlsLab.java`: 5435691855f847c076f4334f6f9bedf096c93cbe
+- `adops-api/src/test/java/ru/adops/app/connector/canonry/CanonryGraphWorkflowFixture.java`: cce2530d59de6e09ad0efdee999935c6743453c9
+- `adops-api/src/test/java/ru/adops/app/connector/canonry/CanonryGraphWorkflowFixtureTest.java`: 2cd29a62b802d58e22f58ab2af2acedfb59c9e7f
