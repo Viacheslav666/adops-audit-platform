@@ -197,6 +197,10 @@ jobs:
         env:
           ADOPS_V4_UI_MOCK: fixture
         run: python scripts/browser_smoke_s2g_fixture.py
+      - name: S2h static v5 positive UI fixture (synthetic exact policy and facts)
+        env:
+          ADOPS_V5_UI_MOCK: fixture
+        run: python scripts/browser_smoke_s2h_fixture.py
       - name: Save synthetic S2c browser smoke screenshot
         if: success()
         uses: actions/upload-artifact@v4

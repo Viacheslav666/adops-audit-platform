@@ -14,10 +14,11 @@ export type DashboardSnapshotV2=Omit<DashboardSnapshotV1,'schemaVersion'>&{schem
 export type DashboardSnapshotV3=Omit<DashboardSnapshotV1,'schemaVersion'>&{schemaVersion:'adops-dashboard-v3';canonry:{import:CanonryImport}|null;openseo:{import:OpenSeoImport}|null;elmo:{import:ElmoImport}|null};
 export type DashboardSnapshotV4=Omit<DashboardSnapshotV3,'schemaVersion'>&{schemaVersion:'adops-dashboard-v4'};
 export type DashboardSnapshotV5=Omit<DashboardSnapshotV4,'schemaVersion'>&{schemaVersion:'adops-dashboard-v5'};
-export type DashboardSnapshot=DashboardSnapshotV1|DashboardSnapshotV2|DashboardSnapshotV3|DashboardSnapshotV4|DashboardSnapshotV5;
+export type DashboardSnapshotV6=Omit<DashboardSnapshotV5,'schemaVersion'>&{schemaVersion:'adops-dashboard-v6'};
+export type DashboardSnapshot=DashboardSnapshotV1|DashboardSnapshotV2|DashboardSnapshotV3|DashboardSnapshotV4|DashboardSnapshotV5|DashboardSnapshotV6;
 export const selectedCanonry=(snapshot:DashboardSnapshot)=>snapshot.schemaVersion==='adops-dashboard-v1'?null:snapshot.canonry?.import??null;
-export const selectedOpenSeo=(snapshot:DashboardSnapshot)=>(snapshot.schemaVersion==='adops-dashboard-v3'||snapshot.schemaVersion==='adops-dashboard-v4'||snapshot.schemaVersion==='adops-dashboard-v5')?snapshot.openseo?.import??null:null;
-export const selectedElmo=(snapshot:DashboardSnapshot)=>(snapshot.schemaVersion==='adops-dashboard-v3'||snapshot.schemaVersion==='adops-dashboard-v4'||snapshot.schemaVersion==='adops-dashboard-v5')?snapshot.elmo?.import??null:null;
+export const selectedOpenSeo=(snapshot:DashboardSnapshot)=>(snapshot.schemaVersion==='adops-dashboard-v3'||snapshot.schemaVersion==='adops-dashboard-v4'||snapshot.schemaVersion==='adops-dashboard-v5'||snapshot.schemaVersion==='adops-dashboard-v6')?snapshot.openseo?.import??null:null;
+export const selectedElmo=(snapshot:DashboardSnapshot)=>(snapshot.schemaVersion==='adops-dashboard-v3'||snapshot.schemaVersion==='adops-dashboard-v4'||snapshot.schemaVersion==='adops-dashboard-v5'||snapshot.schemaVersion==='adops-dashboard-v6')?snapshot.elmo?.import??null:null;
 export type Finding=
  {id:string;source:'LIVE_HTTP_ONLY';ruleId:string;title:string;level:string;status:string;complete:boolean|null;reasonCodes:string[];missingSources:string[];evidenceIds:string[]}|
  {id:string;source:'CRAWLSEO';issue:Issue;title:string;level:string;status:string;ordinal:number}|
@@ -51,6 +52,7 @@ export function assembleDashboard(projectId:string,rules:readonly Rule[],live:Da
  // Snapshot contains only strict parsed public DTOs. Copy/freeze once; UI filters never
  // mutate source data or synthesize new observations. Nothing is written to the server.
  const v1:DashboardSnapshotV1={schemaVersion:'adops-dashboard-v1',projectId,assembledAt,live:validatedLive,crawlseo:validatedImport?{import:validatedImport}:null,catalogVersion:expectedVersion,comparison};
+ if(validatedLive?.run.quotaRevision==='live-http-audit-v5')return freeze<DashboardSnapshotV6>({...v1,schemaVersion:'adops-dashboard-v6',canonry:validatedCanonry?{import:validatedCanonry}:null,openseo:validatedOpenSeo?{import:validatedOpenSeo}:null,elmo:validatedElmo?{import:validatedElmo}:null});
  if(validatedLive?.run.quotaRevision==='live-http-audit-v4')return freeze<DashboardSnapshotV5>({...v1,schemaVersion:'adops-dashboard-v5',canonry:validatedCanonry?{import:validatedCanonry}:null,openseo:validatedOpenSeo?{import:validatedOpenSeo}:null,elmo:validatedElmo?{import:validatedElmo}:null});
  if(validatedLive?.run.quotaRevision==='live-http-audit-v3')return freeze<DashboardSnapshotV4>({...v1,schemaVersion:'adops-dashboard-v4',canonry:validatedCanonry?{import:validatedCanonry}:null,openseo:validatedOpenSeo?{import:validatedOpenSeo}:null,elmo:validatedElmo?{import:validatedElmo}:null});
  if(validatedOpenSeo||validatedElmo)return freeze<DashboardSnapshotV3>({...v1,schemaVersion:'adops-dashboard-v3',canonry:validatedCanonry?{import:validatedCanonry}:null,openseo:validatedOpenSeo?{import:validatedOpenSeo}:null,elmo:validatedElmo?{import:validatedElmo}:null});

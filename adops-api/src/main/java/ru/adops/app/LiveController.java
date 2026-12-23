@@ -36,6 +36,8 @@ class LiveController {
     V2Preview previewV3(@RequestHeader(name=W,required=false) String w,@PathVariable UUID id,@PathVariable UUID draftId,@RequestBody V3PreviewRequest body,Authentication auth){return service.previewV3(ws(w),id,draftId,auth.getName(),body);}
     @PostMapping("/audit-drafts/{draftId}/live-preview-v4")
     V2Preview previewV4(@RequestHeader(name=W,required=false) String w,@PathVariable UUID id,@PathVariable UUID draftId,@RequestBody V4PreviewRequest body,Authentication auth){return service.previewV4(ws(w),id,draftId,auth.getName(),body);}
+    @PostMapping("/audit-drafts/{draftId}/live-preview-v5")
+    V2Preview previewV5(@RequestHeader(name=W,required=false) String w,@PathVariable UUID id,@PathVariable UUID draftId,@RequestBody V5PreviewRequest body,Authentication auth){return service.previewV5(ws(w),id,draftId,auth.getName(),body);}
     @GetMapping("/live-consents")
     Items<Consent> consents(@RequestHeader(name=W,required=false) String w,@PathVariable UUID id,Authentication auth){return service.consents(ws(w),id,auth.getName());}
     @PostMapping("/live-consents") @ResponseStatus(HttpStatus.CREATED)
