@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: AdOps Audit Platform
-  version: 0.10.0-s3c
+  version: 0.11.0-s3d
   description: Dev/test form-login and explicit staging-only OIDC/PLAN_ONLY. In dev/test the gated synthetic
-    and controlled HTTP/import pilots remain separate; stored CrawlSEO, Canonry and OpenSEO reads. Staging
-    forbids fixture, scope, real DNS/HTTP and all provider execution. Read-only S4b dashboard. No production
-    deployment.
+    and controlled HTTP/import pilots remain separate; stored CrawlSEO, Canonry, OpenSEO and Elmo reads.
+    Staging forbids fixture, scope, real DNS/HTTP and all provider execution. Read-only S4b dashboard.
+    No production deployment.
 servers:
 - url: /
 security:
@@ -1664,6 +1664,149 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OpenSeoImport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyRequest'
+  /api/v1/projects/{id}/elmo-connection:
+    get:
+      operationId: getElmoConnection
+      summary: Read masked admin binding readiness, no provider request
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ElmoConnection'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/elmo-imports:
+    get:
+      operationId: listElmoImports
+      summary: Read scoped latest 100 source imports and full total
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ElmoImportList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+    post:
+      operationId: createElmoImport
+      summary: OWNER explicitly import one exact stored Elmo run; never generate an answer or start tracking.
+        Stale preview 409 IMPORT_PREVIEW_STALE
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ElmoImport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ElmoImportCreate'
+  /api/v1/projects/{id}/elmo-imports/{importId}:
+    get:
+      operationId: getElmoImport
+      summary: Read scoped exact source receipt
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ImportId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ElmoImport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/elmo-imports/{importId}/cancel:
+    post:
+      operationId: cancelElmoImport
+      summary: OWNER cancel; no retry or further read admission
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ImportId'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ElmoImport'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -5912,6 +6055,482 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/OpenSeoImport'
+          minItems: 0
+          maxItems: 100
+        total:
+          type: integer
+          minimum: 0
+    ElmoConnection:
+      type: object
+      additionalProperties: false
+      required:
+      - available
+      - connectorId
+      - configVersionId
+      - providerOrganizationId
+      - providerBrandId
+      - providerPromptId
+      - expectedDomain
+      - bindingRevision
+      - sourceVersion
+      - blockers
+      properties:
+        available:
+          type: boolean
+        connectorId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        configVersionId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        providerOrganizationId:
+          anyOf:
+          - type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          - type: 'null'
+        providerBrandId:
+          anyOf:
+          - type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          - type: 'null'
+        providerPromptId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        expectedDomain:
+          anyOf:
+          - type: string
+            maxLength: 239
+          - type: 'null'
+        bindingRevision:
+          anyOf:
+          - type: string
+            pattern: ^[0-9a-f]{64}$
+          - type: 'null'
+        sourceVersion:
+          const: v0.8.2
+        blockers:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          minItems: 0
+          maxItems: 32
+          uniqueItems: true
+    ElmoImportCreate:
+      type: object
+      additionalProperties: false
+      required:
+      - connectorId
+      - configVersionId
+      - providerOrganizationId
+      - providerBrandId
+      - providerPromptId
+      - expectedDomain
+      - bindingRevision
+      - providerRunId
+      - confirmReadExisting
+      properties:
+        connectorId:
+          type: string
+          format: uuid
+        configVersionId:
+          type: string
+          format: uuid
+        providerOrganizationId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,128}$
+        providerBrandId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,128}$
+        providerPromptId:
+          type: string
+          format: uuid
+        expectedDomain:
+          type: string
+          maxLength: 239
+        bindingRevision:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        providerRunId:
+          type: string
+          format: uuid
+        confirmReadExisting:
+          const: true
+    ElmoAssessment:
+      type: object
+      additionalProperties: false
+      required:
+      - mentioned
+      - probability
+      - sentiment
+      - position
+      - mentionCount
+      properties:
+        mentioned:
+          type: boolean
+        probability:
+          type: number
+          minimum: 0
+          maximum: 1
+        sentiment:
+          enum:
+          - null
+          - POSITIVE
+          - NEUTRAL
+          - NEGATIVE
+          - MIXED
+        position:
+          anyOf:
+          - type: integer
+            minimum: 1
+            maximum: 2147483647
+          - type: 'null'
+        mentionCount:
+          anyOf:
+          - type: integer
+            minimum: 1
+            maximum: 2147483647
+          - type: 'null'
+    ElmoCompetitorAssessment:
+      type: object
+      additionalProperties: false
+      required:
+      - nameSha256
+      - assessment
+      properties:
+        nameSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        assessment:
+          $ref: '#/components/schemas/ElmoAssessment'
+    ElmoCitation:
+      type: object
+      additionalProperties: false
+      required:
+      - urlSha256
+      - domainSha256
+      - sameDomain
+      - citationIndex
+      - titlePresent
+      properties:
+        urlSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        domainSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        sameDomain:
+          type: boolean
+        citationIndex:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+        titlePresent:
+          type: boolean
+    ElmoSourceEvidence:
+      type: object
+      additionalProperties: false
+      required:
+      - endpoint
+      - requestSha256
+      - rawResponseSha256
+      - rawResponseBytes
+      - fetchedAt
+      properties:
+        endpoint:
+          enum:
+          - ME
+          - BRAND
+          - RUN
+          - BRAND_RECHECK
+        requestSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        rawResponseSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        rawResponseBytes:
+          type: integer
+          minimum: 1
+          maximum: 1048576
+        fetchedAt:
+          type: string
+          format: date-time
+    ElmoObservation:
+      type: object
+      additionalProperties: false
+      required:
+      - providerRunId
+      - observedAt
+      - ageSeconds
+      - model
+      - modelSha256
+      - provider
+      - providerSha256
+      - webSearchEnabled
+      - country
+      - brandMentioned
+      - competitorsMentionedSha256
+      - judgeState
+      - brandAssessment
+      - competitorAssessments
+      - answerState
+      - answerSha256
+      - answerChars
+      - webQueriesSha256
+      - citations
+      properties:
+        providerRunId:
+          type: string
+          format: uuid
+        observedAt:
+          type: string
+          format: date-time
+        ageSeconds:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        model:
+          enum:
+          - null
+          - chatgpt
+          - claude
+          - google-ai-mode
+          - google-ai-overview
+          - gemini
+          - copilot
+          - bing-ai-mode
+          - perplexity
+          - grok
+          - mistral
+          - deepseek
+          - kimi
+          - qwen
+          - glm
+          - meta
+        modelSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        provider:
+          enum:
+          - null
+          - searchapi
+          - olostep
+          - brightdata
+          - oxylabs
+          - cloro
+          - openai-api
+          - anthropic-api
+          - mistral-api
+          - gemini-api
+          - zai-api
+          - dataforseo
+          - openrouter
+          - stub
+        providerSha256:
+          anyOf:
+          - type: string
+            pattern: ^[0-9a-f]{64}$
+          - type: 'null'
+        webSearchEnabled:
+          type: boolean
+        country:
+          anyOf:
+          - type: string
+            pattern: ^[A-Z]{2}$
+          - type: 'null'
+        brandMentioned:
+          type: boolean
+        competitorsMentionedSha256:
+          type: array
+          items:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+          minItems: 0
+          maxItems: 500
+        judgeState:
+          enum:
+          - RETAINED_EXPERIMENTAL
+          - UNAVAILABLE_LEGACY
+        brandAssessment:
+          anyOf:
+          - $ref: '#/components/schemas/ElmoAssessment'
+          - type: 'null'
+        competitorAssessments:
+          type: array
+          items:
+            $ref: '#/components/schemas/ElmoCompetitorAssessment'
+          minItems: 0
+          maxItems: 500
+        answerState:
+          enum:
+          - TEXT_RETAINED
+          - NO_EXTRACTED_TEXT
+        answerSha256:
+          anyOf:
+          - type: string
+            pattern: ^[0-9a-f]{64}$
+          - type: 'null'
+        answerChars:
+          anyOf:
+          - type: integer
+            minimum: 0
+            maximum: 524288
+          - type: 'null'
+        webQueriesSha256:
+          type: array
+          items:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+          minItems: 0
+          maxItems: 500
+        citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/ElmoCitation'
+          minItems: 0
+          maxItems: 1000
+    ElmoReceipt:
+      type: object
+      additionalProperties: false
+      required:
+      - observation
+      - sources
+      - normalizerRevision
+      - historicalBrandDomainVerified
+      - sampleCoverageKnown
+      - language
+      properties:
+        observation:
+          $ref: '#/components/schemas/ElmoObservation'
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/ElmoSourceEvidence'
+          minItems: 4
+          maxItems: 4
+        normalizerRevision:
+          const: elmo-run-v2-relative-sha
+        historicalBrandDomainVerified:
+          const: false
+        sampleCoverageKnown:
+          const: false
+        language:
+          type: 'null'
+      description: One historical provider observation, no population denominator or historical domain
+        proof. Current brand binding checked before/after. Known model/provider names must match SHA,
+        unknown names hash-only; missing values null. Provider mention/judge are evidence, not truth.
+        No raw answer, URL, competitor name or query; answer TEXT_RETAINED describes source extraction,
+        AdOps retains only SHA/length. Four ordered reads ME/BRAND/RUN/BRAND_RECHECK. requestSha256 is
+        SHA256 of UTF-8 GET plus space plus exact origin-relative path; full origin independently frozen
+        in binding revision and checked by transport.
+    ElmoImport:
+      type: object
+      additionalProperties: false
+      required:
+      - importId
+      - projectId
+      - connectorId
+      - configVersionId
+      - providerOrganizationId
+      - providerBrandId
+      - providerPromptId
+      - expectedDomain
+      - bindingRevision
+      - providerRunId
+      - sourceVersion
+      - status
+      - createdAt
+      - startedAt
+      - finishedAt
+      - reason
+      - authorizesMetricPass
+      - result
+      properties:
+        importId:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        connectorId:
+          type: string
+          format: uuid
+        configVersionId:
+          type: string
+          format: uuid
+        providerOrganizationId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,128}$
+        providerBrandId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,128}$
+        providerPromptId:
+          type: string
+          format: uuid
+        expectedDomain:
+          type: string
+          maxLength: 239
+        bindingRevision:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        providerRunId:
+          type: string
+          format: uuid
+        sourceVersion:
+          const: v0.8.2
+        status:
+          enum:
+          - QUEUED
+          - RUNNING
+          - COMPLETED
+          - FAILED
+          - CANCELLED
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        finishedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        reason:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+        authorizesMetricPass:
+          const: false
+        result:
+          anyOf:
+          - $ref: '#/components/schemas/ElmoReceipt'
+          - type: 'null'
+      description: Durable exact historical import only, result present only local COMPLETED. Explicit
+        OWNER confirmation, exact config/domain/binding revision for new key, exact historical replay
+        before gate, one active/project, 10/hour, 1000 history; no retry on ambiguity or generation of
+        a new answer.
+    ElmoImportList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ElmoImport'
           minItems: 0
           maxItems: 100
         total:

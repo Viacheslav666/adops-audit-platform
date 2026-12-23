@@ -85,6 +85,9 @@ services:
       ADOPS_OPENSEO_ENABLED: "false"
       ADOPS_OPENSEO_WORKER_ENABLED: "false"
       ADOPS_OPENSEO_EGRESS_APPROVED: "false"
+      ADOPS_ELMO_ENABLED: "false"
+      ADOPS_ELMO_WORKER_ENABLED: "false"
+      ADOPS_ELMO_EGRESS_APPROVED: "false"
       ADOPS_CATALOG_PATH: /app/catalog/rules.json
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=65.0
     secrets:

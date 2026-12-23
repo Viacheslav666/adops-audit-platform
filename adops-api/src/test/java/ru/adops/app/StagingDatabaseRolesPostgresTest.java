@@ -47,9 +47,9 @@ class StagingDatabaseRolesPostgresTest {
         admin.execute("ALTER ROLE adops_migrator PASSWORD 'fixture-only-test-password'");admin.execute("ALTER ROLE adops_runtime PASSWORD 'fixture-only-test-password'");
         migratorSource=source(stageUrl,"adops_migrator",PASSWORD);runtimeSource=source(stageUrl,"adops_runtime",PASSWORD);
         DataSource ownerSource=new AbstractDataSource(){public Connection getConnection()throws SQLException{return setOwner(migratorSource.getConnection());}public Connection getConnection(String u,String p)throws SQLException{return setOwner(migratorSource.getConnection(u,p));}};
-        Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("13").load().migrate();owner=new JdbcTemplate(ownerSource);
+        Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("15").load().migrate();owner=new JdbcTemplate(ownerSource);
         assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
-        Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("15").load().migrate();
+        Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("16").load().migrate();
         owner.update("INSERT INTO catalog_version(version,source_sha256,rule_count) VALUES('2026-12-23-v1',?,184)",HASH);
         owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','M-08',8,'AUTO','UNIMPLEMENTED','{\"id\":\"M-08\",\"mode\":\"AUTO\",\"readiness\":\"UNIMPLEMENTED\"}')");
         // Run exact grant script twice to confirm repeatable privilege reconciliation.
@@ -72,7 +72,7 @@ class StagingDatabaseRolesPostgresTest {
         assertTrue(runtime.queryForObject("SELECT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication FROM pg_roles WHERE rolname=current_user",Boolean.class));
         assertFalse(runtime.queryForObject("SELECT pg_has_role(current_user,'adops_owner','MEMBER')",Boolean.class));assertFalse(runtime.queryForObject("SELECT has_schema_privilege(current_user,'public','CREATE') OR has_database_privilege(current_user,current_database(),'CREATE,TEMP')",Boolean.class));
         assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles r ON r.oid=c.relowner WHERE n.nspname='public' AND c.relkind='r' AND r.rolname<>'adops_owner'",Integer.class));
-        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[123]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(14,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
+        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[123]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(15,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
         for(String sql:List.of("CREATE TABLE public.forbidden(id int)","CREATE TEMP TABLE forbidden(id int)","CREATE SCHEMA forbidden","CREATE ROLE forbidden","SET ROLE adops_owner","ALTER TABLE s1_workspace DISABLE ROW LEVEL SECURITY","TRUNCATE s1_workspace","DELETE FROM catalog_rule","INSERT INTO catalog_version(version,source_sha256,rule_count) VALUES('bad','"+HASH+"',184)"))assertThrows(DataAccessException.class,()->runtime.execute(sql),sql);
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("INSERT INTO s1_member(workspace_id,principal,role) VALUES(?,?,'OWNER')",ws1,"oidc:"+HASH)));
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("UPDATE s1_member SET role='OWNER' WHERE principal=?",principal)));
@@ -113,6 +113,28 @@ class StagingDatabaseRolesPostgresTest {
         for(String sql:List.of("ALTER TABLE s3_openseo_import DISABLE ROW LEVEL SECURITY","TRUNCATE s3_openseo_result","DELETE FROM s3_openseo_import","UPDATE s3_openseo_import SET expected_domain='other.invalid'","UPDATE s3_openseo_intent SET page=2","UPDATE s3_openseo_response SET raw_response_bytes=0","UPDATE s3_openseo_result SET authorizes_metric_pass=true"))
             assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update(sql)),sql);
     }
+    @Test void elmoV016RuntimePrivilegesAndScopedDurableWrites(){
+        UUID project=UUID.randomUUID(),config=UUID.randomUUID();in(ws1,()->{runtime.update("INSERT INTO s1_project(workspace_id,id,name) VALUES(?,?,'Elmo Stage project')",ws1,project);runtime.update("INSERT INTO s1_config(workspace_id,project_id,id,version,payload) VALUES(?,?,?,1,'{\"siteUrl\":\"https://example.com/\"}')",ws1,project,config);runtime.update("UPDATE s1_project SET current_config_id=? WHERE workspace_id=? AND id=?",config,ws1,project);return true;});
+        var manager=new DataSourceTransactionManager(runtimeSource);var repo=new ElmoImportRepository(runtime,new ObjectMapper(),manager);
+        var b=new ru.adops.app.connector.elmo.ElmoConnector.Binding(ws1,project,UUID.randomUUID(),URI.create("https://elmo.internal:8443"),"lab-ref",ru.adops.app.connector.elmo.ElmoConnector.VERSION,"org1","brand1",ru.adops.app.connector.elmo.ElmoWorkflowFixture.promptId(),"example.com");
+        var queued=repo.create(b,HASH,principal,ru.adops.app.connector.elmo.ElmoWorkflowFixture.runId(),UUID.randomUUID().toString(),config,b.providerOrganizationId(),b.providerBrandId(),b.providerPromptId(),b.expectedDomain(),HASH);
+        var claim=repo.claim(b,HASH).orElseThrow();
+        // Internal test fixture only, no staging gate activation/network. Durable repository runs under exact restricted runtime role.
+        var connector=new ru.adops.app.connector.elmo.ElmoConnector(b,request->{
+            var intent=repo.reserveRead(claim,b,HASH,request);assertTrue(intent.allowed());assertTrue(intent.newlyIssued());
+            var reply=ru.adops.app.connector.elmo.ElmoWorkflowFixture.response(request);
+            assertTrue(repo.completeRead(claim,intent.intentId(),b,HASH,"COMPLETE",FixtureRegistry.sha(reply.body()),reply.body().length,reply.fetchedAt()));return reply;
+        },java.time.Clock.systemUTC());
+        var receipt=connector.importExisting(new ru.adops.app.connector.elmo.ElmoConnector.Request(ws1,project,b.connectorId(),queued.id(),ru.adops.app.connector.elmo.ElmoWorkflowFixture.runId()));
+        assertTrue(repo.finish(claim,b,HASH,receipt));assertEquals("COMPLETED",repo.get(ws1,project,queued.id(),principal).orElseThrow().run().status());
+        assertEquals(4,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3_elmo_intent WHERE import_id=?",Integer.class,queued.id())));
+        assertEquals(4,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3_elmo_response WHERE import_id=?",Integer.class,queued.id())));
+        assertEquals(1,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3_elmo_result WHERE import_id=?",Integer.class,queued.id())));
+        assertEquals(0,in(ws2,()->runtime.queryForObject("SELECT count(*)::int FROM s3_elmo_import WHERE id=?",Integer.class,queued.id())));
+        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM s3_elmo_import",Integer.class));
+        for(String sql:List.of("ALTER TABLE s3_elmo_import DISABLE ROW LEVEL SECURITY","TRUNCATE s3_elmo_result","DELETE FROM s3_elmo_import","UPDATE s3_elmo_import SET expected_domain='other.invalid'","UPDATE s3_elmo_intent SET sequence=2","UPDATE s3_elmo_response SET raw_response_bytes=0","UPDATE s3_elmo_result SET authorizes_metric_pass=true"))
+            assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update(sql)),sql);
+    }
     @Test void exactVersionAndOpenSeoColumnGrantDriftFailsStartup(){
         var guard=new StagingDatabaseRoleGuard(runtime);guard.verify();
         // Disposable DB only: simulate an unexpected version set with unchanged count/min/max.
@@ -120,6 +142,8 @@ class StagingDatabaseRolesPostgresTest {
         try{assertThrows(IllegalStateException.class,guard::verify);}finally{owner.update("UPDATE flyway_schema_history SET version='012' WHERE version='014'");}
         owner.execute("GRANT UPDATE(expected_domain) ON s3_openseo_import TO adops_runtime");
         try{assertThrows(IllegalStateException.class,guard::verify);}finally{owner.execute("REVOKE UPDATE(expected_domain) ON s3_openseo_import FROM adops_runtime");}
+        owner.execute("GRANT UPDATE(provider_brand_id) ON s3_elmo_import TO adops_runtime");
+        try{assertThrows(IllegalStateException.class,guard::verify);}finally{owner.execute("REVOKE UPDATE(provider_brand_id) ON s3_elmo_import FROM adops_runtime");}
         guard.verify();
     }
 }
