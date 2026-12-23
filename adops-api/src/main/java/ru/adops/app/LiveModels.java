@@ -1,0 +1,33 @@
+package ru.adops.app;
+
+import com.fasterxml.jackson.annotation.JsonAnySetter;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.time.Instant;
+import java.util.*;
+
+final class LiveModels {
+    private LiveModels(){}
+    record Capability(boolean dnsVerificationAvailable,boolean liveHttpAvailable,List<String> blockers,List<String> supportedRuleIds){}
+    record ControlledProof(UUID attemptId,Instant observedAt,Instant validUntil,String source,String receiptSha256,String status,boolean productionEligible){}
+    record PreviewRequest(String missingUrl,Boolean confirmKnownMissing){
+        @JsonAnySetter void unknown(String field,JsonNode ignored){throw new IllegalArgumentException("Unexpected preview field");}
+    }
+    record Proof(UUID claimId,UUID attemptId,Instant validUntil,String receiptSha256){}
+    record Preview(UUID previewId,String previewSha256,UUID draftId,UUID scopeVersionId,String scopeSha256,UUID configVersionId,
+        String catalogVersionId,List<String> ruleIds,List<String> supportedRuleIds,List<String> unsupportedRuleIds,List<String> targets,
+        String missingUrl,List<Proof> proofs,ScopeModels.Limits limits,int expectedMaxRequests,int expectedMaxDnsQueries,
+        Instant expiresAt,boolean eligible,List<String> blockers,long estimatedMaxCost,String currency){}
+    record Approve(UUID previewId,String previewSha256){
+        @JsonAnySetter void unknown(String field,JsonNode ignored){throw new IllegalArgumentException("Unexpected consent field");}
+    }
+    record Consent(UUID consentId,String consentSha256,UUID previewId,Instant expiresAt,String status){}
+    record Launch(UUID consentId,String consentSha256){
+        @JsonAnySetter void unknown(String field,JsonNode ignored){throw new IllegalArgumentException("Unexpected live launch field");}
+    }
+    record Run(UUID runId,UUID projectId,String status,Instant createdAt,UUID configVersionId,String catalogVersionId,int selected,
+        Map<String,Integer> executionCounts,Map<String,Integer> verdictCounts,String executionMode,int informative,
+        PlanOnlyModels.Coverage coverage,Double quality,UUID consentId,UUID previewId,UUID scopeVersionId,
+        List<String> supportedRuleIds,List<String> unsupportedRuleIds){}
+    record RuleState(String ruleId,String status,String verdict,String reason,Boolean complete,List<String> reasonCodes,List<String> evidenceIds,List<String> missingSources){}
+    record Evidence(UUID evidenceId,String ruleId,String source,Instant observedAt,Instant fetchedAt,String artifactSha256,String artifactType,long artifactBytes,String normalizerRevision){}
+}

@@ -13,6 +13,8 @@ class OwnershipAdvice {
     ResponseEntity<ProblemDetail> problem(PlanOnlyProblem e){return make(e.status,e.code,e.getMessage());}
     @ExceptionHandler(TxtVerificationRepository.Problem.class)
     ResponseEntity<ProblemDetail> verification(TxtVerificationRepository.Problem e){return make(HttpStatus.valueOf(e.status()),e.code(),"Verification request rejected");}
+    @ExceptionHandler(ControlledTxtVerificationRepository.Problem.class)
+    ResponseEntity<ProblemDetail> controlled(ControlledTxtVerificationRepository.Problem e){return make(HttpStatus.valueOf(e.status()),e.code(),"Controlled verification request rejected");}
     @ExceptionHandler(FutureAuditDraftRepository.Problem.class)
     ResponseEntity<ProblemDetail> draft(FutureAuditDraftRepository.Problem e){return make(HttpStatus.valueOf(e.status()),e.code(),"Audit preparation request rejected");}
     @ExceptionHandler({HttpMessageNotReadableException.class,MethodArgumentTypeMismatchException.class})
