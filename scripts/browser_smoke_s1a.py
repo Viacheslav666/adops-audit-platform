@@ -3,6 +3,7 @@ and the same network namespace as the isolated dev web origin. No providers; tes
 local plan-only UI against a disposable dev workspace. Retains created test
 project/run for inspection; never point this at a live deployment."""
 import os
+import re
 import time
 from pathlib import Path
 from urllib.parse import urlparse
@@ -37,13 +38,39 @@ with sync_playwright() as pw:
         page.locator("input[name=password]").fill(password)
         page.locator("button[type=submit]").click()
         expect(page.get_by_text("Версия каталога: 2026-12-23-v1", exact=True)).to_be_visible(timeout=20000)
-        ws = page.get_by_label("Рабочая область", exact=True)
-        expect(ws.locator("option")).not_to_have_count(1)
-        ws.select_option(index=1)
+        ws = page.get_by_role("combobox", name="Рабочая область", exact=True)
+        try:
+            expect(ws).to_be_visible(timeout=20000)
+            expect(ws).to_be_enabled()
+            expect(ws).to_have_value("")
+            owner = ws.locator("option").filter(has_text=re.compile(r"— OWNER$"))
+            expect(owner).to_have_count(1)
+            owner_id = owner.get_attribute("value")
+            assert owner_id, "OWNER fixture has no workspace id"
+            ws.select_option(value=owner_id)
+            expect(ws).to_have_value(owner_id)
+            expect(page.get_by_text("роль: OWNER", exact=False)).to_be_visible()
+        except Exception:
+            # Fixture-only panel, excludes login fields and credentials.
+            print("Workspace panel:", page.locator("#projects").inner_text(timeout=3000)[:800])
+            raise
         expect(page.get_by_role("button", name="Создать проект", exact=True)).to_be_visible()
         page.get_by_label("Название", exact=True).fill(name)
         page.get_by_label("Адрес сайта", exact=True).fill("https://example.invalid")
         page.get_by_role("button", name="Создать проект", exact=True).click()
+        expect(page.get_by_role("heading", name=name, exact=True)).to_be_visible(timeout=20000)
+        project = page.get_by_role("combobox", name="Проект", exact=True)
+        expect(project).to_be_visible()
+        expect(project).to_be_enabled()
+        created = project.locator("option").filter(has_text=re.compile(rf"^{re.escape(name)} · версия 1$"))
+        expect(created).to_have_count(1)
+        project_id = created.get_attribute("value")
+        assert project_id, "Created fixture project has no id"
+        expect(project).to_have_value(project_id)
+        project.select_option(value="")
+        expect(page.get_by_role("heading", name=name, exact=True)).to_have_count(0)
+        project.select_option(value=project_id)
+        expect(project).to_have_value(project_id)
         expect(page.get_by_role("heading", name=name, exact=True)).to_be_visible(timeout=20000)
         page.get_by_role("button", name="Создать новую версию настроек").click()
         page.get_by_label("Лимит страниц", exact=True).fill("101")
