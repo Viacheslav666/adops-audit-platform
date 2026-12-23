@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: AdOps Audit Platform
-  version: 0.5.0-s2d
-  description: Dev/test. PLAN_ONLY default; opt-in synthetic fixtures, ownership preparation, and separately
-    gated controlled TXT verification and one-rule M-08 HTTP pilot. No production deployment or external
-    provider calls.
+  version: 0.6.0-s3a
+  description: Dev/test. PLAN_ONLY default; explicitly gated synthetic and controlled HTTP pilot; separately
+    gated historical CrawlSEO v0.4.0 issue import. No production deployment, provider scan creation or
+    paid operations.
 servers:
 - url: /
 security:
@@ -1124,6 +1124,149 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LiveRun'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyRequest'
+  /api/v1/projects/{id}/crawlseo-connection:
+    get:
+      operationId: getCrawlSeoConnection
+      summary: Read masked admin binding readiness, no provider request
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CrawlSeoConnection'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/crawlseo-imports:
+    get:
+      operationId: listCrawlSeoImports
+      summary: Read scoped latest 100 source imports and full total
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CrawlSeoImportList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+    post:
+      operationId: createCrawlSeoImport
+      summary: OWNER explicitly import one exact existing completed provider crawl; enqueue one GET, never
+        start scan. Stale preview 409 IMPORT_PREVIEW_STALE
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CrawlSeoImport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrawlSeoImportCreate'
+  /api/v1/projects/{id}/crawlseo-imports/{importId}:
+    get:
+      operationId: getCrawlSeoImport
+      summary: Read scoped exact source receipt
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ImportId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CrawlSeoImport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/crawlseo-imports/{importId}/cancel:
+    post:
+      operationId: cancelCrawlSeoImport
+      summary: OWNER cancel; no retry or further read admission
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ImportId'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CrawlSeoImport'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -3068,6 +3211,344 @@ components:
         total:
           type: integer
           minimum: 0
+    CrawlSeoIdentifier:
+      type: string
+      pattern: ^[A-Za-z0-9_-]{1,128}$
+    CrawlSeoId:
+      allOf:
+      - $ref: '#/components/schemas/CrawlSeoIdentifier'
+      - not:
+          pattern: ^[Ll][Aa][Tt][Ee][Ss][Tt]$
+    CrawlSeoConnection:
+      type: object
+      additionalProperties: false
+      required:
+      - available
+      - connectorId
+      - sourceVersion
+      - siteId
+      - expectedDomain
+      - configVersionId
+      - bindingRevision
+      - blockers
+      properties:
+        available:
+          type: boolean
+        connectorId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        sourceVersion:
+          const: v0.4.0
+        siteId:
+          anyOf:
+          - $ref: '#/components/schemas/CrawlSeoIdentifier'
+          - type: 'null'
+        expectedDomain:
+          anyOf:
+          - type: string
+            maxLength: 239
+          - type: 'null'
+        configVersionId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        bindingRevision:
+          anyOf:
+          - type: string
+            pattern: ^[0-9a-f]{64}$
+          - type: 'null'
+        blockers:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          minItems: 0
+          maxItems: 32
+          uniqueItems: true
+    CrawlSeoImportCreate:
+      type: object
+      additionalProperties: false
+      required:
+      - connectorId
+      - crawlId
+      - confirmReadExisting
+      - configVersionId
+      - siteId
+      - expectedDomain
+      - bindingRevision
+      properties:
+        connectorId:
+          type: string
+          format: uuid
+        crawlId:
+          $ref: '#/components/schemas/CrawlSeoId'
+        confirmReadExisting:
+          const: true
+        configVersionId:
+          type: string
+          format: uuid
+        siteId:
+          $ref: '#/components/schemas/CrawlSeoIdentifier'
+        expectedDomain:
+          type: string
+          maxLength: 239
+        bindingRevision:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+    CrawlSeoIssue:
+      type: object
+      additionalProperties: false
+      required:
+      - severity
+      - type
+      - urlSha256
+      - sameDomain
+      properties:
+        severity:
+          enum:
+          - CRITICAL
+          - WARNING
+          - INFO
+        type:
+          enum:
+          - BROKEN_LINK
+          - REDIRECT
+          - MISSING_TITLE
+          - MISSING_DESCRIPTION
+          - DUPLICATE_TITLE
+          - DUPLICATE_DESCRIPTION
+          - MISSING_H1
+          - MULTIPLE_H1
+          - MISSING_ALT
+          - MISSING_CANONICAL
+          - MISSING_ROBOTS
+          - MISSING_SITEMAP
+          - MISSING_SCHEMA
+          - SLOW_PAGE
+          - MIXED_CONTENT
+          - LARGE_PAGE
+          - LLMS_TXT_INVALID
+          - LLMS_TXT_INCOMPLETE
+          - LLMS_FULL_DUPLICATE
+        urlSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        sameDomain:
+          type: boolean
+    CrawlSeoReceipt:
+      type: object
+      additionalProperties: false
+      required:
+      - fetchedAt
+      - crawlStartedAt
+      - crawlFinishedAt
+      - pagesFound
+      - providerIssuesFound
+      - healthScore
+      - visibleTotal
+      - bySeverity
+      - noindexPages
+      - noindexWarning
+      - requestedLimit
+      - coverage
+      - issues
+      - rawResponseSha256
+      - rawResponseBytes
+      - normalizerRevision
+      properties:
+        fetchedAt:
+          type: string
+          format: date-time
+        crawlStartedAt:
+          type: string
+          format: date-time
+        crawlFinishedAt:
+          type: string
+          format: date-time
+        pagesFound:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        providerIssuesFound:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        healthScore:
+          anyOf:
+          - type: integer
+            minimum: 0
+            maximum: 100
+          - type: 'null'
+        visibleTotal:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        bySeverity:
+          type: object
+          additionalProperties: false
+          required:
+          - CRITICAL
+          - WARNING
+          - INFO
+          properties:
+            CRITICAL:
+              type: integer
+              minimum: 0
+              maximum: 2147483647
+            WARNING:
+              type: integer
+              minimum: 0
+              maximum: 2147483647
+            INFO:
+              type: integer
+              minimum: 0
+              maximum: 2147483647
+        noindexPages:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        noindexWarning:
+          anyOf:
+          - type: object
+            additionalProperties: false
+            required:
+            - noindexPages
+            - fetchedPages
+            properties:
+              noindexPages:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              fetchedPages:
+                type: integer
+                minimum: 1
+                maximum: 2147483647
+          - type: 'null'
+        requestedLimit:
+          const: 500
+        coverage:
+          enum:
+          - COMPLETE_VISIBLE_ISSUE_LIST
+          - PARTIAL_LIMIT
+          - PARTIAL_INCONSISTENT_COUNTS
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/CrawlSeoIssue'
+          minItems: 0
+          maxItems: 500
+        rawResponseSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        rawResponseBytes:
+          type: integer
+          minimum: 1
+          maximum: 1048576
+        normalizerRevision:
+          const: crawlseo-issues-v1
+      description: Historical completed provider crawl. Counts are provider observations, not local audit
+        metrics. Coverage denotes completeness of visible issue list only, not site pages. Duplicates
+        retained; no raw URL, raw message, body or credentials. Null noindex warning is not evidence that
+        no noindex issue exists.
+    CrawlSeoImport:
+      type: object
+      additionalProperties: false
+      required:
+      - importId
+      - projectId
+      - connectorId
+      - configVersionId
+      - siteId
+      - expectedDomain
+      - crawlId
+      - sourceVersion
+      - bindingRevision
+      - status
+      - createdAt
+      - startedAt
+      - finishedAt
+      - reason
+      - authorizesMetricPass
+      - result
+      properties:
+        importId:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        connectorId:
+          type: string
+          format: uuid
+        configVersionId:
+          type: string
+          format: uuid
+        siteId:
+          $ref: '#/components/schemas/CrawlSeoIdentifier'
+        expectedDomain:
+          type: string
+          maxLength: 239
+        crawlId:
+          $ref: '#/components/schemas/CrawlSeoId'
+        sourceVersion:
+          const: v0.4.0
+        bindingRevision:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        status:
+          enum:
+          - QUEUED
+          - RUNNING
+          - COMPLETED
+          - FAILED
+          - CANCELLED
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        finishedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        reason:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+        authorizesMetricPass:
+          const: false
+        result:
+          anyOf:
+          - $ref: '#/components/schemas/CrawlSeoReceipt'
+          - type: 'null'
+      description: Separate durable read-existing import. Result present only COMPLETED; noncompleted
+        states are not zero results. OWNER explicit import, one stored historical GET; same original key
+        and all reviewed fields replay historical result even after current configuration/binding changes
+        or disabling; differing fields 409 IDEMPOTENCY_CONFLICT. No same-key repeat dispatch.
+    CrawlSeoImportList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CrawlSeoImport'
+          minItems: 0
+          maxItems: 100
+        total:
+          type: integer
+          minimum: 0
   parameters:
     WorkspaceId:
       name: X-Workspace-Id
@@ -3122,6 +3603,13 @@ components:
         format: uuid
     ConsentId:
       name: consentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ImportId:
+      name: importId
       in: path
       required: true
       schema:
