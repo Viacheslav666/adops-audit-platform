@@ -38,9 +38,10 @@ class LiveRunRepository {
             catch(DataAccessException e){throw problem(409,"LIVE_CONSENT_BLOCKED");}
         });
     }
-    Optional<Claim> claim(UUID ws){return in(ws,true,()->{
+    Optional<Claim> claim(UUID ws){return claim(ws,null);}
+    Optional<Claim> claim(UUID ws,UUID project){return in(ws,true,()->{
         // Reap at most one stale run per poll; never retry a dispatched attempt.
-        var candidates=db.query("SELECT "+RUN+" FROM s2_live_run WHERE workspace_id=? AND status IN ('QUEUED','RUNNING') AND EXISTS(SELECT 1 FROM s2_live_preview v WHERE (v.workspace_id,v.project_id,v.id)=(s2_live_run.workspace_id,s2_live_run.project_id,s2_live_run.preview_id) AND v.quota_revision='live-http-pilot-v1') ORDER BY created_at,id LIMIT 32",this::run,ws);
+        var candidates=db.query("SELECT "+RUN+" FROM s2_live_run WHERE workspace_id=? AND (?::uuid IS NULL OR project_id=?::uuid) AND status IN ('QUEUED','RUNNING') AND EXISTS(SELECT 1 FROM s2_live_preview v WHERE (v.workspace_id,v.project_id,v.id)=(s2_live_run.workspace_id,s2_live_run.project_id,s2_live_run.preview_id) AND v.quota_revision='live-http-pilot-v1') ORDER BY created_at,id LIMIT 32",this::run,ws,project,project);
         for(Run candidate:candidates){
             UUID p=candidate.projectId();db.queryForObject("SELECT s2_lock_project(?,?,NULL,false)",Object.class,ws,p);
             Run r=locked(ws,p,candidate.id());if(r==null||!List.of("QUEUED","RUNNING").contains(r.status()))continue;

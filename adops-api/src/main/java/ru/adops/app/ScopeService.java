@@ -16,13 +16,14 @@ class ScopeService {
     private final DomainScopeRepository repository;
     private final ScopeSetupGate gate;
     ScopeService(JdbcTemplate db,DomainScopeRepository repository,ScopeSetupGate gate){this.db=db;this.repository=repository;this.gate=gate;}
-    private void authorize(UUID ws,UUID project,String principal,boolean write){
+    private void authorize(UUID ws,UUID project,String principal,boolean write){authorize(ws,project,principal,write,true);}
+    private void authorize(UUID ws,UUID project,String principal,boolean write,boolean requireGate){
         db.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws.toString());
         var roles=db.queryForList("SELECT role FROM s1_member WHERE workspace_id=? AND principal=?",String.class,ws,principal);
         if(roles.isEmpty())throw PlanOnlyProblem.missing();
         if(write&&!roles.getFirst().equals("OWNER"))throw PlanOnlyProblem.denied();
         if(db.queryForList("SELECT id FROM s1_project WHERE workspace_id=? AND id=?",UUID.class,ws,project).isEmpty())throw PlanOnlyProblem.missing();
-        if(write&&!gate.enabled(ws))throw new PlanOnlyProblem(HttpStatus.FORBIDDEN,"SCOPE_SETUP_DISABLED","Offline scope setup disabled");
+        if(write&&requireGate)gate.require(ws,project,principal);
     }
     @Transactional(readOnly=true)
     public Items<Claim> claims(UUID ws,UUID project,String principal){
@@ -41,7 +42,7 @@ class ScopeService {
     }
     @Transactional
     public Claim revoke(UUID ws,UUID project,String principal,UUID id){
-        authorize(ws,project,principal,true);
+        authorize(ws,project,principal,true,!gate.pilot());
         repository.revoke(ws,project,id,principal);
         return repository.claims(ws,project).stream().filter(c->c.claim().id().equals(id)).findFirst()
             .map(c->mapClaim(c,Instant.now())).orElseThrow(PlanOnlyProblem::missing);
@@ -77,7 +78,7 @@ class ScopeService {
     public Readiness readiness(UUID ws,UUID project,String principal){
         authorize(ws,project,principal,false);
         var blockers=new ArrayList<String>();blockers.add("LIVE_MODE_UNAVAILABLE");blockers.add("PRODUCTION_OWNERSHIP_UNAVAILABLE");
-        if(!gate.enabled(ws))blockers.add("SCOPE_SETUP_DISABLED");
+        if(!gate.enabled(ws,project,principal))blockers.add("SCOPE_SETUP_DISABLED");
         var latest=repository.scopes(ws,project).stream().max(Comparator.comparingInt(DomainScopeRepository.Scope::version));
         if(latest.isEmpty()){blockers.add("SCOPE_VERSION_MISSING");blockers.add("OWNERSHIP_UNVERIFIED");return new Readiness(false,"UNVERIFIED",null,null,List.copyOf(blockers));}
         var scope=latest.get();var claims=new HashMap<UUID,DomainScopeRepository.ClaimState>();repository.claims(ws,project).forEach(c->claims.put(c.claim().id(),c));

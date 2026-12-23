@@ -46,8 +46,9 @@ class LiveAuditRepository {
     Optional<Preview> getPreview(UUID ws,UUID p,UUID id,String actor){return in(ws,false,()->{member(ws,p,actor,false);return readPreview(ws,p,id);});}
     private Optional<Preview> readPreview(UUID ws,UUID p,UUID id){return db.query("SELECT "+LiveConsentRepository.PREVIEW_COLUMNS+",rule_policy::text,acquisition_roots::text FROM s2_live_preview WHERE workspace_id=? AND project_id=? AND id=? AND quota_revision='live-http-audit-v2'",this::mapPreview,ws,p,id).stream().findFirst();}
     private Preview mapPreview(ResultSet r,int n)throws SQLException{return new Preview(consentRepo.mapPreview(r,n),r.getString(19),r.getString(20));}
-    Optional<Claim> claim(UUID ws){return in(ws,true,()->{
-        var rows=db.query("SELECT "+RUN+" FROM s2_live_run r JOIN s2_live_preview v ON (v.workspace_id,v.project_id,v.id)=(r.workspace_id,r.project_id,r.preview_id) WHERE r.workspace_id=? AND r.status IN ('QUEUED','RUNNING') AND v.quota_revision='live-http-audit-v2' ORDER BY r.created_at,r.id LIMIT 32",this::mapRun,ws);
+    Optional<Claim> claim(UUID ws){return claim(ws,null);}
+    Optional<Claim> claim(UUID ws,UUID project){return in(ws,true,()->{
+        var rows=db.query("SELECT "+RUN+" FROM s2_live_run r JOIN s2_live_preview v ON (v.workspace_id,v.project_id,v.id)=(r.workspace_id,r.project_id,r.preview_id) WHERE r.workspace_id=? AND (?::uuid IS NULL OR r.project_id=?::uuid) AND r.status IN ('QUEUED','RUNNING') AND v.quota_revision='live-http-audit-v2' ORDER BY r.created_at,r.id LIMIT 32",this::mapRun,ws,project,project);
         for(RunRef candidate:rows){UUID p=candidate.projectId();db.queryForObject("SELECT s2_lock_project(?,?,NULL,false)",Object.class,ws,p);RunRef r=locked(ws,p,candidate.id());if(r==null||!List.of("QUEUED","RUNNING").contains(r.status()))continue;
             if(!Boolean.TRUE.equals(db.queryForObject("SELECT s2d_consent_is_current(?,?,?)",Boolean.class,ws,p,r.consentId()))){endNoData(ws,r,"CONSENT_STALE");return Optional.empty();}
             if(r.status().equals("RUNNING")){if(count("SELECT count(*)::int FROM s2_live_job WHERE workspace_id=? AND run_id=? AND status='RUNNING' AND lease_until<=clock_timestamp()",ws,r.id())>0){endNoData(ws,r,"LEASE_EXPIRED");return Optional.empty();}continue;}

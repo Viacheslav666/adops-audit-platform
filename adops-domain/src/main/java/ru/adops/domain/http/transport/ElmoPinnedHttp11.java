@@ -20,6 +20,7 @@ public final class ElmoPinnedHttp11 {
     private final Config config;
     private final SocketProvider sockets;
     private final SSLSocketFactory tlsFactory;
+    private final Runnable beforeDial;
     @FunctionalInterface interface SocketProvider { Socket open() throws IOException; }
     public enum Route { ME,BRAND,RUN,BRAND_RECHECK }
     public record Config(URI origin,PublicAddress pin,String brandId,java.util.UUID promptId,java.util.UUID runId){
@@ -41,15 +42,18 @@ public final class ElmoPinnedHttp11 {
         @Override public String toString(){return "ProviderReply[status="+status+"]";}
     }
     /** Stock trust, administrator-managed truststore, no client key material or online issuer retrieval. */
-    public static ElmoPinnedHttp11 systemTrust(Config config)throws GeneralSecurityException{
+    public static ElmoPinnedHttp11 systemTrust(Config config)throws GeneralSecurityException{return systemTrust(config,()->{});}
+    /** Server-owned pilot pre-dial authorization callback. */
+    public static ElmoPinnedHttp11 systemTrust(Config config,Runnable beforeDial)throws GeneralSecurityException{
         requireOfflineTrust();
         TrustManagerFactory tm=TrustManagerFactory.getInstance("PKIX","SunJSSE");tm.init((KeyStore)null);
         SSLContext ssl=SSLContext.getInstance("TLS","SunJSSE");ssl.init(new KeyManager[0],tm.getTrustManagers(),new SecureRandom());
-        return new ElmoPinnedHttp11(config,()->new Socket(Proxy.NO_PROXY),ssl.getSocketFactory());
+        return new ElmoPinnedHttp11(config,()->new Socket(Proxy.NO_PROXY),ssl.getSocketFactory(),beforeDial);
     }
     // Test-only seam: actual loopback TLS with mapped logical admin pin, never a production option.
-    ElmoPinnedHttp11(Config config,SocketProvider sockets,SSLSocketFactory tlsFactory){
-        this.config=Objects.requireNonNull(config);this.sockets=Objects.requireNonNull(sockets);this.tlsFactory=Objects.requireNonNull(tlsFactory);
+    ElmoPinnedHttp11(Config config,SocketProvider sockets,SSLSocketFactory tlsFactory){this(config,sockets,tlsFactory,()->{});}
+    ElmoPinnedHttp11(Config config,SocketProvider sockets,SSLSocketFactory tlsFactory,Runnable beforeDial){
+        this.config=Objects.requireNonNull(config);this.sockets=Objects.requireNonNull(sockets);this.tlsFactory=Objects.requireNonNull(tlsFactory);this.beforeDial=Objects.requireNonNull(beforeDial);
     }
     public URI exactUri(Route route){
         return config.origin().resolve(switch(Objects.requireNonNull(route)){case ME->"/api/v1/me";case BRAND,BRAND_RECHECK->"/api/v1/brands/"+config.brandId();case RUN->"/api/v1/prompts/"+config.promptId()+"/runs/"+config.runId();});
@@ -67,6 +71,7 @@ public final class ElmoPinnedHttp11 {
             var endpoint=new InetSocketAddress(InetAddress.getByAddress(config.pin().bytes()),port);
             raw=sockets.open();if(raw==null||raw.isConnected()||raw.isClosed())throw new IOException("Invalid socket");
             Socket closing=raw;watchdog=WATCHDOG.schedule(()->close(closing),remainingNanos(deadline),TimeUnit.NANOSECONDS);
+            beforeDial.run(); // immediately before physical connect; never enlarge deadline after authorization
             raw.connect(endpoint,Math.min(3000,remainingMs(deadline)));peer(raw,port);
             raw.setSoTimeout(Math.min(3000,remainingMs(deadline)));
             Socket layered=tlsFactory.createSocket(raw,host,port,true);

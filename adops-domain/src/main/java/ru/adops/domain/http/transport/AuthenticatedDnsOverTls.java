@@ -45,6 +45,7 @@ public final class AuthenticatedDnsOverTls implements TrustedDnsTxtResolver,Cont
     private final Config config;
     private final SocketProvider sockets;
     private final SSLSocketFactory tlsFactory;
+    private final Runnable beforeDial;
     private final Clock clock;
 
     /**
@@ -52,18 +53,21 @@ public final class AuthenticatedDnsOverTls implements TrustedDnsTxtResolver,Cont
      * managers, no user-configurable factory. Construction does not open a connection.
      * Enabling actual use requires separate live admission/consent + approved egress and capability.
      */
-    public static AuthenticatedDnsOverTls systemTrust(Config config)throws GeneralSecurityException{
+    public static AuthenticatedDnsOverTls systemTrust(Config config)throws GeneralSecurityException{ return systemTrust(config,()->{}); }
+    /** Pilot use requires a server-owned, deadline-bounded authorization callback for every physical connection. */
+    public static AuthenticatedDnsOverTls systemTrust(Config config,Runnable beforeDial)throws GeneralSecurityException{
         requireOfflineTrustConfiguration();
         TrustManagerFactory trust=TrustManagerFactory.getInstance("PKIX","SunJSSE");
         trust.init((KeyStore)null);
         SSLContext ssl=SSLContext.getInstance("TLS","SunJSSE");
         ssl.init(new KeyManager[0],trust.getTrustManagers(),new SecureRandom());
-        return new AuthenticatedDnsOverTls(config,()->new Socket(Proxy.NO_PROXY),ssl.getSocketFactory(),Clock.systemUTC());
+        return new AuthenticatedDnsOverTls(config,()->new Socket(Proxy.NO_PROXY),ssl.getSocketFactory(),Clock.systemUTC(),beforeDial);
     }
     // Package-private isolated fixture seam: no runtime flags and no production private pin permission.
-    AuthenticatedDnsOverTls(Config config,SocketProvider sockets,SSLSocketFactory tlsFactory,Clock clock){
+    AuthenticatedDnsOverTls(Config config,SocketProvider sockets,SSLSocketFactory tlsFactory,Clock clock){this(config,sockets,tlsFactory,clock,()->{});}
+    AuthenticatedDnsOverTls(Config config,SocketProvider sockets,SSLSocketFactory tlsFactory,Clock clock,Runnable beforeDial){
         this.config=Objects.requireNonNull(config);this.sockets=Objects.requireNonNull(sockets);
-        this.tlsFactory=Objects.requireNonNull(tlsFactory);this.clock=Objects.requireNonNull(clock);
+        this.tlsFactory=Objects.requireNonNull(tlsFactory);this.beforeDial=Objects.requireNonNull(beforeDial);this.clock=Objects.requireNonNull(clock);
     }
     public Config config(){return config;}
     @Override public Source source(){return Source.CONTROLLED_DNS_TXT;}
@@ -136,6 +140,7 @@ public final class AuthenticatedDnsOverTls implements TrustedDnsTxtResolver,Cont
             if(raw==null||raw.isConnected()||raw.isClosed())throw new IOException("Invalid socket state");
             Socket closeTarget=raw;
             watchdog=WATCHDOG.schedule(()->closeQuietly(closeTarget),remainingNanos(deadline),TimeUnit.NANOSECONDS);
+            beforeDial.run(); // immediately before physical connect; never enlarge deadline after authorization
             raw.connect(endpoint,Math.min(CONNECT_TIMEOUT_MS,remainingMs(deadline)));
             assertPeer(raw);
             raw.setSoTimeout(Math.min(READ_TIMEOUT_MS,remainingMs(deadline)));

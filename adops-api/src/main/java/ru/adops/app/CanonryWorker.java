@@ -17,7 +17,7 @@ class CanonryWorker {
     @Scheduled(fixedDelayString="${ADOPS_CANONRY_WORKER_DELAY_MS:1000}")
     public void tick(){
         try{gate.workerBinding().ifPresent(ready->{var claim=repo.claim(ready.binding(),ready.bindingSha256()).orElse(null);
-            if(claim!=null)try{execute(claim,ready,ready.newTransport(claim.providerRunId()));}
+            if(claim!=null)try{execute(claim,ready,ready.newTransport(claim.providerRunId(),()->gate.requireBound(claim.workspaceId(),claim.projectId(),claim.importId(),ready.bindingSha256())));}
             catch(GeneralSecurityException|RuntimeException unavailable){repo.fail(claim,"SOURCE_UNAVAILABLE");}
         });}catch(RuntimeException unavailable){log.warn("Canonry queue unavailable ({})",unavailable.getClass().getSimpleName());}
     }
@@ -25,7 +25,7 @@ class CanonryWorker {
     void execute(CanonryImportRepository.Claim claim,CanonryGate.Ready ready,ReadOnlyTransport delegate){
         var b=ready.binding();var hash=ready.bindingSha256();
         ReadOnlyTransport durable=request->{
-            long start=System.nanoTime();var intent=repo.reserveRead(claim,b,hash,request);
+            long start=System.nanoTime();gate.requireBound(claim.workspaceId(),claim.projectId(),claim.importId(),hash);var intent=repo.reserveRead(claim,b,hash,request);
             String expected=FixtureRegistry.sha(request.uri().toASCIIString().getBytes(StandardCharsets.UTF_8));
             if(!intent.allowed()||!intent.newlyIssued()||intent.intentId()==null||!expected.equals(intent.requestSha256()))throw new Failure(Reason.SOURCE_UNAVAILABLE);
             boolean settled=false;
@@ -34,6 +34,7 @@ class CanonryWorker {
                 if(remain<=0)throw new Failure(Reason.DEADLINE_EXCEEDED);
                 // Admission/DB elapsed time consumes the same caller deadline, never enlarges network budget.
                 Get bounded=new Get(request.workspaceId(),request.projectId(),request.connectorId(),request.uri(),request.credentialRef(),request.endpoint(),Duration.ofNanos(remain),request.maxBytes());
+                gate.requireBound(claim.workspaceId(),claim.projectId(),claim.importId(),hash);
                 var reply=delegate.get(bounded);
                 Instant observed=Instant.now(); // immediately after physical transport returns, before persistence and parser.
                 if(reply==null)throw new Failure(Reason.SOURCE_UNAVAILABLE);

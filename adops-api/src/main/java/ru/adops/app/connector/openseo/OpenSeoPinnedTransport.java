@@ -17,8 +17,9 @@ public final class OpenSeoPinnedTransport implements ReadOnlyMcpTransport,AutoCl
     @FunctionalInterface interface ReadClient { OpenSeoPinnedHttp11.Reply post(OpenSeoPinnedHttp11.Route phase,int ordinal,Integer page,char[] key,int timeoutMs,int maxBytes); }
     private final Binding binding;private final String auditId;private final SecretProvider secrets;private final ReadClient client;private final Clock clock;
     private byte[] keyDigest;private int calls,bytes,pages,issues;private long started;private Phase last;private boolean finished,running,pageDone,issueDone;private Long pageTotal,issueTotal;
-    public static OpenSeoPinnedTransport systemTrust(Binding binding,PublicAddress pin,String explicitAuditId,SecretProvider secrets,Clock clock)throws GeneralSecurityException{
-        var c=OpenSeoPinnedHttp11.systemTrust(new OpenSeoPinnedHttp11.Config(binding.mcpOrigin(),pin,binding.providerProjectId(),explicitAuditId));
+    public static OpenSeoPinnedTransport systemTrust(Binding binding,PublicAddress pin,String explicitAuditId,SecretProvider secrets,Clock clock)throws GeneralSecurityException{return systemTrust(binding,pin,explicitAuditId,secrets,clock,()->{});}
+    public static OpenSeoPinnedTransport systemTrust(Binding binding,PublicAddress pin,String explicitAuditId,SecretProvider secrets,Clock clock,Runnable beforeDial)throws GeneralSecurityException{
+        var c=OpenSeoPinnedHttp11.systemTrust(new OpenSeoPinnedHttp11.Config(binding.mcpOrigin(),pin,binding.providerProjectId(),explicitAuditId),beforeDial);
         return new OpenSeoPinnedTransport(binding,explicitAuditId,secrets,c::post,clock);
     }
     OpenSeoPinnedTransport(Binding binding,String auditId,SecretProvider secrets,ReadClient client,Clock clock){

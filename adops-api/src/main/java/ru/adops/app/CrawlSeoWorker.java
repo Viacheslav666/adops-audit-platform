@@ -15,9 +15,12 @@ class CrawlSeoWorker {
         var b=ready.binding();var hash=ready.bindingSha256();
         var claim=repo.claim(b,hash).orElse(null);if(claim==null)return;
         try{
+            gate.requireBound(claim.workspaceId(),claim.projectId(),claim.importId(),hash);
             var intent=repo.reserveRead(claim,b,hash);
             if(!intent.allowed()||!intent.newlyIssued()||intent.intentId()==null){repo.fail(claim,"INTERNAL_ERROR");return;}
-            var receipt=ready.connector().importExisting(new CrawlSeoConnector.Request(claim.workspaceId(),claim.projectId(),claim.connectorId(),claim.importId(),claim.crawlId(),500));
+            gate.requireBound(claim.workspaceId(),claim.projectId(),claim.importId(),hash);
+            var connector=gate.controlledStage()?ready.withHook(()->gate.requireBound(claim.workspaceId(),claim.projectId(),claim.importId(),hash)):ready.connector();
+            var receipt=connector.importExisting(new CrawlSeoConnector.Request(claim.workspaceId(),claim.projectId(),claim.connectorId(),claim.importId(),claim.crawlId(),500));
             if(!repo.complete(claim,intent.intentId(),b,hash,receipt))repo.fail(claim,"INTERNAL_ERROR");
         }catch(CrawlSeoConnector.Failure denied){repo.fail(claim,denied.reason().name());}
         catch(RuntimeException denied){repo.fail(claim,"INTERNAL_ERROR");}

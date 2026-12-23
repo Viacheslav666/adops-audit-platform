@@ -26,10 +26,13 @@ public final class CrawlSeoPinnedTransport implements ReadOnlyTransport {
         path=Pattern.compile("/api/v1/sites/"+Pattern.quote(binding.siteId())+"/crawls/([A-Za-z0-9_-]{1,128})/issues");
     }
     /** Address is a separately approved raw admin pin, NOT an arbitrary user-supplied target. */
-    public static CrawlSeoPinnedTransport systemTrust(Binding binding,PublicAddress pin,SecretProvider secrets)throws GeneralSecurityException{
-        return new CrawlSeoPinnedTransport(binding,secrets,CrawlSeoPinnedHttp11.systemTrust(new CrawlSeoPinnedHttp11.Config(binding.origin(),pin,binding.siteId())));
+    public static CrawlSeoPinnedTransport systemTrust(Binding binding,PublicAddress pin,SecretProvider secrets)throws GeneralSecurityException{return systemTrust(binding,pin,secrets,()->{});}
+    public static CrawlSeoPinnedTransport systemTrust(Binding binding,PublicAddress pin,SecretProvider secrets,Runnable beforeDial)throws GeneralSecurityException{
+        return new CrawlSeoPinnedTransport(binding,secrets,CrawlSeoPinnedHttp11.systemTrust(new CrawlSeoPinnedHttp11.Config(binding.origin(),pin,binding.siteId()),beforeDial));
     }
-    @Override public Reply get(Get request){
+    @Override public Reply get(Get request){return get(request,()->{});}
+    /** A server-owned per-import hook, evaluated after credential resolution at the physical socket. */
+    public Reply get(Get request,Runnable beforeDial){
         if(request==null||!binding.workspaceId().equals(request.workspaceId())||!binding.projectId().equals(request.projectId())||
             !binding.connectorId().equals(request.connectorId())||!binding.credentialRef().equals(request.credentialRef())||request.uri()==null||
             request.timeout()==null||request.timeout().isNegative()||request.timeout().isZero()||request.timeout().compareTo(TIMEOUT)>0||
@@ -45,7 +48,7 @@ public final class CrawlSeoPinnedTransport implements ReadOnlyTransport {
             key=secrets.resolve(binding.workspaceId(),binding.projectId(),binding.connectorId(),binding.credentialRef(),request.timeout());
             long left=deadline-System.nanoTime();if(left<=0)throw new Failure(Reason.DEADLINE_EXCEEDED);
             if(key==null||key.length==0)throw new Failure(Reason.AUTH_DENIED);
-            var reply=client.get(crawl,limit,key,(int)Math.max(1,TimeUnit.NANOSECONDS.toMillis(left)),request.maxBytes());
+            var reply=client.get(crawl,limit,key,(int)Math.max(1,TimeUnit.NANOSECONDS.toMillis(left)),request.maxBytes(),Objects.requireNonNull(beforeDial));
             if(System.nanoTime()-deadline>=0)throw new Failure(Reason.DEADLINE_EXCEEDED);
             return new Reply(reply.status(),reply.mediaType(),reply.contentEncoding(),reply.body());
         }catch(Failure e){throw e;}

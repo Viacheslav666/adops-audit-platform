@@ -26,8 +26,9 @@ public final class CanonryPinnedTransport implements ReadOnlyTransport {
     private final String base;private final Set<String> pageCursors=new HashSet<>(),issueCursors=new HashSet<>();
     private long started;private int calls,bodyBytes,pages,issues;private Endpoint last;private boolean finished;private String expectedPageCursor,expectedIssueCursor;
     /** Explicit single-import binding and authorized provider pin. No default instance/bean. */
-    public static CanonryPinnedTransport systemTrust(Binding binding,PublicAddress pin,String providerRunId,SecretProvider secrets)throws GeneralSecurityException{
-        var c=CanonryPinnedHttp11.systemTrust(new CanonryPinnedHttp11.Config(binding.origin(),pin,binding.providerProjectName(),providerRunId));
+    public static CanonryPinnedTransport systemTrust(Binding binding,PublicAddress pin,String providerRunId,SecretProvider secrets)throws GeneralSecurityException{return systemTrust(binding,pin,providerRunId,secrets,()->{});}
+    public static CanonryPinnedTransport systemTrust(Binding binding,PublicAddress pin,String providerRunId,SecretProvider secrets,Runnable beforeDial)throws GeneralSecurityException{
+        var c=CanonryPinnedHttp11.systemTrust(new CanonryPinnedHttp11.Config(binding.origin(),pin,binding.providerProjectName(),providerRunId),beforeDial);
         return new CanonryPinnedTransport(binding,providerRunId,secrets,c::get);
     }
     // Package-private test fixture seam only. No user request can choose client implementation.

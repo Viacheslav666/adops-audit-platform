@@ -24,8 +24,21 @@ final class LiveWorker {
         @Value("${ADOPS_DEV_USERNAME:}") String username,@Value("${ADOPS_DEV_ROLE:OWNER}") String role){
         this.gate=gate;this.setup=setup;this.runs=runs;this.admission=admission;this.results=results;this.username=username;this.role=role;
     }
+    private final java.util.concurrent.atomic.AtomicInteger pilotCursor=new java.util.concurrent.atomic.AtomicInteger();
     @Scheduled(fixedDelayString="${ADOPS_LIVE_WORKER_DELAY_MS:200}")
     public void tick(){
+        if(gate.controlledStage()){
+            var pairs=gate.liveProjects();if(pairs.isEmpty())return;
+            var pair=pairs.get(Math.floorMod(pilotCursor.getAndIncrement(),pairs.size()));UUID ws=pair.workspaceId(),p=pair.projectId();
+            if(!setup.pairEnabled(ws,p))return;
+            try{runs.claim(ws,p).ifPresent(c->{
+                java.util.function.BooleanSupplier available=()->gate.boundAvailable(ws,p,c.runId())&&setup.pairEnabled(ws,p);
+                Runnable hook=()->{if(!available.getAsBoolean())throw new IllegalStateException("Pilot authorization denied");gate.requireBound(ws,p,c.runId());};
+                process(c,gate.resolver(ws,hook),gate.connector(ws,hook),available);
+            });}catch(RuntimeException denied){log.warn("Staging live pilot queue unavailable ({})",denied.getClass().getSimpleName());}
+            return;
+        }
+
         if(username.isBlank()||!role.equals("OWNER"))return;
         UUID ws=PlanOnlyService.workspaceFor(username);
         if(!gate.liveAvailable(ws)||!setup.enabled(ws))return;

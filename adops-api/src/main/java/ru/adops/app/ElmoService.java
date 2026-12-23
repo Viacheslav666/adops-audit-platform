@@ -28,7 +28,7 @@ class ElmoService {
         });
     }
     Connection connection(UUID ws,UUID p,String actor){
-        var config=config(ws,p,actor,false);var ready=gate.maskedBinding(ws,p).orElse(null);var b=ready==null?null:ready.binding();var blockers=new ArrayList<>(gate.blockers(ws,p));
+        var config=config(ws,p,actor,false);var ready=gate.maskedBinding(ws,p).orElse(null);var b=ready==null?null:ready.binding();var blockers=new ArrayList<>(gate.blockers(ws,p,actor));
         if(b!=null&&!b.expectedDomain().equals(config.domain()))blockers.add("ELMO_CONFIG_DOMAIN_MISMATCH");
         return new Connection(blockers.isEmpty(),b==null?null:b.connectorId(),ElmoConnector.VERSION,b==null?null:b.providerOrganizationId(),b==null?null:b.providerBrandId(),b==null?null:b.providerPromptId(),b==null?null:b.expectedDomain(),config.id(),ready==null?null:ready.bindingSha256(),List.copyOf(blockers));
     }
@@ -40,6 +40,7 @@ class ElmoService {
         try{if(!ScopeValidator.canonicalClaimHost(body.expectedDomain()).equals(body.expectedDomain()))throw new IllegalArgumentException();}catch(RuntimeException invalid){throw PlanOnlyProblem.bad("INVALID_IMPORT_REQUEST","Invalid expected provider domain");}
         var old=repo.replay(ws,p,actor,body.connectorId(),body.providerRunId(),key,body.configVersionId(),body.providerOrganizationId(),body.providerBrandId(),body.providerPromptId(),body.expectedDomain(),body.bindingRevision());
         if(old.isPresent())return get(ws,p,old.get().id(),actor);
+        gate.requireActor(ws,p,actor);
         var ready=gate.ready(ws,p).orElseThrow(()->new PlanOnlyProblem(HttpStatus.SERVICE_UNAVAILABLE,"ELMO_UNAVAILABLE","Elmo connection unavailable"));
         var b=ready.binding();
         if(!b.connectorId().equals(body.connectorId())||!b.expectedDomain().equals(config.domain())||!Objects.equals(config.id(),body.configVersionId())||

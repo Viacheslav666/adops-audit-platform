@@ -20,6 +20,7 @@ public final class PinnedSocketHttp11Connector implements PinnedConnector {
     private static final ScheduledThreadPoolExecutor WATCHDOG = watchdog();
     private final SocketProvider sockets;
     private final SSLSocketFactory tlsFactory;
+    private final Runnable beforeDial;
 
     private static ScheduledThreadPoolExecutor watchdog() {
         var executor = new ScheduledThreadPoolExecutor(1, r -> {
@@ -36,18 +37,21 @@ public final class PinnedSocketHttp11Connector implements PinnedConnector {
      * No client key managers, no configured custom SSLSocketFactory, never trust-all.
      * Must still be combined with reviewed DNS/egress/admission, not enabled by this factory alone.
      */
-    public static PinnedSocketHttp11Connector systemTrust() throws GeneralSecurityException {
+    public static PinnedSocketHttp11Connector systemTrust() throws GeneralSecurityException {return systemTrust(()->{});}
+    /** Server-owned pilot pre-dial authorization callback. */
+    public static PinnedSocketHttp11Connector systemTrust(Runnable beforeDial) throws GeneralSecurityException {
         requireOfflineTrustConfiguration();
         TrustManagerFactory trust = TrustManagerFactory.getInstance("PKIX", "SunJSSE");
         trust.init((KeyStore)null);
         SSLContext ssl = SSLContext.getInstance("TLS","SunJSSE");
         ssl.init(new KeyManager[0],trust.getTrustManagers(),new SecureRandom());
-        return new PinnedSocketHttp11Connector(() -> new Socket(Proxy.NO_PROXY),ssl.getSocketFactory());
+        return new PinnedSocketHttp11Connector(() -> new Socket(Proxy.NO_PROXY),ssl.getSocketFactory(),beforeDial);
     }
 
     // Package-private test fixture injection. Never obtained from configuration or request payload.
-    PinnedSocketHttp11Connector(SocketProvider sockets,SSLSocketFactory tlsFactory) {
-        this.sockets=Objects.requireNonNull(sockets);this.tlsFactory=Objects.requireNonNull(tlsFactory);
+    PinnedSocketHttp11Connector(SocketProvider sockets,SSLSocketFactory tlsFactory) {this(sockets,tlsFactory,()->{});}
+    PinnedSocketHttp11Connector(SocketProvider sockets,SSLSocketFactory tlsFactory,Runnable beforeDial) {
+        this.sockets=Objects.requireNonNull(sockets);this.tlsFactory=Objects.requireNonNull(tlsFactory);this.beforeDial=Objects.requireNonNull(beforeDial);
     }
     static int queuedWatchdogs(){return WATCHDOG.getQueue().size();}
 
@@ -78,6 +82,7 @@ public final class PinnedSocketHttp11Connector implements PinnedConnector {
             if(raw==null || raw.isConnected() || raw.isClosed())throw new IOException("Invalid socket state");
             Socket closeTarget=raw;
             watchdog=WATCHDOG.schedule(() -> closeQuietly(closeTarget), remainingNanos(deadline), TimeUnit.NANOSECONDS);
+            beforeDial.run(); // immediately before physical connect; never enlarge deadline after authorization
             raw.connect(endpoint,Math.min(request.connectTimeoutMs(),remainingMs(deadline)));
             assertPeer(raw,request);
             raw.setSoTimeout(Math.min(request.readTimeoutMs(),remainingMs(deadline)));

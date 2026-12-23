@@ -52,16 +52,16 @@ class LiveService {
         if(TransactionSynchronizationManager.isActualTransactionActive())throw new IllegalStateException("Live operation requires own transaction boundaries");
         readTx.executeWithoutResult(s->access.authorize(ws,p,actor,write));
     }
-    private void requireAvailable(UUID ws){
-        if(!setup.enabled(ws))throw new PlanOnlyProblem(HttpStatus.FORBIDDEN,"SCOPE_SETUP_DISABLED","Scope setup disabled");
-        if(!gate.liveAvailable(ws))throw new PlanOnlyProblem(HttpStatus.SERVICE_UNAVAILABLE,"LIVE_HTTP_UNAVAILABLE","Controlled live HTTP unavailable");
+    private void requireAvailable(UUID ws,UUID p,String actor){
+        setup.require(ws,p,actor);gate.requireLive(ws,p,actor);
+        if(!gate.liveAvailable(ws,p,actor))throw new PlanOnlyProblem(HttpStatus.SERVICE_UNAVAILABLE,"LIVE_HTTP_UNAVAILABLE","Controlled live HTTP unavailable");
     }
     public Capability capability(UUID ws,UUID p,String actor){
-        authorize(ws,p,actor,false);return capability(ws);
+        authorize(ws,p,actor,false);return capabilityFor(ws,p,actor);
     }
-    private Capability capability(UUID ws){
-        var b=new ArrayList<>(gate.blockers(ws));if(!setup.enabled(ws))b.add("SCOPE_SETUP_DISABLED");
-        return new Capability(setup.enabled(ws)&&gate.proofAvailable(ws),setup.enabled(ws)&&gate.liveAvailable(ws),List.copyOf(b),SUPPORTED,V2_SUPPORTED);
+    private Capability capabilityFor(UUID ws,UUID p,String actor){
+        var b=new ArrayList<>(gate.blockers(ws,p,actor));if(!setup.enabled(ws,p,actor))b.add("SCOPE_SETUP_DISABLED");
+        return new Capability(setup.enabled(ws,p,actor)&&gate.proofAvailable(ws,p,actor),setup.enabled(ws,p,actor)&&gate.liveAvailable(ws,p,actor),List.copyOf(b),SUPPORTED,V2_SUPPORTED);
     }
     public Optional<ControlledProof> proof(UUID ws,UUID p,UUID claim,String actor){
         authorize(ws,p,actor,false);
@@ -83,13 +83,13 @@ class LiveService {
         });
     }
     public Preview preview(UUID ws,UUID p,UUID draftId,String actor,PreviewRequest request){
-        authorize(ws,p,actor,true);
+        authorize(ws,p,actor,true);if(gate.controlledStage()){setup.require(ws,p,actor);gate.requireLive(ws,p,actor);}
         if(request==null||request.missingUrl()==null||!Boolean.TRUE.equals(request.confirmKnownMissing()))
             throw PlanOnlyProblem.bad("INVALID_LIVE_PREVIEW","Explicit known missing URL confirmation required");
         var ds=draftScope(ws,p,draftId,actor);var d=ds.draft().draft();var scope=ds.scope();
         String missing=request.missingUrl();var targets=scope.targets().stream().map(DomainScopeRepository.Target::url).toList();
         if(!targets.contains(missing)||!d.selectedRuleIds().contains("M-08"))throw PlanOnlyProblem.bad("INVALID_LIVE_PREVIEW","Select exact scoped missing URL and M-08");
-        var blockers=new ArrayList<>(capability(ws).blockers());
+        var blockers=new ArrayList<>(capabilityFor(ws,p,actor).blockers());
         if(!ds.draft().status().equals("PREPARED"))blockers.add("DRAFT_INACTIVE");
         if(!ds.current())blockers.add("SCOPE_STALE");
         if(!readTx.execute(t->projects.getProject(ws,actor,p)).configVersionId().equals(d.configVersionId()))blockers.add("CONFIG_STALE");
@@ -111,7 +111,7 @@ class LiveService {
         }
     }
     public V2Preview previewV2(UUID ws,UUID p,UUID actorDraft,String actor,V2PreviewRequest body){
-        authorize(ws,p,actor,true);
+        authorize(ws,p,actor,true);if(gate.controlledStage()){setup.require(ws,p,actor);gate.requireLive(ws,p,actor);}
         if(body==null||body.policies()==null||!body.policies().isArray()||body.policies().size()>9||body.policies().isEmpty())
             throw PlanOnlyProblem.bad("INVALID_LIVE_PREVIEW","Explicit typed rule policies required");
         var ds=draftScope(ws,p,actorDraft,actor);var d=ds.draft().draft();var scope=ds.scope();
@@ -123,7 +123,7 @@ class LiveService {
             frozen=new LiveV2PolicyCompiler().freeze(new Input(ws,p,scope.id(),scope.scopeSha256(),d.configVersionId(),d.catalogVersion(),
                 Set.copyOf(targets),Set.copyOf(d.selectedRuleIds()),input));
         }catch(RuntimeException invalid){throw PlanOnlyProblem.bad("INVALID_LIVE_PREVIEW","Invalid or conflicting exact scoped rule policies");}
-        var blockers=new ArrayList<>(capability(ws).blockers());
+        var blockers=new ArrayList<>(capabilityFor(ws,p,actor).blockers());
         if(!ds.draft().status().equals("PREPARED"))blockers.add("DRAFT_INACTIVE");
         if(!ds.current())blockers.add("SCOPE_STALE");
         if(!readTx.execute(t->projects.getProject(ws,actor,p)).configVersionId().equals(d.configVersionId()))blockers.add("CONFIG_STALE");
@@ -188,7 +188,7 @@ class LiveService {
     private static List<String> supported(List<String> ids){return ids.stream().filter(SUPPORTED::contains).toList();}
     private static List<String> unsupported(List<String> ids){return ids.stream().filter(x->!SUPPORTED.contains(x)).toList();}
     public Consent approve(UUID ws,UUID p,String actor,Approve body){
-        authorize(ws,p,actor,true);requireAvailable(ws);
+        authorize(ws,p,actor,true);requireAvailable(ws,p,actor);
         if(body==null||body.previewId()==null||!hash(body.previewSha256()))throw PlanOnlyProblem.bad("INVALID_LIVE_CONSENT","Preview ID and SHA-256 required");
         var approved=consents.approve(ws,p,actor,body.previewId(),body.previewSha256());
         var state=consents.listConsents(ws,p,actor).stream().filter(c->c.consent().id().equals(approved.id())).findFirst().orElseThrow();
@@ -209,7 +209,7 @@ class LiveService {
             throw PlanOnlyProblem.bad("INVALID_LAUNCH","Consent, hash and idempotency key required");
         var replay=runs.replay(ws,p,actor,body.consentId(),body.consentSha256(),key);
         if(replay.isPresent())return mapRun(ws,p,actor,replay.get().id());
-        requireAvailable(ws);
+        requireAvailable(ws,p,actor);
         var r=runs.launch(ws,p,actor,body.consentId(),body.consentSha256(),key);
         return mapRun(ws,p,actor,r.id());
     }
