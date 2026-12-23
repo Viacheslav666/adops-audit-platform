@@ -59,7 +59,9 @@ class OwnershipService {
             if(intent.equals(a.intentKey())){
                 if(!"CONTROLLED_DNS_TXT".equals(a.source())||!actor.equals(a.requestedBy()))
                     throw PlanOnlyProblem.conflict("IDEMPOTENCY_CONFLICT","Verification key already used with different source or owner");
-                return mapAttempt(a,state.result());
+                var result=state.result();
+                if(result==null&&controlled!=null)result=controlled.recoverExpired(ws,p,claim,actor,intent).orElse(null);
+                return mapAttempt(a,result);
             }
         }
         if(!verificationGate.enabled())throw new PlanOnlyProblem(HttpStatus.FORBIDDEN,"REAL_PROOF_DISABLED","Controlled ownership verification disabled");
@@ -70,7 +72,7 @@ class OwnershipService {
         var resolver=liveGate.dns(ws);ResolverIdentity identity=identity(resolver);
         if(identity==null||identity.source()!=Source.CONTROLLED_DNS_TXT)throw unavailable();
         var attempt=controlled.reserve(ws,p,claim,actor,intent,identity);
-        if(attempt.replayed())return mapAttempt(attempt,verification.find(ws,p,claim,attempt.id(),actor).orElse(null));
+        if(attempt.replayed())return mapAttempt(attempt,controlled.recoverExpired(ws,p,claim,actor,intent).orElse(null));
         return resolveAndFinalize(attempt,resolver,identity,true);
     }
     /** Internal test-only fixture seam; deliberately absent from all controllers/routes. */

@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: AdOps Audit Platform
-  version: 0.6.0-s3a
-  description: Dev/test. PLAN_ONLY default; explicitly gated synthetic and controlled HTTP pilot; separately
-    gated historical CrawlSEO v0.4.0 issue import. No production deployment, provider scan creation or
+  version: 0.7.0-s2e
+  description: Dev/test. PLAN_ONLY default; explicitly gated synthetic and controlled typed HTTP/indexing
+    audit, separate stored CrawlSEO import. No production deployment, external provider run creation or
     paid operations.
 servers:
 - url: /
@@ -685,8 +685,9 @@ paths:
               $ref: '#/components/schemas/EmptyRequest'
       description: Default 403 REAL_PROOF_DISABLED; missing trusted resolver 503 REAL_PROOF_RESOLVER_UNAVAILABLE.
         Only explicit server-configured authenticated numeric-pin DoT capability; never accepts receipt/proof
-        from client. Same scoped key and original owner replays prior receipt even while disabled; PENDING
-        replay does not query again.
+        from client. Same scoped key and original owner replays prior receipt even while disabled. Abandoned
+        controlled PENDING after deadline or revocation is settled STALE/REVOKED with null metadata, no
+        new attempt or resolver; still-active PENDING replay does not query again.
   /api/v1/projects/{id}/domain-claims/{claimId}/verification-attempts:
     get:
       operationId: listVerificationAttempts
@@ -1061,7 +1062,8 @@ paths:
   /api/v1/projects/{id}/live-runs/{runId}/rules:
     get:
       operationId: readLivePilotRules
-      summary: Read individual verdicts and execution state; unsupported rules NO_DATA
+      summary: Read individual verdicts and execution state; v1/v2 by same run quotaRevision; omitted
+        policy/unsupported NO_DATA; explicit M04 no alias N/A
       parameters:
       - $ref: '#/components/parameters/WorkspaceId'
       - $ref: '#/components/parameters/ProjectId'
@@ -1086,7 +1088,8 @@ paths:
   /api/v1/projects/{id}/live-runs/{runId}/evidence:
     get:
       operationId: readLivePilotEvidence
-      summary: Read scoped verified normalized evidence metadata; no raw response body
+      summary: Read linked normalized evidence metadata; V2 shared walks expose ruleIds, orphan acquisition
+        has empty ruleIds and null ruleId, no raw body
       parameters:
       - $ref: '#/components/parameters/WorkspaceId'
       - $ref: '#/components/parameters/ProjectId'
@@ -1285,6 +1288,41 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/EmptyRequest'
+  /api/v1/projects/{id}/audit-drafts/{draftId}/live-preview-v2:
+    post:
+      operationId: previewTypedLiveAudit
+      summary: Freeze typed policies and exact acquisition roots without network; separate owner consent
+        and launch follow
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/DraftId'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveV2Preview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiveV2PreviewRequest'
 components:
   securitySchemes:
     sessionCookie:
@@ -2589,6 +2627,7 @@ components:
       - liveHttpAvailable
       - blockers
       - supportedRuleIds
+      - v2SupportedRuleIds
       properties:
         dnsVerificationAvailable:
           type: boolean
@@ -2605,6 +2644,17 @@ components:
         supportedRuleIds:
           const:
           - M-08
+        v2SupportedRuleIds:
+          const:
+          - M-01
+          - M-02
+          - M-03
+          - M-04
+          - M-08
+          - M-10
+          - M-26
+          - M-27
+          - M-28
     ControlledProof:
       type: object
       additionalProperties: false
@@ -2898,6 +2948,7 @@ components:
       - consentId
       - previewId
       - scopeVersionId
+      - quotaRevision
       properties:
         runId:
           type: string
@@ -3041,9 +3092,14 @@ components:
         scopeVersionId:
           type: string
           format: uuid
-      description: Separate live graph. All selected rules other than M-08 are SKIPPED/NO_DATA; no fabricated
-        verdicts. Only complete PASS+FAIL are informative. Historical read is allowed independently of
-        authorization to dispatch.
+        quotaRevision:
+          enum:
+          - live-http-pilot-v1
+          - live-http-audit-v2
+      description: Separate live graph. V1 M-08 only; V2 typed explicitly selected policies for nine HTTP/indexing
+        rules. Unsupported and missing policies NO_DATA; complete PASS+FAIL informative; explicit M04
+        empty alias policy only NOT_APPLICABLE, denominator excludes N/A. Provider/render/cert metadata
+        gaps do not become PASS.
     LiveRunList:
       type: object
       additionalProperties: false
@@ -3091,6 +3147,7 @@ components:
           - FAIL
           - PARTIAL
           - NO_DATA
+          - NOT_APPLICABLE
         reason:
           anyOf:
           - type: string
@@ -3141,44 +3198,9 @@ components:
           type: integer
           minimum: 0
     LiveEvidence:
-      type: object
-      additionalProperties: false
-      required:
-      - evidenceId
-      - ruleId
-      - source
-      - observedAt
-      - fetchedAt
-      - artifactSha256
-      - artifactType
-      - artifactBytes
-      - normalizerRevision
-      properties:
-        evidenceId:
-          type: string
-          format: uuid
-        ruleId:
-          type: string
-          pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
-        source:
-          const: HTTP
-        observedAt:
-          type: string
-          format: date-time
-        fetchedAt:
-          type: string
-          format: date-time
-        artifactSha256:
-          type: string
-          pattern: ^[0-9a-f]{64}$
-        artifactType:
-          const: JSON
-        artifactBytes:
-          type: integer
-          minimum: 0
-          maximum: 4194304
-        normalizerRevision:
-          const: http-live-m08-v1
+      oneOf:
+      - $ref: '#/components/schemas/LiveEvidenceV1'
+      - $ref: '#/components/schemas/LiveEvidenceV2'
     LiveEvidenceList:
       type: object
       additionalProperties: false
@@ -3191,7 +3213,7 @@ components:
           items:
             $ref: '#/components/schemas/LiveEvidence'
           minItems: 0
-          maxItems: 1
+          maxItems: 8
         total:
           type: integer
           minimum: 0
@@ -3549,6 +3571,897 @@ components:
         total:
           type: integer
           minimum: 0
+    LiveEvidenceV1:
+      type: object
+      additionalProperties: false
+      required:
+      - evidenceId
+      - ruleId
+      - source
+      - observedAt
+      - fetchedAt
+      - artifactSha256
+      - artifactType
+      - artifactBytes
+      - normalizerRevision
+      properties:
+        evidenceId:
+          type: string
+          format: uuid
+        ruleId:
+          type: string
+          pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+        source:
+          const: HTTP
+        observedAt:
+          type: string
+          format: date-time
+        fetchedAt:
+          type: string
+          format: date-time
+        artifactSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        artifactType:
+          const: JSON
+        artifactBytes:
+          type: integer
+          minimum: 0
+          maximum: 4194304
+        normalizerRevision:
+          const: http-live-m08-v1
+    LiveEvidenceV2:
+      type: object
+      additionalProperties: false
+      required:
+      - evidenceId
+      - ruleId
+      - source
+      - observedAt
+      - fetchedAt
+      - artifactSha256
+      - artifactType
+      - artifactBytes
+      - normalizerRevision
+      - ruleIds
+      properties:
+        evidenceId:
+          type: string
+          format: uuid
+        ruleId:
+          anyOf:
+          - type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          - type: 'null'
+        source:
+          const: HTTP
+        observedAt:
+          type: string
+          format: date-time
+        fetchedAt:
+          type: string
+          format: date-time
+        artifactSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        artifactType:
+          const: JSON
+        artifactBytes:
+          type: integer
+          minimum: 1
+          maximum: 65536
+        normalizerRevision:
+          const: acquired-audit-v1
+        ruleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 0
+          maxItems: 9
+          uniqueItems: true
+    LiveTypedPolicy:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        required:
+        - ruleId
+        - canonicalUrl
+        - mirrorUrls
+        properties:
+          ruleId:
+            const: M-01
+          canonicalUrl:
+            type: string
+            format: uri
+            description: Exact URL from current immutable approved scope
+          mirrorUrls:
+            type: array
+            items:
+              type: string
+              format: uri
+              description: Exact URL from current immutable approved scope
+            minItems: 3
+            maxItems: 3
+            uniqueItems: true
+          confirmKnownMissing:
+            type: 'null'
+          metaPages:
+            type: 'null'
+          missingUrl:
+            type: 'null'
+          pairs:
+            type: 'null'
+          robotsPaths:
+            type: 'null'
+          sitemap:
+            type: 'null'
+          tlsUrl:
+            type: 'null'
+      - type: object
+        additionalProperties: false
+        required:
+        - ruleId
+        - pairs
+        properties:
+          ruleId:
+            const: M-02
+          pairs:
+            type: array
+            items:
+              type: object
+              additionalProperties: false
+              required:
+              - from
+              - to
+              properties:
+                from:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+                to:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+            minItems: 1
+            maxItems: 8
+            uniqueItems: true
+          canonicalUrl:
+            type: 'null'
+          confirmKnownMissing:
+            type: 'null'
+          metaPages:
+            type: 'null'
+          mirrorUrls:
+            type: 'null'
+          missingUrl:
+            type: 'null'
+          robotsPaths:
+            type: 'null'
+          sitemap:
+            type: 'null'
+          tlsUrl:
+            type: 'null'
+      - type: object
+        additionalProperties: false
+        required:
+        - ruleId
+        - pairs
+        properties:
+          ruleId:
+            const: M-03
+          pairs:
+            type: array
+            items:
+              type: object
+              additionalProperties: false
+              required:
+              - from
+              - to
+              properties:
+                from:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+                to:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+            minItems: 1
+            maxItems: 8
+            uniqueItems: true
+          canonicalUrl:
+            type: 'null'
+          confirmKnownMissing:
+            type: 'null'
+          metaPages:
+            type: 'null'
+          mirrorUrls:
+            type: 'null'
+          missingUrl:
+            type: 'null'
+          robotsPaths:
+            type: 'null'
+          sitemap:
+            type: 'null'
+          tlsUrl:
+            type: 'null'
+      - type: object
+        additionalProperties: false
+        required:
+        - ruleId
+        - pairs
+        properties:
+          ruleId:
+            const: M-04
+          pairs:
+            type: array
+            items:
+              type: object
+              additionalProperties: false
+              required:
+              - from
+              - to
+              properties:
+                from:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+                to:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+            minItems: 0
+            maxItems: 8
+            uniqueItems: true
+          canonicalUrl:
+            type: 'null'
+          confirmKnownMissing:
+            type: 'null'
+          metaPages:
+            type: 'null'
+          mirrorUrls:
+            type: 'null'
+          missingUrl:
+            type: 'null'
+          robotsPaths:
+            type: 'null'
+          sitemap:
+            type: 'null'
+          tlsUrl:
+            type: 'null'
+      - type: object
+        additionalProperties: false
+        required:
+        - ruleId
+        - missingUrl
+        - confirmKnownMissing
+        properties:
+          ruleId:
+            const: M-08
+          missingUrl:
+            type: string
+            format: uri
+            description: Exact URL from current immutable approved scope
+          confirmKnownMissing:
+            const: true
+          canonicalUrl:
+            type: 'null'
+          metaPages:
+            type: 'null'
+          mirrorUrls:
+            type: 'null'
+          pairs:
+            type: 'null'
+          robotsPaths:
+            type: 'null'
+          sitemap:
+            type: 'null'
+          tlsUrl:
+            type: 'null'
+      - type: object
+        additionalProperties: false
+        required:
+        - ruleId
+        - tlsUrl
+        properties:
+          ruleId:
+            const: M-10
+          tlsUrl:
+            type: string
+            format: uri
+            description: Exact URL from current immutable approved scope
+          canonicalUrl:
+            type: 'null'
+          confirmKnownMissing:
+            type: 'null'
+          metaPages:
+            type: 'null'
+          mirrorUrls:
+            type: 'null'
+          missingUrl:
+            type: 'null'
+          pairs:
+            type: 'null'
+          robotsPaths:
+            type: 'null'
+          sitemap:
+            type: 'null'
+      - type: object
+        additionalProperties: false
+        required:
+        - ruleId
+        - robotsPaths
+        properties:
+          ruleId:
+            const: M-26
+          robotsPaths:
+            type: array
+            items:
+              type: object
+              additionalProperties: false
+              required:
+              - robotsUrl
+              - targetUrl
+              - agent
+              - shouldAllow
+              - fileRequired
+              properties:
+                robotsUrl:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+                targetUrl:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+                agent:
+                  type: string
+                  pattern: ^[A-Za-z_-][A-Za-z0-9_-]*$
+                  maxLength: 64
+                shouldAllow:
+                  type: boolean
+                fileRequired:
+                  type: boolean
+            minItems: 1
+            maxItems: 100
+            uniqueItems: true
+          canonicalUrl:
+            type: 'null'
+          confirmKnownMissing:
+            type: 'null'
+          metaPages:
+            type: 'null'
+          mirrorUrls:
+            type: 'null'
+          missingUrl:
+            type: 'null'
+          pairs:
+            type: 'null'
+          sitemap:
+            type: 'null'
+          tlsUrl:
+            type: 'null'
+      - type: object
+        additionalProperties: false
+        required:
+        - ruleId
+        - sitemap
+        properties:
+          ruleId:
+            const: M-27
+          sitemap:
+            type: object
+            additionalProperties: false
+            required:
+            - rootUrls
+            - documentUrls
+            - pageUrls
+            - requiredPageUrls
+            properties:
+              rootUrls:
+                type: array
+                items:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+                minItems: 1
+                maxItems: 8
+                uniqueItems: true
+              documentUrls:
+                type: array
+                items:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+                minItems: 1
+                maxItems: 8
+                uniqueItems: true
+              pageUrls:
+                type: array
+                items:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+                minItems: 1
+                maxItems: 8
+                uniqueItems: true
+              requiredPageUrls:
+                type: array
+                items:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+                minItems: 0
+                maxItems: 8
+                uniqueItems: true
+          canonicalUrl:
+            type: 'null'
+          confirmKnownMissing:
+            type: 'null'
+          metaPages:
+            type: 'null'
+          mirrorUrls:
+            type: 'null'
+          missingUrl:
+            type: 'null'
+          pairs:
+            type: 'null'
+          robotsPaths:
+            type: 'null'
+          tlsUrl:
+            type: 'null'
+      - type: object
+        additionalProperties: false
+        required:
+        - ruleId
+        - metaPages
+        properties:
+          ruleId:
+            const: M-28
+          metaPages:
+            type: array
+            items:
+              type: object
+              additionalProperties: false
+              required:
+              - url
+              - agents
+              properties:
+                url:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+                agents:
+                  type: array
+                  items:
+                    type: string
+                    pattern: ^[A-Za-z_-][A-Za-z0-9_-]*$
+                    maxLength: 64
+                  minItems: 1
+                  maxItems: 16
+                  uniqueItems: true
+            minItems: 1
+            maxItems: 8
+            uniqueItems: true
+          canonicalUrl:
+            type: 'null'
+          confirmKnownMissing:
+            type: 'null'
+          mirrorUrls:
+            type: 'null'
+          missingUrl:
+            type: 'null'
+          pairs:
+            type: 'null'
+          robotsPaths:
+            type: 'null'
+          sitemap:
+            type: 'null'
+          tlsUrl:
+            type: 'null'
+    LiveCanonicalPolicy:
+      type: object
+      additionalProperties: false
+      required:
+      - ruleId
+      properties:
+        ruleId:
+          enum:
+          - M-01
+          - M-02
+          - M-03
+          - M-04
+          - M-08
+          - M-10
+          - M-26
+          - M-27
+          - M-28
+        canonicalUrl:
+          anyOf:
+          - type: string
+            format: uri
+            description: Exact URL from current immutable approved scope
+          - type: 'null'
+        mirrorUrls:
+          anyOf:
+          - type: array
+            items:
+              type: string
+              format: uri
+              description: Exact URL from current immutable approved scope
+            minItems: 3
+            maxItems: 3
+            uniqueItems: true
+          - type: 'null'
+        pairs:
+          anyOf:
+          - type: array
+            items:
+              type: object
+              additionalProperties: false
+              required:
+              - from
+              - to
+              properties:
+                from:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+                to:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+            minItems: 0
+            maxItems: 8
+            uniqueItems: true
+          - type: 'null'
+        missingUrl:
+          anyOf:
+          - type: string
+            format: uri
+            description: Exact URL from current immutable approved scope
+          - type: 'null'
+        confirmKnownMissing:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        tlsUrl:
+          anyOf:
+          - type: string
+            format: uri
+            description: Exact URL from current immutable approved scope
+          - type: 'null'
+        robotsPaths:
+          anyOf:
+          - type: array
+            items:
+              type: object
+              additionalProperties: false
+              required:
+              - robotsUrl
+              - targetUrl
+              - agent
+              - shouldAllow
+              - fileRequired
+              properties:
+                robotsUrl:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+                targetUrl:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+                agent:
+                  type: string
+                  pattern: ^[A-Za-z_-][A-Za-z0-9_-]*$
+                  maxLength: 64
+                shouldAllow:
+                  type: boolean
+                fileRequired:
+                  type: boolean
+            minItems: 1
+            maxItems: 100
+            uniqueItems: true
+          - type: 'null'
+        sitemap:
+          anyOf:
+          - type: object
+            additionalProperties: false
+            required:
+            - rootUrls
+            - documentUrls
+            - pageUrls
+            - requiredPageUrls
+            properties:
+              rootUrls:
+                type: array
+                items:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+                minItems: 1
+                maxItems: 8
+                uniqueItems: true
+              documentUrls:
+                type: array
+                items:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+                minItems: 1
+                maxItems: 8
+                uniqueItems: true
+              pageUrls:
+                type: array
+                items:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+                minItems: 1
+                maxItems: 8
+                uniqueItems: true
+              requiredPageUrls:
+                type: array
+                items:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+                minItems: 0
+                maxItems: 8
+                uniqueItems: true
+          - type: 'null'
+        metaPages:
+          anyOf:
+          - type: array
+            items:
+              type: object
+              additionalProperties: false
+              required:
+              - url
+              - agents
+              properties:
+                url:
+                  type: string
+                  format: uri
+                  description: Exact URL from current immutable approved scope
+                agents:
+                  type: array
+                  items:
+                    type: string
+                    pattern: ^[A-Za-z_-][A-Za-z0-9_-]*$
+                    maxLength: 64
+                  minItems: 1
+                  maxItems: 16
+                  uniqueItems: true
+            minItems: 1
+            maxItems: 8
+            uniqueItems: true
+          - type: 'null'
+    LiveV2PreviewRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - policies
+      properties:
+        policies:
+          type: array
+          items:
+            $ref: '#/components/schemas/LiveTypedPolicy'
+          minItems: 1
+          maxItems: 9
+          uniqueItems: true
+    LiveV2RulePolicy:
+      type: object
+      additionalProperties: false
+      required:
+      - ruleId
+      - targetUrls
+      - evaluatorRevision
+      - requiredSources
+      - policy
+      properties:
+        ruleId:
+          type: string
+          pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+        targetUrls:
+          type: array
+          items:
+            type: string
+            format: uri
+            description: Exact URL from current immutable approved scope
+          minItems: 0
+          maxItems: 100
+          uniqueItems: true
+        evaluatorRevision:
+          enum:
+          - acquired-audit-v1
+          - UNIMPLEMENTED
+        requiredSources:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          minItems: 0
+          maxItems: 16
+          uniqueItems: true
+        policy:
+          anyOf:
+          - $ref: '#/components/schemas/LiveCanonicalPolicy'
+          - type: 'null'
+    LiveV2AcquisitionRoot:
+      type: object
+      additionalProperties: false
+      required:
+      - ordinal
+      - rootUrl
+      - allowedUrls
+      - maxRedirects
+      properties:
+        ordinal:
+          type: integer
+          minimum: 1
+          maximum: 8
+        rootUrl:
+          type: string
+          format: uri
+          description: Exact URL from current immutable approved scope
+        allowedUrls:
+          type: array
+          items:
+            type: string
+            format: uri
+            description: Exact URL from current immutable approved scope
+          minItems: 1
+          maxItems: 2
+          uniqueItems: true
+        maxRedirects:
+          enum:
+          - 0
+          - 3
+    LiveV2Preview:
+      type: object
+      additionalProperties: false
+      required:
+      - previewId
+      - previewSha256
+      - draftId
+      - scopeVersionId
+      - scopeSha256
+      - configVersionId
+      - catalogVersionId
+      - ruleIds
+      - supportedRuleIds
+      - unsupportedRuleIds
+      - targets
+      - missingUrl
+      - proofs
+      - limits
+      - expectedMaxRequests
+      - expectedMaxDnsQueries
+      - expiresAt
+      - eligible
+      - blockers
+      - estimatedMaxCost
+      - currency
+      - quotaRevision
+      - rulePolicy
+      - acquisitionRoots
+      properties:
+        previewId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        previewSha256:
+          anyOf:
+          - type: string
+            pattern: ^[0-9a-f]{64}$
+          - type: 'null'
+        draftId:
+          type: string
+          format: uuid
+        scopeVersionId:
+          type: string
+          format: uuid
+        scopeSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        configVersionId:
+          type: string
+          format: uuid
+        catalogVersionId:
+          type: string
+          minLength: 1
+        ruleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 0
+          maxItems: 184
+          uniqueItems: true
+        supportedRuleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 0
+          maxItems: 184
+          uniqueItems: true
+        unsupportedRuleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 0
+          maxItems: 184
+          uniqueItems: true
+        targets:
+          type: array
+          items:
+            type: string
+            format: uri
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+        missingUrl:
+          type: 'null'
+        proofs:
+          type: array
+          items:
+            $ref: '#/components/schemas/LiveProofBinding'
+          minItems: 0
+          maxItems: 100
+        limits:
+          $ref: '#/components/schemas/LivePilotLimits'
+        expectedMaxRequests:
+          type: integer
+          minimum: 1
+          maximum: 32
+        expectedMaxDnsQueries:
+          type: integer
+          minimum: 2
+          maximum: 64
+        expiresAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        eligible:
+          type: boolean
+        blockers:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          minItems: 0
+          maxItems: 32
+          uniqueItems: true
+        estimatedMaxCost:
+          const: 0
+        currency:
+          const: USD
+        quotaRevision:
+          const: live-http-audit-v2
+        rulePolicy:
+          type: array
+          items:
+            $ref: '#/components/schemas/LiveV2RulePolicy'
+          minItems: 1
+          maxItems: 184
+        acquisitionRoots:
+          type: array
+          items:
+            $ref: '#/components/schemas/LiveV2AcquisitionRoot'
+          minItems: 1
+          maxItems: 8
+      description: Explicit owner policy only, exact current scope, no network during preview. Maximum
+        eight distinct shared acquisition roots, per-walk exact allowlist (no discovery), 32 GET, 64 wire
+        DNS questions, 4 MiB aggregate body, 1 MiB per exchange, 120s per run, 30s per walk. Missing selected
+        policies honest NO_DATA; M04 explicit empty pairs N/A if other acquisition root exists. Provider
+        dependencies remain missing unless actual trusted evidence available; server computes policy completeness.
   parameters:
     WorkspaceId:
       name: X-Workspace-Id

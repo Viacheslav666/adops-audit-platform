@@ -7,7 +7,7 @@ import java.util.*;
 
 final class LiveModels {
     private LiveModels(){}
-    record Capability(boolean dnsVerificationAvailable,boolean liveHttpAvailable,List<String> blockers,List<String> supportedRuleIds){}
+    record Capability(boolean dnsVerificationAvailable,boolean liveHttpAvailable,List<String> blockers,List<String> supportedRuleIds,List<String> v2SupportedRuleIds){}
     record ControlledProof(UUID attemptId,Instant observedAt,Instant validUntil,String source,String receiptSha256,String status,boolean productionEligible){}
     record PreviewRequest(String missingUrl,Boolean confirmKnownMissing){
         @JsonAnySetter void unknown(String field,JsonNode ignored){throw new IllegalArgumentException("Unexpected preview field");}
@@ -17,6 +17,14 @@ final class LiveModels {
         String catalogVersionId,List<String> ruleIds,List<String> supportedRuleIds,List<String> unsupportedRuleIds,List<String> targets,
         String missingUrl,List<Proof> proofs,ScopeModels.Limits limits,int expectedMaxRequests,int expectedMaxDnsQueries,
         Instant expiresAt,boolean eligible,List<String> blockers,long estimatedMaxCost,String currency){}
+    record V2PreviewRequest(JsonNode policies){
+        @JsonAnySetter void unknown(String field,JsonNode ignored){throw new IllegalArgumentException("Unexpected v2 preview field");}
+    }
+    record V2Preview(UUID previewId,String previewSha256,UUID draftId,UUID scopeVersionId,String scopeSha256,UUID configVersionId,
+        String catalogVersionId,List<String> ruleIds,List<String> supportedRuleIds,List<String> unsupportedRuleIds,List<String> targets,
+        String missingUrl,List<Proof> proofs,ScopeModels.Limits limits,int expectedMaxRequests,int expectedMaxDnsQueries,
+        Instant expiresAt,boolean eligible,List<String> blockers,long estimatedMaxCost,String currency,String quotaRevision,
+        JsonNode rulePolicy,JsonNode acquisitionRoots){}
     record Approve(UUID previewId,String previewSha256){
         @JsonAnySetter void unknown(String field,JsonNode ignored){throw new IllegalArgumentException("Unexpected consent field");}
     }
@@ -27,7 +35,10 @@ final class LiveModels {
     record Run(UUID runId,UUID projectId,String status,Instant createdAt,UUID configVersionId,String catalogVersionId,int selected,
         Map<String,Integer> executionCounts,Map<String,Integer> verdictCounts,String executionMode,int informative,
         PlanOnlyModels.Coverage coverage,Double quality,UUID consentId,UUID previewId,UUID scopeVersionId,
-        List<String> supportedRuleIds,List<String> unsupportedRuleIds){}
+        List<String> supportedRuleIds,List<String> unsupportedRuleIds,String quotaRevision){}
     record RuleState(String ruleId,String status,String verdict,String reason,Boolean complete,List<String> reasonCodes,List<String> evidenceIds,List<String> missingSources){}
-    record Evidence(UUID evidenceId,String ruleId,String source,Instant observedAt,Instant fetchedAt,String artifactSha256,String artifactType,long artifactBytes,String normalizerRevision){}
+    record Evidence(UUID evidenceId,String ruleId,String source,Instant observedAt,Instant fetchedAt,String artifactSha256,String artifactType,long artifactBytes,String normalizerRevision,
+                    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) List<String> ruleIds){
+        Evidence(UUID evidenceId,String ruleId,String source,Instant observedAt,Instant fetchedAt,String artifactSha256,String artifactType,long artifactBytes,String normalizerRevision){this(evidenceId,ruleId,source,observedAt,fetchedAt,artifactSha256,artifactType,artifactBytes,normalizerRevision,null);}
+    }
 }

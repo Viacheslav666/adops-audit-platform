@@ -19,6 +19,8 @@ class LiveAdvice {
     ResponseEntity<ProblemDetail> draft(FutureAuditDraftRepository.Problem e){return make(HttpStatus.valueOf(e.status()),e.code(),"Live draft request rejected");}
     @ExceptionHandler(DomainScopeRepository.Problem.class)
     ResponseEntity<ProblemDetail> scope(DomainScopeRepository.Problem e){return make(HttpStatus.valueOf(e.status()),e.code(),"Live scope request rejected");}
+    @ExceptionHandler(LiveAuditRepository.Problem.class)
+    ResponseEntity<ProblemDetail> audit(LiveAuditRepository.Problem e){return make(HttpStatus.valueOf(e.status()),e.code(),"Live audit request rejected");}
     @ExceptionHandler(LiveRunRepository.Problem.class)
     ResponseEntity<ProblemDetail> run(LiveRunRepository.Problem e){return make(HttpStatus.valueOf(e.status()),e.code(),"Live run request rejected");}
     @ExceptionHandler({HttpMessageNotReadableException.class,MethodArgumentTypeMismatchException.class})

@@ -85,6 +85,19 @@ class ControlledTxtVerificationRepository {
             return result(ws,p,c,a.id()).orElseThrow();
         });
     }
+    /** Recover an already reserved controlled attempt without resolver capability or new I/O. */
+    Optional<Result> recoverExpired(UUID ws,UUID p,UUID claimId,String actor,String intentKey){
+        if(intentKey==null||!intentKey.matches("[A-Za-z0-9._:-]{16,128}"))throw problem(400,"INVALID_INTENT_KEY");
+        return in(ws,()->{
+            ownerLock(ws,p,actor);ClaimData claim=claim(ws,p,claimId,true);
+            var rows=attempts(ws,p,claimId," AND a.intent_key=?",intentKey,true);if(rows.isEmpty())return Optional.empty();Attempt a=rows.getFirst();
+            if(!a.source().equals("CONTROLLED_DNS_TXT")||!a.requestedBy().equals(actor))throw problem(409,"IDEMPOTENCY_CONFLICT");
+            var persisted=result(ws,p,claimId,a.id());if(persisted.isPresent())return persisted;
+            Instant at=now();Decision d=claim.revoked()?Decision.REVOKED:(!a.deadlineAt().isAfter(at)||!claim.expiresAt().isAfter(at))?Decision.STALE:null;if(d==null)return Optional.empty();
+            db.update("INSERT INTO s2_txt_verification_result(workspace_id,project_id,claim_id,attempt_id,decision,receipt_source) VALUES(?,?,?,?,?,'CONTROLLED_DNS_TXT')",ws,p,claimId,a.id(),d.name());
+            return result(ws,p,claimId,a.id());
+        });
+    }
     Optional<Proof> controlledProof(UUID ws,UUID p,UUID c,String actor){return in(ws,()->{
         member(ws,p,actor,false);ClaimData claim=claim(ws,p,c,false);
         if(claim.revoked()||!claim.expiresAt().isAfter(now()))return Optional.empty();
