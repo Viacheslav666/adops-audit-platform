@@ -53,9 +53,9 @@ public final class StaticHtmlEvidence {
         public JsonLd{matchedExpectedTypes=enumSet(SchemaType.class,matchedExpectedTypes);}
     }
     public record Result(String revision,BodyState bodyState,String bodySha256,Hsts hsts,SizeIcons sizeIcons,Comments comments,Encoding encoding,Keywords keywords,JsonLd jsonLd,
-                         Map<String,Finding> findings,boolean parentMetricPassAuthorized){public Result{findings=Collections.unmodifiableMap(new LinkedHashMap<>(findings));if(parentMetricPassAuthorized)throw new IllegalArgumentException("No parent PASS");}}
+                         Map<String,Finding> findings,boolean parentMetricPassAuthorized){public Result{findings=Collections.unmodifiableMap(new TreeMap<>(findings));if(parentMetricPassAuthorized)throw new IllegalArgumentException("No parent PASS");}}
     private static <E extends Enum<E>> Set<E> enumSet(Class<E> type,Collection<E> values){
-        var sorted=EnumSet.noneOf(type);sorted.addAll(values);return Collections.unmodifiableSet(sorted);
+        var sorted=new TreeSet<E>(Comparator.comparing(Enum::name));sorted.addAll(values);return Collections.unmodifiableSet(sorted);
     }
     private record Headers(boolean valid,Map<String,List<String>> values){}
     private record Media(boolean html,CharsetClaim charset){}
