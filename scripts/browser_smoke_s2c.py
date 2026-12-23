@@ -155,6 +155,10 @@ def assert_default_dashboard_empty(page):
     expect(provider).to_have_value("")
     canonry = dashboard.get_by_role("combobox", name="Завершённый импорт Canonry (необязательно)", exact=True)
     expect(canonry).to_have_value("")
+    openseo = dashboard.get_by_role("combobox", name="Завершённый импорт OpenSEO (необязательно)", exact=True)
+    elmo = dashboard.get_by_role("combobox", name="Завершённый импорт Elmo (необязательно)", exact=True)
+    expect(openseo).to_have_value("")
+    expect(elmo).to_have_value("")
     assemble = dashboard.get_by_role("button", name="Собрать сводку из выбранных данных", exact=True)
     expect(assemble).to_be_disabled()
     expect(dashboard.get_by_text("Сводка не собрана. Нет данных для оценки.", exact=True)).to_be_visible()
@@ -167,6 +171,11 @@ def assert_default_dashboard_empty(page):
     dashboard.get_by_label("Точный ID источника (Завершённый импорт Canonry (необязательно))", exact=True).fill("not-a-uuid")
     expect(assemble).to_be_disabled()
     canonry.select_option(value="")
+    for name,selector in (("OpenSEO",openseo),("Elmo",elmo)):
+        selector.select_option(value="__manual")
+        dashboard.get_by_label(f"Точный ID источника (Завершённый импорт {name} (необязательно))", exact=True).fill("not-a-uuid")
+        expect(assemble).to_be_disabled()
+        selector.select_option(value="")
     dashboard.get_by_role("button", name="Закрыть сводный аудит", exact=True).click()
 
 with sync_playwright() as pw:
