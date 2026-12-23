@@ -437,9 +437,7 @@ paths:
           headers:
             Location:
               schema:
-                enum:
-                - /login?logout
-                - /
+                const: /
         '403':
           $ref: '#/components/responses/Forbidden'
       requestBody:

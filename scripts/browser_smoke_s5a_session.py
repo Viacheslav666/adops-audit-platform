@@ -38,10 +38,13 @@ with sync_playwright() as pw:
     try:
         context=browser.new_context(viewport={"width":1440,"height":900},service_workers="block")
         blocked=[]
+        expired_check=False
         def local_only(route):
             url=urlparse(route.request.url)
             if (url.scheme,url.hostname,url.port)!=(origin.scheme,origin.hostname,origin.port):
                 blocked.append("external origin");route.abort();return
+            if expired_check and (route.request.method!="GET" or url.path=="/login" or url.path.startswith("/oauth2/") or url.path.startswith("/login/oauth2/")):
+                blocked.append("automatic mutation or authentication after session expiry");route.abort();return
             if route.request.method!="GET" and any(x in url.path for x in ("/live-runs","/live-consents","/live-preview","/crawlseo-imports","/canonry-imports","/verify")):
                 blocked.append("forbidden mutation");route.abort();return
             route.continue_()
@@ -56,13 +59,18 @@ with sync_playwright() as pw:
         page.get_by_role("button",name="Создать проект",exact=True).click()
         expect(page.get_by_role("heading",name=project_name,exact=True)).to_be_visible(timeout=20000)
         with page.expect_response(lambda r:r.url==base+"/logout" and r.request.method=="POST") as result:
-            page.get_by_role("button",name="Выйти",exact=True).click()
+            with page.expect_response(lambda r:r.url==base+"/" and r.request.method=="GET" and r.request.is_navigation_request()) as navigation:
+                page.get_by_role("button",name="Выйти",exact=True).click()
         response=result.value
         assert response.status in (302,303),f"Native CSRF logout expected redirect, got {response.status}"
+        assert response.headers.get("location")=="/", "Logout must navigate to fixed relative root"
+        # The root URL was already open, so verify a fresh navigation response tied to the POST redirect.
+        landed=navigation.value
+        assert landed.status==200 and landed.request.redirected_from is not None and landed.request.redirected_from.url==base+"/logout"
+        page.wait_for_url(base+"/",wait_until="domcontentloaded",timeout=20000)
+        assert_signed_out(page)
         # Never inspect form contents (CSRF). Verify server ended session through existing protected endpoint.
         assert page.request.get(base+"/api/v1/me",max_redirects=0,timeout=10000).status==401
-        # Dev logout redirects to the server password form; staging uses relative /.\n        page.goto(base+"/",wait_until="domcontentloaded")
-        assert_signed_out(page)
         login(page)
         choose_workspace(page)
         project=page.get_by_role("combobox",name="Проект",exact=True)
@@ -72,10 +80,12 @@ with sync_playwright() as pw:
         expect(refresh).to_be_visible(timeout=20000)
         expect(page.get_by_text("Подключение к CrawlSEO недоступно",exact=True)).to_be_visible(timeout=20000)
         # Simulate the session cookie expiring while a previously authorized page is open.
+        expired_check=True
         context.clear_cookies()
         with page.expect_response(lambda r:r.url.endswith("/crawlseo-connection") and r.request.method=="GET") as result:
             refresh.click()
         assert result.value.status==401
+        assert page.url==base+"/", "Expired protected request must not navigate automatically"
         expect(page.get_by_text("Сессия завершена или изменилась. Войдите снова. Данные прежней рабочей области скрыты.",exact=True)).to_be_visible(timeout=20000)
         assert_signed_out(page)
         expect(page.get_by_role("heading",name=project_name,exact=True)).to_have_count(0)
@@ -84,4 +94,5 @@ with sync_playwright() as pw:
         print("Browser S5a dev session: PASS (native CSRF logout, 401 hides prior project data, fixed login link; no OIDC/IdP browser claim)")
     finally:
         browser.close()
+
 

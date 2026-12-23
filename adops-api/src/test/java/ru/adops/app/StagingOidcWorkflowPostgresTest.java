@@ -129,6 +129,12 @@ class StagingOidcWorkflowPostgresTest {
             var auth=b.http().send(HttpRequest.newBuilder(URI.create(base+"/login")).header("Content-Type","application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(form)).build(),HttpResponse.BodyHandlers.ofString());
             assertEquals(302,auth.statusCode());assertEquals("/",loc(auth));var me=body(get(b,base+"/api/v1/me"));assertEquals(username,me.path("username").asText());
             var ws=body(get(b,base+"/api/v1/workspaces"));assertEquals(PlanOnlyService.workspaceFor(username).toString(),ws.path("items").get(0).path("id").asText());
+            var rejected=b.http().send(HttpRequest.newBuilder(URI.create(base+"/logout")).POST(HttpRequest.BodyPublishers.noBody()).build(),HttpResponse.BodyHandlers.ofString());
+            assertEquals(403,rejected.statusCode());assertEquals(200,get(b,base+"/api/v1/me").statusCode());
+            String csrf=body(get(b,base+"/api/v1/csrf")).path("token").asText();
+            var logout=b.http().send(HttpRequest.newBuilder(URI.create(base+"/logout")).header("Content-Type","application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString("_csrf="+URLEncoder.encode(csrf,StandardCharsets.UTF_8))).build(),HttpResponse.BodyHandlers.ofString());
+            assertEquals(302,logout.statusCode());assertEquals("/",loc(logout));assertEquals(401,get(b,base+"/api/v1/me").statusCode());
         }
     }
     @Test void explicitlyProvisionedViewerCannotMutate()throws Exception{

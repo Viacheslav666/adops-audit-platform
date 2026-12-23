@@ -48,7 +48,7 @@ class SecurityConfig {
                 .successHandler((req,res,auth)->{res.setStatus(302);res.setHeader("Location","/");})
                 .failureHandler((req,res,error)->{res.setStatus(302);res.setHeader("Location","/login?error");})
                 .permitAll())
-            .logout(l -> l.logoutSuccessHandler((req,res,auth)->{res.setStatus(302);res.setHeader("Location","/login?logout");}))
+            .logout(l -> l.logoutSuccessHandler((req,res,auth)->{res.setStatus(302);res.setHeader("Location","/");}))
             .requestCache(c -> c.disable());
         // CSRF protection stays enabled, including the default form-login and logout requests.
         return http.build();
