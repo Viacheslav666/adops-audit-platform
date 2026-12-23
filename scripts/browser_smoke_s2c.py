@@ -35,7 +35,7 @@ mandatory = {"LIVE_MODE_UNAVAILABLE", "PRODUCTION_OWNERSHIP_UNAVAILABLE"}
 
 def read(page, project_id, endpoint=""):
     assert re.fullmatch(uuid_pattern, project_id)
-    assert endpoint in ("", "domain-claims", "scope-versions", "live-readiness", "audit-drafts", "live-capability", "live-runs") or re.fullmatch(r"domain-claims/"+uuid_pattern+r"/verification-attempts", endpoint)
+    assert endpoint in ("", "domain-claims", "scope-versions", "live-readiness", "audit-drafts", "live-capability", "live-runs", "crawlseo-connection", "crawlseo-imports") or re.fullmatch(r"domain-claims/"+uuid_pattern+r"/verification-attempts", endpoint)
     url = base+"/api/v1/projects/"+project_id+("/"+endpoint if endpoint else "")
     response = page.request.get(url, headers={"Accept":"application/json","X-Workspace-Id":workspace_id}, max_redirects=0, timeout=10000)
     assert response.status == 200
@@ -69,6 +69,26 @@ def assert_default_live_denied(page, project_id):
     expect(pilot.get_by_text("Нет зарегистрированных HTTP-пилотов.", exact=True)).to_be_visible(timeout=20000)
     assert read(page, project_id, "live-runs") == {"items": [], "total": 0}
 
+def assert_default_crawlseo_denied(page, project_id):
+    connection = read(page, project_id, "crawlseo-connection")
+    # Exact masked schema: no configured origin, authorization header, raw credentials,
+    # credential reference or secret fragments appear in the user-facing response.
+    assert set(connection) == {"available","connectorId","sourceVersion","siteId","expectedDomain","configVersionId","bindingRevision","blockers"}
+    assert connection["available"] is False
+    assert connection["sourceVersion"] == "v0.4.0"
+    assert connection["connectorId"] is None and connection["siteId"] is None and connection["expectedDomain"] is None and connection["bindingRevision"] is None
+    assert connection["configVersionId"] == read(page, project_id)["configVersionId"]
+    assert "CRAWLSEO_DISABLED" in connection["blockers"]
+    panel = page.get_by_role("region", name="CrawlSEO — импорт существующего обхода", exact=True)
+    expect(panel).to_be_visible(timeout=20000)
+    expect(panel.get_by_text("Подключение к CrawlSEO недоступно", exact=True)).to_be_visible(timeout=20000)
+    expect(panel.get_by_text("Только чтение завершённого исторического обхода", exact=True)).to_be_visible()
+    expect(panel.get_by_label("Точный ID обхода CrawlSEO", exact=True)).to_have_count(0)
+    for name in ("Подготовить чтение существующего обхода", "Импортировать существующий обход CrawlSEO"):
+        expect(panel.get_by_role("button", name=name, exact=True)).to_have_count(0)
+    expect(panel.get_by_text("Импортов CrawlSEO пока нет.", exact=True)).to_be_visible(timeout=20000)
+    assert read(page, project_id, "crawlseo-imports") == {"items": [], "total": 0}
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(**({"executable_path":browser_path} if browser_path else {}), timeout=20000)
     try:
@@ -76,6 +96,7 @@ with sync_playwright() as pw:
         blocked = []
         verify_requests = []
         live_mutations = []
+        crawlseo_mutations = []
         def only_fixture_origin(route):
             url = urlparse(route.request.url)
             if (url.scheme,url.hostname,url.port)!=(origin.scheme,origin.hostname,origin.port):
@@ -86,6 +107,9 @@ with sync_playwright() as pw:
                 route.abort()
             elif route.request.method != "GET" and (url.path.endswith("/live-preview") or "/live-consents" in url.path or "/live-runs" in url.path):
                 live_mutations.append(url.path)
+                route.abort()
+            elif route.request.method != "GET" and ("/crawlseo-imports" in url.path or url.path.endswith("/crawlseo-connection")):
+                crawlseo_mutations.append(url.path)
                 route.abort()
             else:
                 route.continue_()
@@ -125,6 +149,7 @@ with sync_playwright() as pw:
         assert read(page,project_id,"audit-drafts")=={"items":[],"total":0}
         initial = ready(read(page,project_id,"live-readiness"))
         assert_default_live_denied(page, project_id)
+        assert_default_crawlseo_denied(page, project_id)
         if args.mode=="disabled":
             assert "SCOPE_SETUP_DISABLED" in initial
             expect(setup.get_by_text("Настройка отключена для этой рабочей области",exact=True)).to_be_visible()
@@ -207,9 +232,12 @@ with sync_playwright() as pw:
                 path=Path(screenshot);path.parent.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(path))
             print("Browser S2c enabled: PASS (no verification, pending scope, zero-cost immutable PREPARATION_ONLY draft, historical config, revoke, no authority, 390px).")
         assert_default_live_denied(page, project_id)
-        assert not blocked and not verify_requests and not live_mutations, f"Unexpected origins/verifier/live calls: {blocked}, {verify_requests}, {live_mutations}"
+        assert_default_crawlseo_denied(page, project_id)
+        assert not blocked and not verify_requests and not live_mutations and not crawlseo_mutations, f"Unexpected origins/verifier/live/import calls: {blocked}, {verify_requests}, {live_mutations}, {crawlseo_mutations}"
+        print("Browser S3a default denied: PASS (masked unavailable connection, no import controls or results, no mutation or provider call).")
         print("Browser S2d default denied: PASS (actual capability false, no preview/consent/launch controls, empty real runs, no verification or live mutation request).")
     finally:
         browser.close()
+
 
 
