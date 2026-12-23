@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: AdOps Audit Platform
-  version: 0.8.0-s3b
-  description: Dev/test. PLAN_ONLY default; explicitly gated synthetic and controlled typed HTTP/indexing
-    audit, separate stored CrawlSEO and Canonry imports, read-only S4a dashboard. No production deployment,
-    external provider run creation or paid operations.
+  version: 0.9.0-s5a
+  description: Dev/test form-login and explicit staging-only OIDC/PLAN_ONLY. In dev/test the gated synthetic
+    and controlled HTTP/import pilots remain separate; staging forbids fixture, scope, real DNS/HTTP and
+    provider execution. Read-only S4b dashboard. No production deployment.
 servers:
 - url: /
 security:
@@ -13,7 +13,8 @@ paths:
   /api/v1/me:
     get:
       operationId: getCurrentUser
-      summary: Return the authenticated session principal
+      summary: 'Return authenticated session principal and current roles (staging: oidc: SHA256 stable
+        issuer/sub identity plus current allowlisted memberships)'
       responses:
         '200':
           description: Current user and server-issued roles
@@ -370,7 +371,7 @@ paths:
     get:
       security: []
       operationId: loginForm
-      summary: Read standard HTML login form with CSRF field
+      summary: Dev/test standard HTML login form; staging fixed same-origin redirect to OIDC authorization
       responses:
         '200':
           description: HTML login form
@@ -378,6 +379,12 @@ paths:
             text/html:
               schema:
                 type: string
+        '302':
+          description: 'Staging only: no user-supplied return URL'
+          headers:
+            Location:
+              schema:
+                const: /oauth2/authorization/adops
     post:
       security: []
       operationId: login
@@ -412,21 +419,42 @@ paths:
                 - /login?error
         '403':
           $ref: '#/components/responses/Forbidden'
+      description: Dev/test only; staging uses OIDC authorization code, no local username/password login.
   /logout:
     post:
       operationId: logout
-      summary: Terminate session via CSRF-protected POST
+      summary: Terminate local session via CSRF-protected POST (does not log out upstream IdP)
       parameters:
-      - $ref: '#/components/parameters/Csrf'
+      - name: X-CSRF-TOKEN
+        in: header
+        required: false
+        description: CSRF token header or form field _csrf required
+        schema:
+          type: string
       responses:
         '302':
           description: Fixed relative logout redirect
           headers:
             Location:
               schema:
-                const: /login?logout
+                enum:
+                - /login?logout
+                - /
         '403':
           $ref: '#/components/responses/Forbidden'
+      requestBody:
+        required: false
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - _csrf
+              properties:
+                _csrf:
+                  type: string
+                  minLength: 1
   /api/v1/fixtures:
     get:
       operationId: listFixtures
@@ -1466,14 +1494,61 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/EmptyRequest'
+  /oauth2/authorization/adops:
+    get:
+      security: []
+      operationId: beginStagingOidc
+      summary: Staging browser-only OIDC authorization initiation; fixed configured issuer and redirect
+        URI, standard state/nonce/PKCE
+      responses:
+        '302':
+          description: Redirect to administrator-configured issuer authorization endpoint (not a user-supplied
+            URL)
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+  /login/oauth2/code/adops:
+    get:
+      security: []
+      operationId: completeStagingOidc
+      summary: Staging browser callback; framework validates state/nonce/signature/issuer/audience/code
+        exchange and preprovisioned membership; tokens never returned to browser
+      parameters:
+      - name: code
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: state
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: error
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '302':
+          description: Local success or generic denial
+          headers:
+            Location:
+              schema:
+                enum:
+                - /
+                - /?login=denied
 components:
   securitySchemes:
     sessionCookie:
       type: apiKey
       in: cookie
       name: JSESSIONID
-      description: Same-origin server-managed HttpOnly session cookie from form login. No browser-stored
-        bearer token.
+      description: Same-origin server-managed HttpOnly JSESSIONID from dev/test form login or preprovisioned
+        staging OIDC identity. Staging Secure/SameSite=Lax except isolated literal-loopback test profile.
+        No browser-stored bearer token.
   responses:
     Unauthorized:
       description: An authenticated session is required (API must not redirect to an HTML login page)

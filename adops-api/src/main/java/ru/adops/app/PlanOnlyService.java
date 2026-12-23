@@ -29,7 +29,9 @@ public class PlanOnlyService {
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final FixtureRegistry fixtures;
-    @Autowired public PlanOnlyService(JdbcTemplate db,ObjectMapper json,FixtureRegistry fixtures) { this.db=db; this.json=json; this.fixtures=fixtures; }
+    private final AdopsRuntimeMode runtimeMode;
+    @Autowired public PlanOnlyService(JdbcTemplate db,ObjectMapper json,FixtureRegistry fixtures,AdopsRuntimeMode runtimeMode) { this.db=db; this.json=json; this.fixtures=fixtures; this.runtimeMode=runtimeMode; }
+    public PlanOnlyService(JdbcTemplate db,ObjectMapper json,FixtureRegistry fixtures) {this(db,json,fixtures,null);}
     public PlanOnlyService(JdbcTemplate db,ObjectMapper json) { this(db,json,new FixtureRegistry(json,false,java.util.Set.of())); }
 
     static UUID workspaceFor(String principal) {
@@ -40,6 +42,7 @@ public class PlanOnlyService {
     }
     @Transactional
     public void seed(String principal,String role) {
+        if(runtimeMode!=null&&runtimeMode.staging())throw new IllegalStateException("Staging membership is administrator provisioned");
         UUID workspace=workspaceFor(principal);
         tenant(workspace);
         db.update("INSERT INTO s1_workspace(workspace_id,name) VALUES(?,'Dev workspace') ON CONFLICT DO NOTHING",workspace);
@@ -48,14 +51,18 @@ public class PlanOnlyService {
     }
     @Transactional(readOnly=true)
     public Items<Workspace> workspaces(String principal) {
-        UUID workspace=workspaceFor(principal);
-        tenant(workspace);
-        return new Items<>(db.query("SELECT w.workspace_id,w.name,m.role FROM s1_workspace w JOIN s1_member m USING(workspace_id) WHERE w.workspace_id=? AND m.principal=?",
+        List<UUID> scope=runtimeMode!=null&&runtimeMode.staging()?runtimeMode.workspaces():List.of(workspaceFor(principal));
+        var result=new ArrayList<Workspace>();
+        for(UUID workspace:scope){
+            tenant(workspace);
+            result.addAll(db.query("SELECT w.workspace_id,w.name,m.role FROM s1_workspace w JOIN s1_member m USING(workspace_id) WHERE w.workspace_id=? AND m.principal=?",
                 (r,n)->new Workspace(r.getObject(1,UUID.class),r.getString(2),r.getString(3)),workspace,principal));
+        }
+        return new Items<>(List.copyOf(result));
     }
     private String authorized(UUID workspace,String principal,boolean write) {
+        if(runtimeMode!=null&&!runtimeMode.allows(workspace))throw PlanOnlyProblem.missing();
         tenant(workspace);
-        // Selection is not authorization. S1a accounts have one configured workspace.
         var roles=db.queryForList("SELECT role FROM s1_member WHERE workspace_id=? AND principal=?",String.class,workspace,principal);
         if(roles.isEmpty()) throw PlanOnlyProblem.missing();
         if(write && !roles.getFirst().equals("OWNER")) throw PlanOnlyProblem.denied();
@@ -122,7 +129,7 @@ public class PlanOnlyService {
         Fixture fixture=null;
         if(mode.equals(MODE)&&body.fixtureId()!=null || mode.equals(FIXTURE_MODE)&&(body.fixtureId()==null||body.fixtureId().isBlank()) || (!mode.equals(MODE)&&!mode.equals(FIXTURE_MODE)))
             throw PlanOnlyProblem.bad("INVALID_EXECUTION_MODE","Invalid execution mode or fixture");
-        if(mode.equals(FIXTURE_MODE))fixture=fixtures.resolve(ws,body.fixtureId());
+        if(mode.equals(FIXTURE_MODE)){if(runtimeMode!=null&&runtimeMode.staging())throw PlanOnlyProblem.bad("INVALID_EXECUTION_MODE","Staging supports PLAN_ONLY only");fixture=fixtures.resolve(ws,body.fixtureId());}
         UUID planId=UUID.randomUUID();
         Instant expires=Instant.now().plusSeconds(600);
         var supported=supported(ids,fixture);var unsupported=unsupported(ids,supported);
@@ -167,6 +174,7 @@ public class PlanOnlyService {
             throw PlanOnlyProblem.conflict("PLAN_STALE","Plan expired, changed or invalid; create a new plan");
         Fixture fixture=p.fixture();
         if(p.mode().equals(FIXTURE_MODE)){
+            if(runtimeMode!=null&&runtimeMode.staging())throw PlanOnlyProblem.conflict("FIXTURE_DISABLED","Staging supports PLAN_ONLY only");
             Fixture current=fixtures.resolve(ws,fixture.id());
             if(!current.equals(fixture))throw PlanOnlyProblem.conflict("FIXTURE_CHANGED","Offline fixture changed; create a new plan");
         }

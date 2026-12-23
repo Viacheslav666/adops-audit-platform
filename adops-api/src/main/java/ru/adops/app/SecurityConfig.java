@@ -2,6 +2,7 @@ package ru.adops.app;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -15,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import java.util.Arrays;
 
 @Configuration
+@Profile({"dev","test"})
 class SecurityConfig {
     // This is an S0 bootstrap identity, not a production identity or tenant role implementation.
     @Bean UserDetailsService devIdentity(Environment env) {
@@ -52,3 +54,4 @@ class SecurityConfig {
         return http.build();
     }
 }
+

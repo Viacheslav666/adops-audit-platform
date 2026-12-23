@@ -1,0 +1,91 @@
+package ru.adops.app;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.*;
+import org.postgresql.ds.PGSimpleDataSource;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.AbstractDataSource;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.DockerClientFactory;
+import org.testcontainers.containers.PostgreSQLContainer;
+import ru.adops.app.connector.crawlseo.CrawlSeoConnector;
+import ru.adops.domain.scope.OwnershipVerificationPolicy.*;
+import javax.sql.DataSource;
+import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.security.MessageDigest;
+import java.sql.*;
+import java.util.*;
+import java.util.function.Supplier;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+/** Actual dedicated local PG roles, exact staging infra scripts, no external OIDC. */
+class StagingDatabaseRolesPostgresTest {
+    private static PostgreSQLContainer<?> pg;
+    private static JdbcTemplate admin,runtime,owner;private static PGSimpleDataSource migratorSource,runtimeSource;
+    private static TransactionTemplate tx;private static String stageUrl;private static Path scripts;
+    private static final String PASSWORD="fixture-only-test-password",HASH="a".repeat(64),ISSUER="https://issuer.example.com/",SUB="Case-Sensitive-Ё-user";
+    private static UUID ws1=UUID.randomUUID(),ws2=UUID.randomUUID();private static String principal;
+    @BeforeAll static void start()throws Exception{
+        scripts=Path.of("..","infra","staging");if(!Files.isDirectory(scripts))scripts=Path.of("infra","staging");assertTrue(Files.isRegularFile(scripts.resolve("bootstrap-roles.sql")));
+        String url=System.getProperty("adops.s5a.fixture.pg.url"),user,password;
+        if(url==null){assumeTrue(DockerClientFactory.instance().isDockerAvailable(),"Docker unavailable");pg=new PostgreSQLContainer<>("postgres:17.7-alpine").withDatabaseName("postgres");pg.start();url=pg.getJdbcUrl();user=pg.getUsername();password=pg.getPassword();}
+        else{if(!url.matches("jdbc:postgresql://127\\.0\\.0\\.1:[0-9]{1,5}/postgres"))throw new IllegalArgumentException("Dedicated loopback fixture cluster required");user=System.getProperty("adops.s5a.fixture.pg.user","postgres");password=System.getProperty("adops.s5a.fixture.pg.password","");}
+        var cluster=source(url,user,password);admin=new JdbcTemplate(cluster);
+        assertEquals(0,admin.queryForObject("SELECT count(*)::int FROM pg_database WHERE datname NOT IN ('postgres','template0','template1')",Integer.class),"Only fresh disposable cluster permitted");
+        assertEquals(0,admin.queryForObject("SELECT count(*)::int FROM pg_roles WHERE rolname IN ('adops_owner','adops_migrator','adops_runtime')",Integer.class));
+        execute(cluster,read("bootstrap-roles.sql"));admin.execute("CREATE DATABASE adops_staging OWNER adops_owner");stageUrl=url.replaceFirst("/postgres(?=\\?|$)","/adops_staging");var stageAdmin=source(stageUrl,user,password);execute(stageAdmin,read("bootstrap-schema.sql"));
+        // Test-only SCRAM credentials for Testcontainers. Production bootstrap takes secret files.
+        admin.execute("ALTER ROLE adops_migrator PASSWORD 'fixture-only-test-password'");admin.execute("ALTER ROLE adops_runtime PASSWORD 'fixture-only-test-password'");
+        migratorSource=source(stageUrl,"adops_migrator",PASSWORD);runtimeSource=source(stageUrl,"adops_runtime",PASSWORD);
+        DataSource ownerSource=new AbstractDataSource(){public Connection getConnection()throws SQLException{return setOwner(migratorSource.getConnection());}public Connection getConnection(String u,String p)throws SQLException{return setOwner(migratorSource.getConnection(u,p));}};
+        Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("13").load().migrate();owner=new JdbcTemplate(ownerSource);
+        owner.update("INSERT INTO catalog_version(version,source_sha256,rule_count) VALUES('2026-12-23-v1',?,184)",HASH);
+        owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','M-08',8,'AUTO','UNIMPLEMENTED','{\"id\":\"M-08\",\"mode\":\"AUTO\",\"readiness\":\"UNIMPLEMENTED\"}')");
+        // Run exact grant script twice to confirm repeatable privilege reconciliation.
+        execute(migratorSource,read("grants.sql"));execute(migratorSource,read("grants.sql"));runtime=new JdbcTemplate(runtimeSource);tx=new TransactionTemplate(new DataSourceTransactionManager(runtimeSource));
+        principal=principal(ISSUER,SUB);provision(ws1,principal,"OWNER","Lab One");provision(ws2,principal,"VIEWER","Lab Two",true); // explicit owner creates second workspace, then viewer separately
+    }
+    @AfterAll static void stop(){if(pg!=null)pg.stop();}
+    private static PGSimpleDataSource source(String url,String user,String pass){var d=new PGSimpleDataSource();d.setURL(url);d.setUser(user);d.setPassword(pass);return d;}
+    private static Connection setOwner(Connection c)throws SQLException{try(Statement s=c.createStatement()){s.execute("SET ROLE adops_owner");return c;}catch(SQLException e){c.close();throw e;}}
+    private static void execute(DataSource ds,String sql)throws SQLException{try(Connection c=ds.getConnection();Statement s=c.createStatement()){s.execute(sql);}}
+    private static String read(String name)throws Exception{return Files.readString(scripts.resolve(name)).replaceAll("(?m)^\\\\set[^\n]*\n","");}
+    private static String principal(String issuer,String sub)throws Exception{byte[] a=issuer.getBytes(StandardCharsets.UTF_8),b=sub.getBytes(StandardCharsets.UTF_8);ByteBuffer input=ByteBuffer.allocate(8+a.length+b.length);input.putInt(a.length).put(a).putInt(b.length).put(b);return "oidc:"+HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(input.array()));}
+    private static String literal(String s){return "'"+s.replace("'","''")+"'";}
+    private static void provision(UUID ws,String p,String role,String name)throws Exception{String sql=read("preprovision.sql").replace(" :'workspace_id'", " "+literal(ws.toString())).replace(" :'principal'"," "+literal(p)).replace(" :'role'"," "+literal(role)).replace(" :'workspace_name'"," "+literal(name)).replace("\\gset",";");execute(migratorSource,sql);}
+    private static void provision(UUID ws,String p,String role,String name,boolean create)throws Exception{if(create){provision(ws,principal("https://issuer.example.com/","another-owner"),"OWNER",name);provision(ws,p,role,"");}else provision(ws,p,role,name);}
+    private static <T>T in(UUID ws,Supplier<T> operation){return tx.execute(t->{runtime.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws.toString());return operation.get();});}
+    @Test void rolesAndOwnershipNoRuntimeDdlOrMembershipMutation(){
+        assertEquals("adops_runtime",runtime.queryForObject("SELECT current_user",String.class));assertEquals("adops_runtime",runtime.queryForObject("SELECT session_user",String.class));
+        assertTrue(runtime.queryForObject("SELECT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication FROM pg_roles WHERE rolname=current_user",Boolean.class));
+        assertFalse(runtime.queryForObject("SELECT pg_has_role(current_user,'adops_owner','MEMBER')",Boolean.class));assertFalse(runtime.queryForObject("SELECT has_schema_privilege(current_user,'public','CREATE') OR has_database_privilege(current_user,current_database(),'CREATE,TEMP')",Boolean.class));
+        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles r ON r.oid=c.relowner WHERE n.nspname='public' AND c.relkind='r' AND r.rolname<>'adops_owner'",Integer.class));
+        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[123]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(13,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
+        for(String sql:List.of("CREATE TABLE public.forbidden(id int)","CREATE TEMP TABLE forbidden(id int)","CREATE SCHEMA forbidden","CREATE ROLE forbidden","SET ROLE adops_owner","ALTER TABLE s1_workspace DISABLE ROW LEVEL SECURITY","TRUNCATE s1_workspace","DELETE FROM catalog_rule","INSERT INTO catalog_version(version,source_sha256,rule_count) VALUES('bad','"+HASH+"',184)"))assertThrows(DataAccessException.class,()->runtime.execute(sql),sql);
+        assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("INSERT INTO s1_member(workspace_id,principal,role) VALUES(?,?,'OWNER')",ws1,"oidc:"+HASH)));
+        assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("UPDATE s1_member SET role='OWNER' WHERE principal=?",principal)));
+        assertEquals(ws1,in(ws1,()->runtime.queryForObject("SELECT workspace_id FROM s1_workspace WHERE workspace_id=? FOR UPDATE",UUID.class,ws1)));
+        assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("UPDATE s1_workspace SET workspace_id=workspace_id WHERE workspace_id=?",ws1)));
+    }
+    @Test void exactOidcPreprovisionNoEmailOrImplicitRoleChange()throws Exception{
+        var process=new ProcessBuilder("python3",scripts.resolve("preprovision_oidc.py").toAbsolutePath().toString(),"--workspace",ws1.toString(),"--role","OWNER","--hash-only").redirectErrorStream(true).start();try(var input=process.getOutputStream()){input.write(new ObjectMapper().writeValueAsBytes(Map.of("issuer",ISSUER,"sub",SUB)));}String out=new String(process.getInputStream().readAllBytes(),StandardCharsets.UTF_8).strip();assertEquals(0,process.waitFor());assertEquals(principal,out);assertFalse(out.contains(SUB));assertNotEquals(principal,principal(ISSUER.substring(0,ISSUER.length()-1),SUB));assertNotEquals(principal,principal(ISSUER,SUB.toLowerCase(Locale.ROOT)));
+        provision(ws1,principal,"OWNER","");assertThrows(SQLException.class,()->provision(ws1,principal,"VIEWER",""));assertEquals("OWNER",in(ws1,()->runtime.queryForObject("SELECT role FROM s1_member WHERE principal=?",String.class,principal)));assertEquals("VIEWER",in(ws2,()->runtime.queryForObject("SELECT role FROM s1_member WHERE principal=?",String.class,principal)));
+    }
+    @Test void tenantAndPoolContextIsolation(){assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM s1_workspace",Integer.class));assertEquals(1,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s1_workspace",Integer.class)));assertEquals(0,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s1_workspace WHERE workspace_id=?",Integer.class,ws2)));assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("INSERT INTO s1_project(workspace_id,id,name) VALUES(?,?,'Foreign')",ws2,UUID.randomUUID())));
+        HikariConfig config=new HikariConfig();config.setJdbcUrl(stageUrl);config.setUsername("adops_runtime");config.setPassword(PASSWORD);config.setMaximumPoolSize(1);config.setMinimumIdle(0);try(var pool=new HikariDataSource(config)){JdbcTemplate pooled=new JdbcTemplate(pool);var t=new TransactionTemplate(new DataSourceTransactionManager(pool));Integer first=t.execute(x->{pooled.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws1.toString());return pooled.queryForObject("SELECT count(*)::int FROM s1_workspace",Integer.class);});assertEquals(1,first);assertEquals(0,pooled.queryForObject("SELECT count(*)::int FROM s1_workspace",Integer.class));UUID second=t.execute(x->{pooled.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws2.toString());return pooled.queryForObject("SELECT workspace_id FROM s1_workspace",UUID.class);});assertEquals(ws2,second);assertEquals(0,pooled.queryForObject("SELECT count(*)::int FROM s1_workspace",Integer.class));}
+    }
+    @Test void actualRepositoriesWorkWithoutBroadMutablePrivileges(){UUID project=UUID.randomUUID(),config=UUID.randomUUID();in(ws1,()->{runtime.update("INSERT INTO s1_project(workspace_id,id,name) VALUES(?,?,'Stage project')",ws1,project);runtime.update("INSERT INTO s1_config(workspace_id,project_id,id,version,payload) VALUES(?,?,?,1,'{\"siteUrl\":\"https://example.com/\"}')",ws1,project,config);runtime.update("UPDATE s1_project SET current_config_id=? WHERE workspace_id=? AND id=?",config,ws1,project);return true;});
+        var manager=new DataSourceTransactionManager(runtimeSource);var scopes=new DomainScopeRepository(runtime,new ObjectMapper());var claim=in(ws1,()->scopes.createClaim(ws1,project,principal,"example.com"));var scope=in(ws1,()->scopes.createScope(ws1,project,principal,List.of(new DomainScopeRepository.Target("https://example.com/",claim.id(),null))));assertNotNull(scope);assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("UPDATE s2_domain_claim SET id=id WHERE id=?",claim.id())));
+        var controlled=new ControlledTxtVerificationRepository(runtime,manager);String intent=UUID.randomUUID().toString();var attempt=controlled.reserve(ws1,project,claim.id(),principal,intent,new ResolverIdentity(Source.CONTROLLED_DNS_TXT,"lab","v1"));assertNotNull(attempt);in(ws1,()->scopes.revoke(ws1,project,claim.id(),principal));assertEquals(Decision.REVOKED,controlled.recoverExpired(ws1,project,claim.id(),principal,intent).orElseThrow().decision());
+        var imports=new CrawlSeoImportRepository(runtime,new ObjectMapper(),manager);var binding=new CrawlSeoConnector.Binding(ws1,project,UUID.randomUUID(),URI.create("https://provider.example.com"),"lab-ref",CrawlSeoConnector.VERSION,"site1","example.com");var run=imports.create(binding,HASH,principal,"crawl1",UUID.randomUUID().toString(),config,binding.siteId(),binding.expectedDomain(),HASH);assertEquals("QUEUED",run.status());assertEquals("CANCELLED",imports.cancel(ws1,project,run.id(),principal).status());
+    }
+}

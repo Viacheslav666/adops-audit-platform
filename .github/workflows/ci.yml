@@ -198,6 +198,8 @@ jobs:
         env:
           ADOPS_DASHBOARD_CANONRY_UI_MOCK: fixture
         run: python scripts/browser_smoke_s4b_fixture.py
+      - name: S5a dev session logout and expiry browser smoke
+        run: python scripts/browser_smoke_s5a_session.py
       - name: Compose logs on failure (fixture stack only)
         if: failure()
         run: |
