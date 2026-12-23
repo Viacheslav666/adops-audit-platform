@@ -190,6 +190,10 @@ jobs:
           path: smoke-artifacts/s2c-terminal-390.png
           if-no-files-found: error
           retention-days: 7
+      - name: S4a dashboard positive UI fixture (synthetic read-only responses)
+        env:
+          ADOPS_DASHBOARD_UI_MOCK: fixture
+        run: python scripts/browser_smoke_s4a_fixture.py
       - name: Compose logs on failure (fixture stack only)
         if: failure()
         run: |
@@ -198,6 +202,7 @@ jobs:
       - name: Remove isolated fixture stack and data
         if: always()
         run: docker compose down -v --remove-orphans
+
 
 
 
