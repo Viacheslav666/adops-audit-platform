@@ -142,6 +142,8 @@ jobs:
           retention-days: 7
       - name: S2a disabled setup browser smoke
         run: python scripts/browser_smoke_s2a.py disabled
+      - name: S2c disabled preparation browser smoke
+        run: python scripts/browser_smoke_s2c.py disabled
       - name: Enable domain and scope setup for only the disposable OWNER workspace
         env:
           ADOPS_SCOPE_SETUP_ENABLED: 'true'
@@ -176,6 +178,18 @@ jobs:
           path: smoke-artifacts/s2a-terminal-390.png
           if-no-files-found: error
           retention-days: 7
+      - name: S2c enabled preparation browser smoke (no real verifier)
+        env:
+          ADOPS_S2C_SMOKE_SCREENSHOT: smoke-artifacts/s2c-terminal-390.png
+        run: python scripts/browser_smoke_s2c.py enabled
+      - name: Save synthetic S2c browser smoke screenshot
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: s2c-compose-browser-smoke
+          path: smoke-artifacts/s2c-terminal-390.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Compose logs on failure (fixture stack only)
         if: failure()
         run: |
@@ -184,5 +198,6 @@ jobs:
       - name: Remove isolated fixture stack and data
         if: always()
         run: docker compose down -v --remove-orphans
+
 
 
