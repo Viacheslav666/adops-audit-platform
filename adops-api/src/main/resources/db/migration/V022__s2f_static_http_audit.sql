@@ -38,7 +38,7 @@ BEGIN
  IF urls IS DISTINCT FROM row_policy->'targetUrls' THEN RAISE EXCEPTION 'S2f static target inventory mismatch';END IF;
 END $$;
 CREATE OR REPLACE FUNCTION s2e_validate_preview(v s2_live_preview,d s2_future_audit_draft) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE s s2_scope_version%ROWTYPE;DECLARE policy jsonb;DECLARE root jsonb;DECLARE url text;DECLARE rid text;DECLARE last_rule text;DECLARE last_url text;DECLARE ord int:=0;DECLARE active int:=0;DECLARE all_urls jsonb:='[]';
+DECLARE s s2_scope_version%ROWTYPE;DECLARE policy jsonb;DECLARE root jsonb;DECLARE url text;DECLARE rid text;DECLARE last_rule text;DECLARE last_url text;DECLARE ord int:=0;DECLARE active int:=0;DECLARE all_urls jsonb:='[]';DECLARE redirect_destinations text[];
 BEGIN
  SELECT * INTO s FROM s2_scope_version WHERE (workspace_id,project_id,id)=(d.workspace_id,d.project_id,d.scope_version_id);
  IF NOT FOUND OR jsonb_typeof(v.rule_policy)<>'array' OR jsonb_array_length(v.rule_policy)<>jsonb_array_length(d.selected_rule_ids) OR octet_length(convert_to(v.rule_policy::text,'UTF8'))>65536 OR octet_length(convert_to(v.acquisition_roots::text,'UTF8'))>65536 THEN RAISE EXCEPTION 'S2e invalid policy inventory'; END IF;
@@ -71,13 +71,26 @@ BEGIN
   -- root is permitted only where an existing V2 redirect policy actually requires that root.
   IF EXISTS(SELECT 1 FROM jsonb_array_elements(v.rule_policy) pr CROSS JOIN LATERAL jsonb_array_elements_text(pr->'targetUrls') AS x(url)
     WHERE pr->>'evaluatorRevision'='static-html-evidence-v1' AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v.acquisition_roots) rr WHERE rr->>'rootUrl'=x.url)) THEN RAISE EXCEPTION 'S2f missing static acquisition root';END IF;
-  IF EXISTS(SELECT 1 FROM jsonb_array_elements(v.rule_policy) pr CROSS JOIN LATERAL jsonb_array_elements_text(pr->'targetUrls') AS x(url)
-    JOIN LATERAL (SELECT r FROM jsonb_array_elements(v.acquisition_roots) r WHERE r->>'rootUrl'=x.url) r0 ON true
-    WHERE pr->>'evaluatorRevision'='static-html-evidence-v1' AND r0.r->>'maxRedirects'<>'0' AND NOT EXISTS(
-      SELECT 1 FROM jsonb_array_elements(v.rule_policy) old WHERE old->>'evaluatorRevision'='acquired-audit-v1' AND old->'policy'<>'null'::jsonb AND
-       ((old->>'ruleId'='M-01' AND (old->'policy'->>'canonicalUrl'=x.url OR old->'policy'->'mirrorUrls' ? x.url)) OR
-        (old->>'ruleId' IN ('M-02','M-03','M-04') AND EXISTS(SELECT 1 FROM jsonb_array_elements(old->'policy'->'pairs') z WHERE z->>'from'=x.url)))))
-  THEN RAISE EXCEPTION 'S2f static-only root may not redirect';END IF;
+  FOR root IN SELECT r FROM jsonb_array_elements(v.acquisition_roots) r WHERE r->>'maxRedirects'<>'0' AND EXISTS(
+      SELECT 1 FROM jsonb_array_elements(v.rule_policy) pr WHERE pr->>'evaluatorRevision'='static-html-evidence-v1' AND pr->'targetUrls' ? (r->>'rootUrl'))
+  LOOP
+    url:=root->>'rootUrl';
+    SELECT array_agg(DISTINCT candidate.destination) INTO redirect_destinations FROM (
+      SELECT old->'policy'->>'canonicalUrl' AS destination
+        FROM jsonb_array_elements(v.rule_policy) old
+        WHERE old->>'evaluatorRevision'='acquired-audit-v1' AND old->>'ruleId'='M-01'
+          AND old->'policy'->'mirrorUrls' ? url
+      UNION ALL
+      SELECT z->>'to' AS destination FROM jsonb_array_elements(v.rule_policy) old
+        CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(old->'policy'->'pairs')='array'
+                                                    THEN old->'policy'->'pairs' ELSE '[]'::jsonb END) z
+        WHERE old->>'evaluatorRevision'='acquired-audit-v1' AND old->>'ruleId' IN ('M-02','M-03','M-04') AND z->>'from'=url
+    ) candidate;
+    IF cardinality(redirect_destinations) IS DISTINCT FROM 1 OR redirect_destinations[1] IS NULL OR redirect_destinations[1]=url
+       OR jsonb_array_length(root->'allowedUrls')<>2 OR NOT root->'allowedUrls' ? redirect_destinations[1] THEN
+       RAISE EXCEPTION 'S2f static redirect requires exact explicit shared source and destination';
+    END IF;
+  END LOOP;
  END IF;
  -- A known missing assertion always evaluates direct response only, never a redirect walk.
  IF EXISTS(SELECT 1 FROM jsonb_array_elements(v.rule_policy) p WHERE p->>'ruleId'='M-08' AND p->'policy'<>'null'::jsonb AND (p->'policy'->'confirmKnownMissing' IS DISTINCT FROM 'true'::jsonb OR NOT (p->'targetUrls' ? (p->'policy'->>'missingUrl')) OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v.acquisition_roots) r WHERE r->>'rootUrl'=p->'policy'->>'missingUrl' AND r->>'maxRedirects'='0'))) THEN RAISE EXCEPTION 'S2e missing assertion/root required'; END IF;

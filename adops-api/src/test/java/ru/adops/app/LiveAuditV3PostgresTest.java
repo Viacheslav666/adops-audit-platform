@@ -146,4 +146,48 @@ class LiveAuditV3PostgresTest {
         var rs=enabled.rules(WS,x.project(),r.runId(),VIEWER).items().getFirst();assertEquals("FAIL",rs.verdict());assertFalse(rs.complete());
         assertTrue(enabled.evidence(WS,x.project(),r.runId(),OWNER).items().stream().anyMatch(e->e.source().equals("HTTP_STATIC")));
     }
+
+    @Test void staticOnlyRedirectToAnotherScopedUrlNeverFollowsOrSubstitutesBody(){
+        var x=setup(List.of("M-37"),List.of(CANONICAL,ALIAS),true);
+        var run=launch(x,policies("[]","[{\"ruleId\":\"M-37\",\"targets\":[{\"url\":\"https://example.com/\",\"prohibitKeywordLists\":true}]}]"));
+        var claim=v2.claim(WS,"live-http-audit-v3").orElseThrow();
+        var dns=new AtomicInteger();var http=new AtomicInteger();
+        String first="<meta name=\"keywords\" content=\"a,b\">";
+        worker.process(claim,(n,t,m)->{dns.incrementAndGet();return List.of(new PublicAddress(new byte[]{8,8,8,8}));},
+            q->{http.incrementAndGet();assertEquals(CANONICAL,q.url().toString());
+                return new Exchange(q.pin(),q.tlsServerName(),true,301,List.of(new Header("Location",ALIAS),new Header("Content-Type","text/html; charset=utf-8")),first.getBytes(StandardCharsets.UTF_8),true);},()->true);
+        assertEquals(1,dns.get());assertEquals(1,http.get());assertTrue(v2.claim(WS,"live-http-audit-v3").isEmpty());
+        var done=enabled.run(WS,x.project(),run.runId(),VIEWER);assertEquals("COMPLETED_PARTIAL",done.status());
+        var row=enabled.rules(WS,x.project(),run.runId(),VIEWER).items().getFirst();assertEquals("NO_DATA",row.verdict());assertFalse(row.complete());
+        var ev=enabled.evidence(WS,x.project(),run.runId(),VIEWER).items().stream().filter(e->e.source().equals("HTTP_STATIC")).toList();
+        assertEquals(1,ev.size());var facts=ev.getFirst().staticFacts();
+        assertEquals(0,facts.hopIndex());assertEquals(CANONICAL,facts.targetUrl());assertEquals(301,facts.status());assertEquals(FixtureRegistry.sha(first.getBytes(StandardCharsets.UTF_8)),facts.bodySha256());
+        assertEquals(ru.adops.domain.audit.StaticHtmlEvidence.BodyState.NON_SUCCESS,facts.facts().bodyState());
+        assertEquals(1,scoped(()->db.queryForObject("SELECT count(*)::int FROM s2_live_v2_intent WHERE workspace_id=? AND run_id=? AND phase='DNS'",Integer.class,WS,run.runId())));
+        assertEquals(1,scoped(()->db.queryForObject("SELECT count(*)::int FROM s2_live_v2_intent WHERE workspace_id=? AND run_id=? AND phase='DIAL'",Integer.class,WS,run.runId())));
+    }
+    @Test void sharedV2ExactRedirectKeepsTwoAcquisitionsButStaticEvidenceOnlyHopZero(){
+        var x=setup(List.of("M-02","M-37"),List.of(HTTP,CANONICAL),true);
+        var req=policies("[{\"ruleId\":\"M-02\",\"pairs\":[{\"from\":\"http://example.com/\",\"to\":\"https://example.com/\"}]}]",
+            "[{\"ruleId\":\"M-37\",\"targets\":[{\"url\":\"http://example.com/\",\"prohibitKeywordLists\":true}]}]");
+        var preview=enabled.previewV3(WS,x.project(),x.draft().id(),OWNER,req);assertTrue(preview.eligible(),preview.blockers().toString());
+        assertEquals(4,preview.expectedMaxRequests());assertEquals(8,preview.expectedMaxDnsQueries());
+        var consent=enabled.approve(WS,x.project(),OWNER,new Approve(preview.previewId(),preview.previewSha256()));
+        var run=enabled.launch(WS,x.project(),OWNER,UUID.randomUUID().toString(),new Launch(consent.consentId(),consent.consentSha256()));
+        assertTrue(v2.claim(WS).isEmpty());var claim=v2.claim(WS,"live-http-audit-v3").orElseThrow();
+        var dns=new AtomicInteger();var targets=new ArrayList<String>();
+        String first="<html>redirect only</html>",second="<meta name=\"keywords\" content=\"should-not-be-attributed,secret\">";
+        worker.process(claim,(n,t,m)->{dns.incrementAndGet();return List.of(new PublicAddress(new byte[]{8,8,8,8}));},
+            q->{targets.add(q.url().toString());if(q.url().toString().equals(HTTP))return new Exchange(q.pin(),null,false,301,List.of(new Header("Location",CANONICAL),new Header("Content-Type","text/html; charset=utf-8")),first.getBytes(StandardCharsets.UTF_8),true);
+                assertEquals(CANONICAL,q.url().toString());return new Exchange(q.pin(),q.tlsServerName(),true,200,List.of(new Header("Content-Type","text/html; charset=utf-8")),second.getBytes(StandardCharsets.UTF_8),true);},()->true);
+        assertEquals(2,dns.get());assertEquals(List.of(HTTP,CANONICAL),targets);assertTrue(v2.claim(WS,"live-http-audit-v3").isEmpty());
+        var rules=enabled.rules(WS,x.project(),run.runId(),VIEWER).items().stream().collect(java.util.stream.Collectors.toMap(RuleState::ruleId,q->q));
+        assertEquals("PARTIAL",rules.get("M-02").verdict());assertEquals("NO_DATA",rules.get("M-37").verdict());assertFalse(rules.get("M-37").complete());
+        var ev=enabled.evidence(WS,x.project(),run.runId(),VIEWER).items().stream().filter(e->e.source().equals("HTTP_STATIC")).toList();
+        assertEquals(1,ev.size());var facts=ev.getFirst().staticFacts();assertEquals(0,facts.hopIndex());assertEquals(HTTP,facts.targetUrl());assertEquals(301,facts.status());
+        assertEquals(FixtureRegistry.sha(first.getBytes(StandardCharsets.UTF_8)),facts.bodySha256());assertNotEquals(FixtureRegistry.sha(second.getBytes(StandardCharsets.UTF_8)),facts.bodySha256());
+        assertFalse(ev.toString().contains("should-not-be-attributed"));
+        assertEquals(2,scoped(()->db.queryForObject("SELECT count(*)::int FROM s2_live_v2_intent WHERE workspace_id=? AND run_id=? AND phase='DNS'",Integer.class,WS,run.runId())));
+        assertEquals(2,scoped(()->db.queryForObject("SELECT count(*)::int FROM s2_live_v2_intent WHERE workspace_id=? AND run_id=? AND phase='DIAL'",Integer.class,WS,run.runId())));
+    }
 }
