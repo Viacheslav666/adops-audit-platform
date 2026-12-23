@@ -8,7 +8,7 @@ import static ru.adops.app.StoredImportRepository.*;
 /** Versioned, local-only evaluation of explicitly bound immutable provider receipts.
  * No acquisition, no provider clients, no arbitrary request JSON. Does not authorize PASS. */
 final class StoredImportEvaluator {
-    static final String REVISION="stored-import-evaluator-v1",REVISION_V2="stored-import-evaluator-v2";
+    static final String REVISION="stored-import-evaluator-v1",REVISION_V2="stored-import-evaluator-v2",REVISION_V3="stored-import-evaluator-v3";
     static final Set<String> SUPPORTED=Set.of("M-05","M-06","M-33","M-34","M-35","M-41","M-77","A-16","N-47","M-V2");
     private static final Set<Integer> REDIRECTS=Set.of(301,302,307,308);
     private static final Set<String> CRAWL=Set.of("CRAWLSEO","OPENSEO","CANONRY");
@@ -40,6 +40,7 @@ final class StoredImportEvaluator {
 
     List<Outcome> evaluate(Plan plan,List<SourceData> receipts){
         Objects.requireNonNull(plan);Objects.requireNonNull(receipts);
+        if(REVISION_V3.equals(plan.evaluatorRevision()))return evaluateV3(plan,receipts);
         boolean v2=REVISION_V2.equals(plan.evaluatorRevision());
         if(!v2&&!REVISION.equals(plan.evaluatorRevision())||plan.sources().size()!=receipts.size()||receipts.size()>(v2?5:4))throw invalid();
         Map<String,Source> sources=new TreeMap<>();
@@ -51,6 +52,109 @@ final class StoredImportEvaluator {
         List<Outcome> results=new ArrayList<>();
         for(String rule:plan.ruleIds()){var original=rule(rule,sources,new HashSet<>(plan.importantUrlSha256()));results.add(v2?augment(rule,original,sources,manual):original);}
         return List.copyOf(results);
+    }
+    private static final Set<String> NEW_SOURCES=Set.of("GSC_QUERY_CSV","GA4_LANDING_CURRENT_CSV","GA4_LANDING_BASELINE_CSV");
+    private record QueryRow(EvidenceRef ref,String sha,Long impressions,java.math.BigDecimal position,boolean candidate){}
+    private record LandingRow(EvidenceRef ref,String sha,Long sessions){}
+    private record Analytics(SourceSnapshot snapshot,List<QueryRow> queries,List<LandingRow> landings){
+        EvidenceRef metadata(){return new EvidenceRef(snapshot.source(),snapshot.importId(),"SUMMARY",null);}
+        boolean fresh(){return "FRESH".equals(snapshot.freshness());}
+    }
+    private List<Outcome> evaluateV3(Plan plan,List<SourceData> receipts){
+        if(plan.sources().size()!=receipts.size()||receipts.size()>8)throw invalid();
+        Map<String,Source> sources=new TreeMap<>();Map<String,Analytics> analytics=new TreeMap<>();Set<String> seen=new HashSet<>();Set<UUID> ga4Ids=new HashSet<>();
+        for(var d:receipts){
+            var ss=d.source();if(!plan.sources().contains(ss)||!seen.add(ss.source()))throw invalid();
+            if(NEW_SOURCES.contains(ss.source())){
+                if(ss.source().startsWith("GA4_")&&!ga4Ids.add(ss.importId()))throw invalid();
+                analytics.put(ss.source(),parseAnalytics(plan,d));
+            }else sources.put(ss.source(),parse(plan,d));
+        }
+        if(analytics.isEmpty())throw invalid();
+        var out=new ArrayList<Outcome>();var manual=sources.get("GSC_PAGE_CSV");
+        for(String id:plan.ruleIds()){
+            if(id.equals("N-07")){out.add(queryOutcome(analytics.get("GSC_QUERY_CSV")));continue;}
+            if(id.equals("N-11")){out.add(landingOutcome(analytics.get("GA4_LANDING_CURRENT_CSV"),analytics.get("GA4_LANDING_BASELINE_CSV")));continue;}
+            if(id.equals("M-X7")&&manual==null){var missing=new ArrayList<>(manualMissing(id));missing.add("FRESH_COMPATIBLE_IMPORT");
+                out.add(outcome(id,"COMPLETED","NO_DATA",List.of("SOURCE_MISSING_OR_STALE"),missing,List.of(),List.of()));continue;}
+            var base=rule(id,sources,new HashSet<>(plan.importantUrlSha256()));
+            if(manual!=null)base=augment(id,base,sources,manual);
+            if(id.equals("A-16")&&!base.verdict().equals("FAIL")){
+                var refs=new ArrayList<>(base.evidence());var reasons=new LinkedHashSet<String>();
+                if(!refs.isEmpty())reasons.addAll(base.reasonCodes());
+                for(var a:analytics.values()){
+                    refs.add(a.metadata());
+                    reasons.add(a.snapshot().source().equals("GA4_LANDING_BASELINE_CSV")?"OWNER_DECLARED_BASELINE_PERIOD":
+                        switch(a.snapshot().freshness()){case "FRESH"->"OWNER_DECLARED_REPORT_FRESH";case "STALE"->"OWNER_DECLARED_REPORT_STALE";default->"OWNER_DECLARED_REPORT_UNVERIFIED";});
+                }
+                var missing=new TreeSet<String>(List.of("GSC","GA4","BASELINE","VERIFIED_GSC","VERIFIED_GA4"));
+                base=outcome(id,"COMPLETED","PARTIAL",List.copyOf(reasons),List.copyOf(missing),refs,analytics.values().stream().map(Analytics::metadata).toList());
+            }
+            out.add(base);
+        }
+        return List.copyOf(out);
+    }
+    private static Analytics parseAnalytics(Plan plan,SourceData d){
+        var s=d.source();var r=d.receipt();var m=obj(r,"declared");boolean query=s.source().equals("GSC_QUERY_CSV");
+        requireVersion(s,"owner-upload-v1",query?"gsc-query-csv-v1":"ga4-landing-csv-v1");
+        if(!str(r,"projectId").equals(plan.projectId().toString())||!str(r,"configVersionId").equals(plan.configVersionId().toString())||
+            !str(r,"revision").equals(s.normalizerRevision())||!"OWNER_UPLOADED_UNVERIFIED".equals(str(r,"sourceTrust"))||!"OWNER_UPLOADED_UNVERIFIED".equals(s.sourceTrust())||
+            !sha(r,"normalizedSha256").equals(s.normalizedSha256())||!str(m,"startDate").equals(s.startDate().toString())||!str(m,"endDate").equals(s.endDate().toString())||
+            bool(r,"populationCoverageKnown")||bool(r,"authorizesMetricPass"))throw invalid();
+        List<QueryRow> queries=new ArrayList<>();List<LandingRow> landings=new ArrayList<>();Set<String> seen=new HashSet<>();
+        var a=arr(r,"rows");if(a.size()>1000||count(r,"returnedRows")!=a.size())throw invalid();
+        if(query){
+            if(!sha(m,"sitePropertySha256").equals(s.propertySha256())||!str(m,"propertyKind").equals(s.propertyKind())||
+                !str(m,"searchType").equals(s.searchType())||!str(m,"scope").equals(s.scope())||
+                !Objects.equals(boolOrNull(m,"ownerDeclaredFinal"),s.ownerDeclaredFinal())||!"America/Los_Angeles".equals(str(m,"timezone"))||
+                !Objects.equals(nullableText(m,"countryEquals"),s.country())||!Objects.equals(nullableText(m,"deviceEquals"),s.device()))throw invalid();
+            int n=0;for(var row:a){n++;String hash=sha(row,"querySha256");if(count(row,"ordinal")!=n||!seen.add(hash))throw invalid();
+                Long impressions=positiveLongOrNull(row,"impressions");var position=positiveDecimalOrNull(row,"position");boolean candidate=bool(row,"n07Candidate");
+                if(candidate!=("WEB".equals(s.searchType())&&impressions!=null&&position!=null&&position.compareTo(java.math.BigDecimal.valueOf(4))>=0&&position.compareTo(java.math.BigDecimal.valueOf(20))<=0))throw invalid();
+                queries.add(new QueryRow(ref(s,"QUERY",n),hash,impressions,position,candidate));}
+        }else{
+            if(!sha(m,"propertyIdSha256").equals(s.propertyIdSha256())||!sha(m,"originSha256").equals(s.originSha256())||
+                !str(m,"propertyTimezone").equals(s.propertyTimezone())||!str(m,"sessionSource").equals(s.sessionSource())||!str(m,"sessionMedium").equals(s.sessionMedium())||
+                !Objects.equals(bool(m,"confirmSingleWebHostname"),s.confirmSingleWebHostname())||!Objects.equals(bool(m,"confirmOnlyDeclaredFilters"),s.confirmOnlyDeclaredFilters())||
+                !str(m,"thresholding").equals(s.thresholding())||!str(m,"sampling").equals(s.sampling()))throw invalid();
+            int n=0;for(var row:a){n++;String kind=str(row,"landingKind");String hash=nullableText(row,"landingPathSha256");if(count(row,"ordinal")!=n||!Set.of("PATH","NOT_SET","OTHER").contains(kind)||("PATH".equals(kind)?hash==null||!hash.matches("[a-f0-9]{64}"):hash!=null)||!seen.add(kind+":"+hash))throw invalid();
+                Long sessions=positiveLongOrNull(row,"sessions"),engaged=positiveLongOrNull(row,"engagedSessions");
+                if(sessions!=null&&engaged!=null&&engaged>sessions)throw invalid();
+                if("PATH".equals(kind))landings.add(new LandingRow(ref(s,"LANDING",n),hash,sessions));}
+        }
+        return new Analytics(s,List.copyOf(queries),List.copyOf(landings));
+    }
+    private static String nullableText(JsonNode o,String key){var v=field(o,key);return v.isNull()?null:str(o,key);}
+    private static boolean full28(SourceSnapshot s){return s.startDate()!=null&&s.endDate()!=null&&java.time.temporal.ChronoUnit.DAYS.between(s.startDate(),s.endDate())==27;}
+    private static final List<String> QUERY_MISSING=List.of("VERIFIED_GSC","QUERY_PAGE_REPORT","PEER_CTR","CURRENT_RANK","COMPARABLE_PERIODS");
+    private static final List<String> LANDING_MISSING=List.of("VERIFIED_GA4","POPULATION_COVERAGE","SEO_ATTRIBUTION","GSC");
+    private static Outcome analyticsNoData(String id,List<String> missing){var m=new ArrayList<>(missing);m.add("FRESH_COMPATIBLE_IMPORT");return outcome(id,"COMPLETED","NO_DATA",List.of("SOURCE_MISSING_OR_STALE"),m,List.of(),List.of());}
+    private static Outcome queryOutcome(Analytics a){
+        if(a==null||!a.fresh()||!"WEB".equals(a.snapshot().searchType())||!"OVERALL".equals(a.snapshot().scope())||!full28(a.snapshot())||!Boolean.TRUE.equals(a.snapshot().ownerDeclaredFinal()))return analyticsNoData("N-07",QUERY_MISSING);
+        var refs=a.queries().stream().filter(q->q.candidate()&&q.impressions()!=null&&q.impressions()>=100).map(QueryRow::ref).toList();
+        return outcome("N-07","COMPLETED","PARTIAL",List.of(refs.isEmpty()?"OWNER_DECLARED_QUERY_SAMPLE_ONLY":"OWNER_DECLARED_QUERY_OPPORTUNITY"),QUERY_MISSING,
+            refs.isEmpty()?List.of(a.metadata()):refs,List.of());
+    }
+    private static boolean compatibleLanding(Analytics current,Analytics baseline){
+        if(current==null||baseline==null||!current.fresh()||!Set.of("FRESH","STALE").contains(baseline.snapshot().freshness()))return false;
+        var a=current.snapshot();var b=baseline.snapshot();
+        if(!full28(a)||!full28(b)||!b.endDate().plusDays(1).equals(a.startDate())||a.importId().equals(b.importId()))return false;
+        return Objects.equals(a.configVersionId(),b.configVersionId())&&Objects.equals(a.propertyIdSha256(),b.propertyIdSha256())&&
+            Objects.equals(a.originSha256(),b.originSha256())&&Objects.equals(a.expectedOrigin(),b.expectedOrigin())&&Objects.equals(a.propertyTimezone(),b.propertyTimezone())&&
+            "google".equals(a.sessionSource())&&"google".equals(b.sessionSource())&&"organic".equals(a.sessionMedium())&&"organic".equals(b.sessionMedium())&&
+            Boolean.TRUE.equals(a.confirmSingleWebHostname())&&Boolean.TRUE.equals(b.confirmSingleWebHostname())&&Boolean.TRUE.equals(a.confirmOnlyDeclaredFilters())&&Boolean.TRUE.equals(b.confirmOnlyDeclaredFilters())&&
+            "NOT_APPLIED".equals(a.thresholding())&&"NOT_APPLIED".equals(b.thresholding())&&"NOT_APPLIED".equals(a.sampling())&&"NOT_APPLIED".equals(b.sampling());
+    }
+    private record LandingPair(LandingRow current,LandingRow baseline){boolean lower(){return current.sessions()<baseline.sessions();}}
+    private static Outcome landingOutcome(Analytics current,Analytics baseline){
+        if(!compatibleLanding(current,baseline))return analyticsNoData("N-11",LANDING_MISSING);
+        var old=new HashMap<String,LandingRow>();for(var row:baseline.landings())if(row.sessions()!=null)old.put(row.sha(),row);
+        var pairs=new ArrayList<LandingPair>();for(var row:current.landings())if(row.sessions()!=null&&old.containsKey(row.sha()))pairs.add(new LandingPair(row,old.get(row.sha())));
+        if(pairs.isEmpty())return analyticsNoData("N-11",LANDING_MISSING);
+        pairs.sort(Comparator.comparing(LandingPair::lower).reversed().thenComparing(p->p.current().sha()));
+        var retained=pairs.stream().limit(50).flatMap(p->java.util.stream.Stream.of(p.current().ref(),p.baseline().ref())).sorted(ORDER).toList();
+        return new Outcome("N-11","COMPLETED","PARTIAL",false,List.of(pairs.getFirst().lower()?"OWNER_DECLARED_GA4_LOWER_RETAINED_SESSIONS":"OWNER_DECLARED_GA4_COMPARABLE_RETAINED_SESSIONS"),
+            LANDING_MISSING,retained,pairs.size()*2,pairs.size()*2-retained.size());
     }
     private static Source parse(Plan plan,SourceData d){
         var s=d.source();var r=d.receipt();

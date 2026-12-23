@@ -33,7 +33,7 @@ class StagingDatabaseRolesPostgresTest {
     private static JdbcTemplate admin,runtime,owner;private static PGSimpleDataSource migratorSource,runtimeSource;
     private static TransactionTemplate tx;private static String stageUrl;private static Path scripts;
     private static final String PASSWORD="fixture-only-test-password",HASH="a".repeat(64),ISSUER="https://issuer.example.com/",SUB="Case-Sensitive-Ё-user";
-    private static UUID ws1=UUID.randomUUID(),ws2=UUID.randomUUID(),oldWs=UUID.randomUUID(),oldProject=UUID.randomUUID();private static String principal,oldActor,oldKey;private static StoredImportRepository.Plan oldPlan;private static StoredImportRepository.Run oldRun;private static GscPageImportRepository.Preview oldPagePreview;private static GscPageImportRepository.Import oldPageImport;private static String oldPageKey;private static GscQueryImportRepository.Preview oldQueryPreview;private static GscQueryImportRepository.Import oldQueryImport;private static String oldQueryKey;
+    private static UUID ws1=UUID.randomUUID(),ws2=UUID.randomUUID(),oldWs=UUID.randomUUID(),oldProject=UUID.randomUUID();private static String principal,oldActor,oldKey;private static StoredImportRepository.Plan oldPlan;private static StoredImportRepository.Run oldRun;private static GscPageImportRepository.Preview oldPagePreview;private static GscPageImportRepository.Import oldPageImport;private static String oldPageKey;private static GscQueryImportRepository.Preview oldQueryPreview;private static GscQueryImportRepository.Import oldQueryImport;private static String oldQueryKey;private static StoredImportRepository.Plan oldV2Plan;private static StoredImportRepository.Run oldV2Run;private static String oldV2Key;
     @BeforeAll static void start()throws Exception{
         scripts=Path.of("..","infra","staging");if(!Files.isDirectory(scripts))scripts=Path.of("infra","staging");assertTrue(Files.isRegularFile(scripts.resolve("bootstrap-roles.sql")));
         String url=System.getProperty("adops.s5a.fixture.pg.url"),user,password;
@@ -56,7 +56,7 @@ class StagingDatabaseRolesPostgresTest {
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("18").load().migrate();
         owner.update("INSERT INTO catalog_version(version,source_sha256,rule_count) VALUES('2026-12-23-v1',?,184)",HASH);
         owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','M-08',8,'AUTO','UNIMPLEMENTED','{\"id\":\"M-08\",\"mode\":\"AUTO\",\"readiness\":\"UNIMPLEMENTED\"}')");
-        for(String rule:List.of("A-16","M-05","M-06","M-33","M-X7"))owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1',?,?,'AUTO','UNIMPLEMENTED',jsonb_build_object('id',?,'mode','AUTO','readiness','UNIMPLEMENTED'))",rule,100+List.of("A-16","M-05","M-06","M-33","M-X7").indexOf(rule),rule);
+        for(String rule:List.of("A-16","M-05","M-06","M-33","M-X7","N-07","N-11"))owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1',?,?,'AUTO','UNIMPLEMENTED',jsonb_build_object('id',?,'mode','AUTO','readiness','UNIMPLEMENTED'))",rule,100+List.of("A-16","M-05","M-06","M-33","M-X7","N-07","N-11").indexOf(rule),rule);
         assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
         seedV1BeforeV019(ownerSource);
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("19").load().migrate();
@@ -68,6 +68,12 @@ class StagingDatabaseRolesPostgresTest {
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("21").load().migrate();
         assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("22").load().migrate();
+        var storedBeforeV023=new StoredImportRepository(owner,new ObjectMapper().findAndRegisterModules(),new DataSourceTransactionManager(ownerSource));
+        oldV2Plan=storedBeforeV023.createPlan(oldWs,oldProject,oldActor,oldPageImport.configVersionId(),"2026-12-23-v1",List.of("A-16"),List.of(new StoredImportRepository.SourceSelection("GSC_PAGE_CSV",oldPageImport.importId())),90,List.of());
+        oldV2Key=UUID.randomUUID().toString();
+        oldV2Run=storedBeforeV023.launch(oldWs,oldProject,oldActor,oldV2Plan.planId(),oldV2Plan.planHash(),oldV2Key,(p,d)->List.of(new StoredImportRepository.Outcome("A-16","COMPLETED","PARTIAL",false,List.of("OWNER_DECLARED_REPORT_FRESH"),List.of(),List.of(new StoredImportRepository.EvidenceRef("GSC_PAGE_CSV",oldPageImport.importId(),"SUMMARY",null)),1,0)));
+        assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
+        Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("23").load().migrate();
         // Run exact grant script twice to confirm repeatable privilege reconciliation.
         execute(migratorSource,read("grants.sql"));execute(migratorSource,read("grants.sql"));runtime=new JdbcTemplate(runtimeSource);tx=new TransactionTemplate(new DataSourceTransactionManager(runtimeSource));
         principal=principal(ISSUER,SUB);provision(ws1,principal,"OWNER","Lab One");provision(ws2,principal,"VIEWER","Lab Two",true); // explicit owner creates second workspace, then viewer separately
@@ -457,6 +463,49 @@ class StagingDatabaseRolesPostgresTest {
         assertFalse(payload.contains("private comment"));assertFalse(payload.contains("seo, test"));
         new StagingDatabaseRoleGuard(runtime).verify();
         for(String mutation:List.of("UPDATE s2_live_v3_static_evidence SET normalized_payload='{}'","DELETE FROM s2_live_v3_rule_evidence","TRUNCATE s2_live_v3_static_evidence"))assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update(mutation)));
+    }
+    @Test void v023PriorV2HashAndRunReplayUnchanged(){
+        var stored=new StoredImportRepository(runtime,new ObjectMapper().findAndRegisterModules(),new DataSourceTransactionManager(runtimeSource));
+        assertEquals("stored-import-evaluator-v2",oldV2Plan.evaluatorRevision());
+        assertEquals(oldV2Plan,stored.getPlan(oldWs,oldProject,oldActor,oldV2Plan.planId()));
+        assertEquals(oldV2Run,stored.launch(oldWs,oldProject,oldActor,oldV2Plan.planId(),oldV2Plan.planHash(),oldV2Key,(p,d)->{throw new AssertionError("historical replay must not evaluate");}));
+    }
+    @Test void v023ManualQueryAndPairedGa4WitnessesUnderRestrictedRole()throws Exception{
+        UUID project=UUID.randomUUID(),config=UUID.randomUUID();in(ws1,()->{runtime.update("INSERT INTO s1_project(workspace_id,id,name) VALUES(?,?,'V23 audit fixture')",ws1,project);runtime.update("INSERT INTO s1_config(workspace_id,project_id,id,version,payload) VALUES(?,?,?,1,'{\"siteUrl\":\"https://example.com/\"}')",ws1,project,config);runtime.update("UPDATE s1_project SET current_config_id=? WHERE workspace_id=? AND id=?",config,ws1,project);return true;});
+        var mapper=new ObjectMapper().findAndRegisterModules().disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);var manager=new DataSourceTransactionManager(runtimeSource);
+        var qr=new GscQueryImportRepository(runtime,mapper,manager);var qp=new ru.adops.app.connector.gsc.GscQueryCsvParser(new ru.adops.app.connector.gsc.GscQueryCsvParser.Binding(ws1,project,config,"example.com"),java.time.Clock.systemUTC());
+        var qEnd=java.time.LocalDate.now(java.time.ZoneId.of("America/Los_Angeles")).minusDays(7);
+        var qMeta=new ru.adops.app.connector.gsc.GscQueryCsvParser.Metadata("sc-domain:example.com",qEnd.minusDays(27),qEnd,ru.adops.app.connector.gsc.SearchConsoleConnector.SearchType.WEB,ru.adops.app.connector.gsc.SearchConsoleConnector.Scope.OVERALL,true,null,null,true,ru.adops.app.connector.gsc.GscQueryCsvParser.CsvLocale.EN,ru.adops.app.connector.gsc.GscQueryCsvParser.Delimiter.COMMA,ru.adops.app.connector.gsc.GscQueryCsvParser.Decimal.DOT,ru.adops.app.connector.gsc.GscQueryCsvParser.CtrFormat.PERCENT_SUFFIX,new ru.adops.app.connector.gsc.GscQueryCsvParser.Mapping(0,1,2,3,4));
+        var q=qr.preview(ws1,project,principal,config,"example.com",qp.parse(UUID.randomUUID(),qMeta,"Query,Clicks,Impressions,CTR,Position\nabove threshold,10,100,10%,4\nbelow threshold,0,99,0%,20\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        UUID qId=qr.confirm(ws1,project,principal,q.previewId(),q.previewHash(),UUID.randomUUID().toString()).importId();
+        var gr=new Ga4LandingImportRepository(runtime,mapper,manager);var gp=new ru.adops.app.connector.ga4.Ga4LandingCsvParser(new ru.adops.app.connector.ga4.Ga4LandingCsvParser.Binding(ws1,project,config,"https://example.com/"),java.time.Clock.systemUTC());
+        var end=java.time.LocalDate.now(java.time.ZoneId.of("America/New_York")).minusDays(7);var start=end.minusDays(27);
+        var quality=ru.adops.app.connector.ga4.Ga4LandingCsvParser.QualityDeclaration.NOT_APPLIED;
+        java.util.function.BiFunction<java.time.LocalDate,java.time.LocalDate,ru.adops.app.connector.ga4.Ga4LandingCsvParser.Metadata> meta=(a,b)->new ru.adops.app.connector.ga4.Ga4LandingCsvParser.Metadata("123456789","America/New_York","https://example.com/",a,b,"google","organic",true,true,quality,quality,ru.adops.app.connector.ga4.Ga4LandingCsvParser.CsvLocale.EN,ru.adops.app.connector.ga4.Ga4LandingCsvParser.Delimiter.COMMA,new ru.adops.app.connector.ga4.Ga4LandingCsvParser.Mapping(0,1,2));
+        var current=gr.preview(ws1,project,principal,config,"https://example.com/",gp.parse(UUID.randomUUID(),meta.apply(start,end),"Landing page,Sessions,Engaged sessions\n/private?a=secret,10,5\n/stable,15,5\n(not set),20,1\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        var baseline=gr.preview(ws1,project,principal,config,"https://example.com/",gp.parse(UUID.randomUUID(),meta.apply(start.minusDays(28),start.minusDays(1)),"Landing page,Sessions,Engaged sessions\n/private?b=secret,20,7\n/stable,15,5\n(not set),30,2\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        UUID currentId=gr.confirm(ws1,project,principal,current.previewId(),current.previewHash(),UUID.randomUUID().toString()).importId(),baselineId=gr.confirm(ws1,project,principal,baseline.previewId(),baseline.previewHash(),UUID.randomUUID().toString()).importId();
+        var stored=new StoredImportRepository(runtime,mapper,manager);var selections=List.of(new StoredImportRepository.SourceSelection("GSC_QUERY_CSV",qId),new StoredImportRepository.SourceSelection("GA4_LANDING_CURRENT_CSV",currentId),new StoredImportRepository.SourceSelection("GA4_LANDING_BASELINE_CSV",baselineId));
+        assertThrows(StoredImportRepository.Problem.class,()->stored.createPlan(ws1,project,principal,config,"2026-12-23-v1",List.of("N-11"),List.of(selections.get(1),new StoredImportRepository.SourceSelection("GA4_LANDING_BASELINE_CSV",currentId)),14,List.of()));
+        var plan=stored.createPlan(ws1,project,principal,config,"2026-12-23-v1",List.of("N-07","N-11"),selections,14,List.of());
+        assertEquals("stored-import-evaluator-v3",plan.evaluatorRevision());assertEquals(List.of("N-07","N-11"),plan.supportedRuleIds());
+        var queryGood=new StoredImportRepository.EvidenceRef("GSC_QUERY_CSV",qId,"QUERY",1);var queryBad=new StoredImportRepository.EvidenceRef("GSC_QUERY_CSV",qId,"QUERY",2);
+        var c=new StoredImportRepository.EvidenceRef("GA4_LANDING_CURRENT_CSV",currentId,"LANDING",1);var b=new StoredImportRepository.EvidenceRef("GA4_LANDING_BASELINE_CSV",baselineId,"LANDING",1);
+        var cStable=new StoredImportRepository.EvidenceRef("GA4_LANDING_CURRENT_CSV",currentId,"LANDING",2);var bStable=new StoredImportRepository.EvidenceRef("GA4_LANDING_BASELINE_CSV",baselineId,"LANDING",2);
+        var queryOutcome=new StoredImportRepository.Outcome("N-07","COMPLETED","PARTIAL",false,List.of("OWNER_DECLARED_QUERY_OPPORTUNITY"),List.of(),List.of(queryGood),1,0);
+        var ga4Outcome=new StoredImportRepository.Outcome("N-11","COMPLETED","PARTIAL",false,List.of("OWNER_DECLARED_GA4_LOWER_RETAINED_SESSIONS"),List.of(),List.of(c,b,cStable,bStable),4,0);
+        assertThrows(DataAccessException.class,()->stored.launch(ws1,project,principal,plan.planId(),plan.planHash(),UUID.randomUUID().toString(),(p,d)->List.of(new StoredImportRepository.Outcome("N-07","COMPLETED","PARTIAL",false,List.of("OWNER_DECLARED_QUERY_OPPORTUNITY"),List.of(),List.of(queryBad),1,0),ga4Outcome)));
+        assertThrows(DataAccessException.class,()->stored.launch(ws1,project,principal,plan.planId(),plan.planHash(),UUID.randomUUID().toString(),(p,d)->List.of(queryOutcome,new StoredImportRepository.Outcome("N-11","COMPLETED","PARTIAL",false,List.of("OWNER_DECLARED_GA4_LOWER_RETAINED_SESSIONS"),List.of(),List.of(c),1,0))));
+        assertThrows(DataAccessException.class,()->stored.launch(ws1,project,principal,plan.planId(),plan.planHash(),UUID.randomUUID().toString(),(p,d)->List.of(queryOutcome,new StoredImportRepository.Outcome("N-11","COMPLETED","FAIL",false,List.of("OWNER_DECLARED_GA4_LOWER_RETAINED_SESSIONS"),List.of(),List.of(c,b),2,0))));
+        // Full retained sample counts: a trusted writer still cannot inflate cardinality, hide an informative result, or omit the lower pair.
+        assertThrows(DataAccessException.class,()->stored.launch(ws1,project,principal,plan.planId(),plan.planHash(),UUID.randomUUID().toString(),(p,d)->List.of(new StoredImportRepository.Outcome("N-07","COMPLETED","PARTIAL",false,List.of("OWNER_DECLARED_QUERY_OPPORTUNITY"),List.of(),List.of(queryGood),2,1),ga4Outcome)));
+        assertThrows(DataAccessException.class,()->stored.launch(ws1,project,principal,plan.planId(),plan.planHash(),UUID.randomUUID().toString(),(p,d)->List.of(new StoredImportRepository.Outcome("N-07","COMPLETED","NO_DATA",false,List.of("SOURCE_UNAVAILABLE"),List.of(),List.of(),0,0),ga4Outcome)));
+        assertThrows(DataAccessException.class,()->stored.launch(ws1,project,principal,plan.planId(),plan.planHash(),UUID.randomUUID().toString(),(p,d)->List.of(queryOutcome,new StoredImportRepository.Outcome("N-11","COMPLETED","NO_DATA",false,List.of("SOURCE_UNAVAILABLE"),List.of(),List.of(),0,0))));
+        assertThrows(DataAccessException.class,()->stored.launch(ws1,project,principal,plan.planId(),plan.planHash(),UUID.randomUUID().toString(),(p,d)->List.of(queryOutcome,new StoredImportRepository.Outcome("N-11","COMPLETED","PARTIAL",false,List.of("OWNER_DECLARED_GA4_COMPARABLE_RETAINED_SESSIONS"),List.of(),List.of(cStable,bStable),4,2))));
+        assertThrows(DataAccessException.class,()->stored.launch(ws1,project,principal,plan.planId(),plan.planHash(),UUID.randomUUID().toString(),(p,d)->List.of(queryOutcome,new StoredImportRepository.Outcome("N-11","COMPLETED","PARTIAL",false,List.of("OWNER_DECLARED_GA4_LOWER_RETAINED_SESSIONS"),List.of(),List.of(c,b,cStable,bStable),6,2))));
+        String key=UUID.randomUUID().toString();var run=stored.launch(ws1,project,principal,plan.planId(),plan.planHash(),key,(p,d)->List.of(queryOutcome,ga4Outcome));
+        assertEquals("stored-import-evaluator-v3",run.evaluatorRevision());assertEquals(2,run.verdictCounts().get("PARTIAL"));var evidence=stored.evidence(ws1,project,principal,run.runId());assertEquals(5,evidence.size());assertTrue(evidence.stream().allMatch(x->x.analyticsRow()!=null));assertFalse(mapper.writeValueAsString(evidence).contains("/private"));assertFalse(mapper.writeValueAsString(evidence).contains("above threshold"));
+        assertEquals(run,stored.launch(ws1,project,principal,plan.planId(),plan.planHash(),key,(p,d)->{throw new AssertionError("replay");}));assertEquals(0,in(ws2,()->runtime.queryForObject("SELECT count(*)::int FROM s6_stored_evidence WHERE run_id=?",Integer.class,run.runId())));
     }
     @Test void exactVersionAndOpenSeoColumnGrantDriftFailsStartup(){
         var guard=new StagingDatabaseRoleGuard(runtime);guard.verify();

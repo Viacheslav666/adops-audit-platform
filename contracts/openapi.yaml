@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: AdOps Audit Platform
-  version: 0.18.0-s2f
+  version: 0.19.0-s6c
   description: Dev/test form-login and explicit staging-only OIDC. PLAN_ONLY default; explicit v3 static HTTP policy and typed first-hop evidence, no static PASS; synthetic pilots only in dev/test, and controlled live/provider execution only in dev/test or individually approved S5b staging pilot.
-    Read-only S4c dashboard, local S6a/S6b stored import evaluation and owner-uploaded
+    Read-only S4c dashboard, local S6a/S6b/S6c stored import evaluation and owner-uploaded
     unverified GSC PAGE CSV (explicit v2 offline evidence only) and separate QUERY CSV (property-level candidates only), plus separate owner-declared GA4 session landing CSV (no rule evaluation). Ordinary staging new provider/network disabled, local offline imports allowed; S5b requires separate exact expiring admin policy, current OWNER and per-feature concrete binding. Existing API DTO/routes unchanged. No
     production deployment.
 servers:
@@ -7216,139 +7216,8 @@ components:
         total:
           type: integer
           minimum: 0
-    StoredImportSelection:
-      type: object
-      additionalProperties: false
-      required:
-      - source
-      - importId
-      properties:
-        source:
-          enum:
-          - CRAWLSEO
-          - CANONRY
-          - OPENSEO
-          - ELMO
-          - GSC_PAGE_CSV
-        importId:
-          type: string
-          format: uuid
-    StoredImportSource:
-      type: object
-      additionalProperties: false
-      required:
-      - source
-      - importId
-      - configVersionId
-      - sourceVersion
-      - normalizerRevision
-      - bindingRevision
-      - normalizedSha256
-      - importedAt
-      - observationAt
-      - ageBasis
-      - freshness
-      properties:
-        source:
-          enum:
-          - CRAWLSEO
-          - CANONRY
-          - OPENSEO
-          - ELMO
-          - GSC_PAGE_CSV
-        importId:
-          type: string
-          format: uuid
-        configVersionId:
-          type: string
-          format: uuid
-        sourceVersion:
-          enum:
-          - v0.4.0
-          - v7.200.0
-          - v0.1.37
-          - v0.8.2
-          - owner-upload-v1
-        normalizerRevision:
-          enum:
-          - crawlseo-issues-v1
-          - canonry-readiness-v1
-          - openseo-stored-audit-v1
-          - elmo-run-v2-relative-sha
-          - gsc-page-csv-v1
-        bindingRevision:
-          type: string
-          pattern: ^[0-9a-f]{64}$
-        normalizedSha256:
-          type: string
-          pattern: ^[0-9a-f]{64}$
-        importedAt:
-          type: string
-          format: date-time
-        observationAt:
-          anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
-        ageBasis:
-          enum:
-          - CRAWL_FINISHED
-          - AUDIT_COMPLETED
-          - CANONRY_SCORE
-          - CANONRY_ISSUE_EVIDENCE
-          - ELMO_RUN
-          - OWNER_DECLARED_REPORT_END
-          - UNKNOWN
-        freshness:
-          enum:
-          - FRESH
-          - STALE
-          - UNKNOWN
-        sourceTrust:
-          const: OWNER_UPLOADED_UNVERIFIED
-        propertySha256:
-          type: string
-          pattern: ^[0-9a-f]{64}$
-        expectedDomain:
-          type: string
-          maxLength: 253
-        searchType:
-          enum: [WEB, IMAGE, VIDEO, NEWS, DISCOVER, GOOGLE_NEWS, WEB_MULTIMODAL]
-        scope:
-          enum: [OVERALL, GENERATIVE_AI]
-        startDate:
-          type: string
-          format: date
-        endDate:
-          type: string
-          format: date
-        ownerDeclaredFinal:
-          type: boolean
-      allOf:
-      - if:
-          properties:
-            source:
-              const: GSC_PAGE_CSV
-        then:
-          required: [sourceTrust, propertySha256, expectedDomain, searchType, scope, startDate, endDate, ownerDeclaredFinal]
-          properties:
-            sourceVersion:
-              const: owner-upload-v1
-            normalizerRevision:
-              const: gsc-page-csv-v1
-            ageBasis:
-              enum: [OWNER_DECLARED_REPORT_END, UNKNOWN]
-        else:
-          properties:
-            sourceTrust: false
-            propertySha256: false
-            expectedDomain: false
-            searchType: false
-            scope: false
-            startDate: false
-            endDate: false
-            ownerDeclaredFinal: false
-      description: Manual PAGE is owner-uploaded unverified, date basis is declared PT next midnight, not measured provider freshness.
+    StoredImportSelection: {"type":"object","additionalProperties":false,"required":["source","importId"],"properties":{"source":{"enum":["CRAWLSEO","CANONRY","OPENSEO","ELMO","GSC_PAGE_CSV","GSC_QUERY_CSV","GA4_LANDING_CURRENT_CSV","GA4_LANDING_BASELINE_CSV"]},"importId":{"type":"string","format":"uuid"}}}
+    StoredImportSource: {"oneOf":[{"type":"object","additionalProperties":false,"required":["source","importId","configVersionId","sourceVersion","normalizerRevision","bindingRevision","normalizedSha256","importedAt","observationAt","ageBasis","freshness"],"properties":{"source":{"enum":["CRAWLSEO","CANONRY","OPENSEO","ELMO"]},"importId":{"type":"string","format":"uuid"},"configVersionId":{"type":"string","format":"uuid"},"sourceVersion":{"enum":["v0.4.0","v7.200.0","v0.1.37","v0.8.2"]},"normalizerRevision":{"enum":["crawlseo-issues-v1","canonry-readiness-v1","openseo-stored-audit-v1","elmo-run-v2-relative-sha"]},"bindingRevision":{"type":"string","pattern":"^[0-9a-f]{64}$"},"normalizedSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"importedAt":{"type":"string","format":"date-time"},"observationAt":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}]},"ageBasis":{"enum":["CRAWL_FINISHED","AUDIT_COMPLETED","CANONRY_SCORE","CANONRY_ISSUE_EVIDENCE","ELMO_RUN","UNKNOWN"]},"freshness":{"enum":["FRESH","STALE","UNKNOWN"]}}},{"type":"object","additionalProperties":false,"required":["source","importId","configVersionId","sourceVersion","normalizerRevision","bindingRevision","normalizedSha256","importedAt","observationAt","ageBasis","freshness","sourceTrust","startDate","endDate","propertySha256","expectedDomain","ownerDeclaredFinal","searchType","scope"],"properties":{"source":{"const":"GSC_PAGE_CSV"},"importId":{"type":"string","format":"uuid"},"configVersionId":{"type":"string","format":"uuid"},"sourceVersion":{"const":"owner-upload-v1"},"normalizerRevision":{"const":"gsc-page-csv-v1"},"bindingRevision":{"type":"string","pattern":"^[0-9a-f]{64}$"},"normalizedSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"importedAt":{"type":"string","format":"date-time"},"observationAt":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}]},"ageBasis":{"enum":["OWNER_DECLARED_REPORT_END","UNKNOWN"]},"freshness":{"enum":["FRESH","STALE","UNKNOWN"]},"sourceTrust":{"const":"OWNER_UPLOADED_UNVERIFIED"},"startDate":{"type":"string","format":"date"},"endDate":{"type":"string","format":"date"},"propertySha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"expectedDomain":{"type":"string","maxLength":253},"ownerDeclaredFinal":{"type":"boolean"},"searchType":{"enum":["WEB","IMAGE","VIDEO","NEWS","DISCOVER","GOOGLE_NEWS","WEB_MULTIMODAL"]},"scope":{"enum":["OVERALL","GENERATIVE_AI"]}}},{"type":"object","additionalProperties":false,"required":["source","importId","configVersionId","sourceVersion","normalizerRevision","bindingRevision","normalizedSha256","importedAt","observationAt","ageBasis","freshness","sourceTrust","startDate","endDate","propertySha256","expectedDomain","ownerDeclaredFinal","searchType","scope","propertyKind","country","device","attribution"],"properties":{"source":{"const":"GSC_QUERY_CSV"},"importId":{"type":"string","format":"uuid"},"configVersionId":{"type":"string","format":"uuid"},"sourceVersion":{"const":"owner-upload-v1"},"normalizerRevision":{"const":"gsc-query-csv-v1"},"bindingRevision":{"type":"string","pattern":"^[0-9a-f]{64}$"},"normalizedSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"importedAt":{"type":"string","format":"date-time"},"observationAt":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}]},"ageBasis":{"enum":["OWNER_DECLARED_REPORT_END","UNKNOWN"]},"freshness":{"enum":["FRESH","STALE","UNKNOWN"]},"sourceTrust":{"const":"OWNER_UPLOADED_UNVERIFIED"},"startDate":{"type":"string","format":"date"},"endDate":{"type":"string","format":"date"},"propertySha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"expectedDomain":{"type":"string","maxLength":253},"ownerDeclaredFinal":{"type":"boolean"},"searchType":{"enum":["WEB","IMAGE","VIDEO","NEWS"]},"scope":{"const":"OVERALL"},"propertyKind":{"enum":["DOMAIN","URL_PREFIX"]},"country":{"anyOf":[{"type":"string","pattern":"^[A-Z]{3}$"},{"type":"null"}]},"device":{"anyOf":[{"enum":["DESKTOP","MOBILE","TABLET"]},{"type":"null"}]},"attribution":{"const":"PROPERTY_LEVEL_ONLY"}}},{"type":"object","additionalProperties":false,"required":["source","importId","configVersionId","sourceVersion","normalizerRevision","bindingRevision","normalizedSha256","importedAt","observationAt","ageBasis","freshness","sourceTrust","startDate","endDate","propertyIdSha256","originSha256","expectedOrigin","propertyTimezone","sessionSource","sessionMedium","confirmSingleWebHostname","confirmOnlyDeclaredFilters","thresholding","sampling","attribution"],"properties":{"source":{"enum":["GA4_LANDING_CURRENT_CSV","GA4_LANDING_BASELINE_CSV"]},"importId":{"type":"string","format":"uuid"},"configVersionId":{"type":"string","format":"uuid"},"sourceVersion":{"const":"owner-upload-v1"},"normalizerRevision":{"const":"ga4-landing-csv-v1"},"bindingRevision":{"type":"string","pattern":"^[0-9a-f]{64}$"},"normalizedSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"importedAt":{"type":"string","format":"date-time"},"observationAt":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}]},"ageBasis":{"enum":["OWNER_DECLARED_REPORT_END","UNKNOWN"]},"freshness":{"enum":["FRESH","STALE","UNKNOWN"]},"sourceTrust":{"const":"OWNER_UPLOADED_UNVERIFIED"},"startDate":{"type":"string","format":"date"},"endDate":{"type":"string","format":"date"},"propertyIdSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"originSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"expectedOrigin":{"type":"string","maxLength":512},"propertyTimezone":{"type":"string","maxLength":128},"sessionSource":{"const":"google"},"sessionMedium":{"const":"organic"},"confirmSingleWebHostname":{"const":true},"confirmOnlyDeclaredFilters":{"const":true},"thresholding":{"enum":["APPLIED","NOT_APPLIED","UNKNOWN"]},"sampling":{"enum":["APPLIED","NOT_APPLIED","UNKNOWN"]},"attribution":{"const":"PROPERTY_DECLARED_SINGLE_HOST"}}}],"description":"Exact immutable receipt source. Owner uploads are never authenticated; ageBasis declared next midnight in PT or property timezone. Current/baseline roles explicitly selected, distinct GA4 import IDs."}
     StoredImportPlanCreate:
       type: object
       additionalProperties: false
@@ -7378,7 +7247,7 @@ components:
           items:
             $ref: '#/components/schemas/StoredImportSelection'
           minItems: 1
-          maxItems: 5
+          maxItems: 8
           uniqueItems: true
         maxAgeDays:
           type: integer
@@ -7449,7 +7318,7 @@ components:
           items:
             $ref: '#/components/schemas/StoredImportSource'
           minItems: 1
-          maxItems: 4
+          maxItems: 8
         maxAgeDays:
           type: integer
           minimum: 1
@@ -7477,8 +7346,10 @@ components:
             - N-47
             - M-V2
             - M-X7
+            - N-07
+            - N-11
           minItems: 0
-          maxItems: 11
+          maxItems: 13
           uniqueItems: true
         unsupportedRuleIds:
           type: array
@@ -7489,7 +7360,7 @@ components:
           maxItems: 184
           uniqueItems: true
         evaluatorRevision:
-          const: stored-import-evaluator-v2
+          enum: [stored-import-evaluator-v2, stored-import-evaluator-v3]
       allOf:
       - if:
           properties:
@@ -7497,17 +7368,42 @@ components:
               contains:
                 properties:
                   source:
-                    const: GSC_PAGE_CSV
+                    enum: ["GSC_QUERY_CSV","GA4_LANDING_CURRENT_CSV","GA4_LANDING_BASELINE_CSV"]
                 required: [source]
         then:
           required: [evaluatorRevision]
-        else:
           properties:
-            evaluatorRevision: false
-            supportedRuleIds:
-              items:
-                not:
-                  const: M-X7
+            evaluatorRevision:
+              const: stored-import-evaluator-v3
+        else:
+          if:
+            properties:
+              sources:
+                contains:
+                  properties:
+                    source:
+                      const: GSC_PAGE_CSV
+                  required: [source]
+          then:
+            required: [evaluatorRevision]
+            properties:
+              evaluatorRevision:
+                const: stored-import-evaluator-v2
+              sources:
+                maxItems: 5
+              supportedRuleIds:
+                items:
+                  not:
+                    enum: [N-07, N-11]
+          else:
+            properties:
+              evaluatorRevision: false
+              sources:
+                maxItems: 4
+              supportedRuleIds:
+                items:
+                  not:
+                    enum: [M-X7, N-07, N-11]
       description: Immutable 15-minute preview pins source receipt normalized digest, exact source/version/normalizer
         and binding revision, config/catalog, selected rules and freshness evaluated at plannedAt. Canonry
         uses oldest available score/issue timestamp with explicit basis, not inferred crawl date. No compatible
@@ -7650,7 +7546,7 @@ components:
         quality:
           type: 'null'
         evaluatorRevision:
-          const: stored-import-evaluator-v2
+          enum: [stored-import-evaluator-v2, stored-import-evaluator-v3]
       description: Synchronous bounded atomic terminal execution; no worker queue or network. Immutable
         result per selected rule, one run per plan, OWNER explicit launch with key. Exact historical replay
         before stale/used checks, differing key payload conflict. All complete=false; known historical
@@ -7716,73 +7612,10 @@ components:
           minimum: 0
           maximum: 2500
       description: Unsupported SKIPPED/NO_DATA; supported can COMPLETED/NO_DATA when no fresh compatible
-        receipt. V2 only adds M-X7 (PARTIAL/NO_DATA); manual PAGE witnesses never establish FAIL or PASS. FAIL/PARTIAL require original linked evidence. Count describes distinct evidence refs,
+        receipt. V2 adds M-X7; V3 also adds N-07 and N-11 (PARTIAL/NO_DATA); manual PAGE witnesses never establish FAIL or PASS. FAIL/PARTIAL require original linked evidence. Count describes distinct evidence refs,
         not number of site defects. Matched count = retained refs + omitted count. Only M-05, M-06, M-33,
         M-77, A-16 eligible for known incomplete FAIL; others PARTIAL/NO_DATA.
-    StoredImportEvidence:
-      type: object
-      additionalProperties: false
-      required:
-      - evidenceId
-      - source
-      - importId
-      - normalizedSha256
-      - kind
-      - ordinal
-      properties:
-        evidenceId:
-          type: string
-          format: uuid
-        source:
-          enum:
-          - CRAWLSEO
-          - CANONRY
-          - OPENSEO
-          - ELMO
-          - GSC_PAGE_CSV
-        importId:
-          type: string
-          format: uuid
-        normalizedSha256:
-          type: string
-          pattern: ^[0-9a-f]{64}$
-        kind:
-          enum:
-          - PAGE
-          - ISSUE
-          - SUMMARY
-          - CRAWL
-          - OBSERVATION
-        ordinal:
-          anyOf:
-          - type: integer
-            minimum: 1
-            maximum: 1000
-          - type: 'null'
-        sourceTrust:
-          const: OWNER_UPLOADED_UNVERIFIED
-      allOf:
-      - if:
-          properties:
-            source:
-              const: GSC_PAGE_CSV
-        then:
-          required: [sourceTrust]
-          properties:
-            kind:
-              enum: [PAGE, SUMMARY]
-        else:
-          properties:
-            ordinal:
-              anyOf:
-              - type: integer
-                minimum: 1
-                maximum: 500
-              - type: 'null'
-            sourceTrust: false
-      description: Reference to exact immutable source receipt, shared across rules; original array ordinal
-        1-based or null for metadata. No new HTTP evidence, raw provider content, target URL or synthesized
-        PASS.
+    StoredImportEvidence: {"oneOf":[{"type":"object","additionalProperties":false,"required":["evidenceId","source","importId","normalizedSha256","kind","ordinal"],"properties":{"evidenceId":{"type":"string","format":"uuid"},"source":{"enum":["CRAWLSEO","CANONRY","OPENSEO","ELMO"]},"importId":{"type":"string","format":"uuid"},"normalizedSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"kind":{"enum":["PAGE","ISSUE","SUMMARY","CRAWL","OBSERVATION"]},"ordinal":{"anyOf":[{"type":"integer","minimum":1,"maximum":500},{"type":"null"}]}}},{"type":"object","additionalProperties":false,"required":["evidenceId","source","importId","normalizedSha256","kind","ordinal","sourceTrust"],"properties":{"evidenceId":{"type":"string","format":"uuid"},"source":{"const":"GSC_PAGE_CSV"},"importId":{"type":"string","format":"uuid"},"normalizedSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"kind":{"enum":["PAGE","SUMMARY"]},"ordinal":{"anyOf":[{"type":"integer","minimum":1,"maximum":1000},{"type":"null"}]},"sourceTrust":{"const":"OWNER_UPLOADED_UNVERIFIED"}}},{"type":"object","additionalProperties":false,"required":["evidenceId","source","importId","normalizedSha256","kind","ordinal","sourceTrust"],"properties":{"evidenceId":{"type":"string","format":"uuid"},"source":{"const":"GSC_QUERY_CSV"},"importId":{"type":"string","format":"uuid"},"normalizedSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"kind":{"const":"SUMMARY"},"ordinal":{"type":"null"},"sourceTrust":{"const":"OWNER_UPLOADED_UNVERIFIED"}}},{"type":"object","additionalProperties":false,"required":["evidenceId","source","importId","normalizedSha256","kind","ordinal","sourceTrust","analyticsRow"],"properties":{"evidenceId":{"type":"string","format":"uuid"},"source":{"const":"GSC_QUERY_CSV"},"importId":{"type":"string","format":"uuid"},"normalizedSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"kind":{"const":"QUERY"},"ordinal":{"type":"integer","minimum":1,"maximum":1000},"sourceTrust":{"const":"OWNER_UPLOADED_UNVERIFIED"},"analyticsRow":{"$ref":"#/components/schemas/GscQueryRow"}}},{"type":"object","additionalProperties":false,"required":["evidenceId","source","importId","normalizedSha256","kind","ordinal","sourceTrust"],"properties":{"evidenceId":{"type":"string","format":"uuid"},"source":{"enum":["GA4_LANDING_CURRENT_CSV","GA4_LANDING_BASELINE_CSV"]},"importId":{"type":"string","format":"uuid"},"normalizedSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"kind":{"const":"SUMMARY"},"ordinal":{"type":"null"},"sourceTrust":{"const":"OWNER_UPLOADED_UNVERIFIED"}}},{"type":"object","additionalProperties":false,"required":["evidenceId","source","importId","normalizedSha256","kind","ordinal","sourceTrust","analyticsRow"],"properties":{"evidenceId":{"type":"string","format":"uuid"},"source":{"enum":["GA4_LANDING_CURRENT_CSV","GA4_LANDING_BASELINE_CSV"]},"importId":{"type":"string","format":"uuid"},"normalizedSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"kind":{"const":"LANDING"},"ordinal":{"type":"integer","minimum":1,"maximum":1000},"sourceTrust":{"const":"OWNER_UPLOADED_UNVERIFIED"},"analyticsRow":{"$ref":"#/components/schemas/Ga4LandingRow"}}}],"description":"Original exact receipt ordinal; analyticsRow reprojects immutable normalized QUERY/LANDING row only. Complete GA4 pair links preserve both roles, never raw strings/score."}
     StoredImportRunList:
       type: object
       additionalProperties: false
@@ -7827,7 +7660,7 @@ components:
           items:
             $ref: '#/components/schemas/StoredImportEvidence'
           minItems: 0
-          maxItems: 1100
+          maxItems: 1300
         total:
           type: integer
           minimum: 0
