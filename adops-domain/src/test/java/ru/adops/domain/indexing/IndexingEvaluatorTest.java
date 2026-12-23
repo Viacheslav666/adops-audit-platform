@@ -126,6 +126,22 @@ class IndexingEvaluatorTest {
             v(e.evaluate(S,List.of(meta(false)),List.of(html(tricky,true))),Verdict.PARTIAL,Verdict.PARTIAL,false);
         }
     }
+    @Test void metaMalformedAttributeQuoteCannotHideNoindex(){
+        var e=new MetaRobotsEvaluator();
+        for(String tricky:List.of("<div a=x' > <meta name=robots content=noindex> '>",
+            "<div a=x\" > <meta name=robots content=noindex> \">",
+            "<div a=x` > <meta name=robots content=noindex> `>",
+            "<div a=x= > <meta name=robots content=noindex> >",
+            "<div a'x > <meta name=robots content=noindex> '>",
+            "<div a='x'b=y > <meta name=robots content=noindex> >",
+            "<div a= > <meta name=robots content=noindex>")) {
+            v(e.evaluate(S,List.of(meta(false)),List.of(html(tricky,true))),Verdict.PARTIAL,Verdict.PARTIAL,false);
+        }
+        var legitimate=html("<div a=\"x > <meta name=robots content=noindex> y\"><meta name=robots content=index></div>",true);
+        v(e.evaluate(S,List.of(meta(false)),List.of(legitimate)),Verdict.PASS,Verdict.PASS,true);
+        var known=html("<meta name=robots content=noindex><div a=x' > <meta name=robots content=index> '>",true);
+        v(e.evaluate(S,List.of(meta(false)),List.of(known)),Verdict.FAIL,Verdict.FAIL,false);
+    }
     @Test void metaKnownFailSurvivesTruncationAndRepeatedHeader(){
         var e=new MetaRobotsEvaluator();
         v(e.evaluate(S,List.of(meta(false)),List.of(html("<html><head>",false,"googlebot: noindex","index"))),Verdict.FAIL,Verdict.FAIL,false);

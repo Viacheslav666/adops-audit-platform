@@ -99,7 +99,7 @@ public final class MetaRobotsEvaluator {
                 String raw=text.substring(cursor,matcher.start());
                 if(rawMode.equals("script")&&(raw.contains("<!--")||raw.toLowerCase(Locale.ROOT).contains("<script")))
                     return new Check(restrictive,false);
-                int closingEnd=tagEnd(text,matcher.end());
+                int closingEnd=closingTailEnd(text,matcher.end());
                 if(closingEnd<0||!text.substring(matcher.end(),closingEnd).isBlank())return new Check(restrictive,false);
                 cursor=closingEnd+1;rawMode=null;continue;
             }
@@ -140,10 +140,74 @@ public final class MetaRobotsEvaluator {
         return new Check(restrictive,complete&&templateDepth==0&&rawMode==null);
     }
     private static int tagEnd(String s,int start){
-        char quote=0;
-        for(int i=start;i<s.length()&&i-start<=16384;i++){
-            char c=s.charAt(i);if(quote!=0){if(c==quote)quote=0;}else if(c=='\''||c=='"')quote=c;else if(c=='>')return i;
-        }return -1;
+        // A quote can start a quoted value ONLY in the before-attribute-value state.
+        // In HTML, a quote in an unquoted value is a parse error but is a literal,
+        // not a delimiter; interpreting it as a quote could swallow a later meta tag.
+        // Unsupported/malformed tag states fail closed, never skip past later '>'.
+        int limit=Math.min(s.length(),start+16385);
+        if(start>=limit)return -1;
+        if(s.charAt(start)=='!'){
+            int end=s.indexOf('>',start);
+            return end>=0&&end<limit&&s.substring(start,end).matches("(?i)!doctype[ \\t\\n\\r\\f]+html[ \\t\\n\\r\\f]*")?end:-1;
+        }
+        boolean closing=s.charAt(start)=='/';
+        int i=closing?start+1:start;
+        Matcher name=NAME.matcher(s).region(i,limit);
+        if(!name.lookingAt())return -1;
+        i=name.end();
+        if(closing)return closingTailEnd(s,i,limit);
+        while(i<limit){
+            int before=i;
+            while(i<limit&&htmlSpace(s.charAt(i)))i++;
+            if(i>=limit)return -1;
+            char c=s.charAt(i);
+            if(c=='>')return i;
+            if(c=='/')return i+1<limit&&s.charAt(i+1)=='>'?i+1:-1;
+            if(i==before)return -1; // attribute separator required after name/value
+            int attrStart=i;
+            while(i<limit&&attrNameChar(s.charAt(i)))i++;
+            if(i==attrStart)return -1;
+            int attrEnd=i;
+            while(i<limit&&htmlSpace(s.charAt(i)))i++;
+            if(i>=limit)return -1;
+            if(s.charAt(i)!='='){
+                // Boolean attribute; reprocess whitespace before the next attribute.
+                i=attrEnd;
+                continue;
+            }
+            i++;
+            while(i<limit&&htmlSpace(s.charAt(i)))i++;
+            if(i>=limit)return -1;
+            c=s.charAt(i);
+            if(c=='\''||c=='"'){
+                char quote=c;
+                i++;
+                while(i<limit&&s.charAt(i)!=quote){
+                    char v=s.charAt(i++);
+                    if(v<32&&!htmlSpace(v))return -1;
+                }
+                if(i>=limit)return -1;
+                i++;
+            }else{
+                int valueStart=i;
+                while(i<limit&&!htmlSpace(s.charAt(i))&&s.charAt(i)!='>'){
+                    char v=s.charAt(i++);
+                    if(v=='\''||v=='"'||v=='`'||v=='='||v=='<'||v<32)return -1;
+                }
+                if(i==valueStart)return -1;
+            }
+        }
+        return -1;
+    }
+    private static int closingTailEnd(String s,int start){return closingTailEnd(s,start,Math.min(s.length(),start+16385));}
+    private static int closingTailEnd(String s,int start,int limit){
+        int i=start;
+        while(i<limit&&htmlSpace(s.charAt(i)))i++;
+        return i<limit&&s.charAt(i)=='>'?i:-1;
+    }
+    private static boolean htmlSpace(char c){return c==' '||c=='\t'||c=='\n'||c=='\r'||c=='\f';}
+    private static boolean attrNameChar(char c){
+        return c>='A'&&c<='Z'||c>='a'&&c<='z'||c>='0'&&c<='9'||c=='_'||c=='-'||c==':'||c=='.';
     }
     private static String decode(String value){
         // Unsupported named entities are conservative unknown, not silently decoded or ignored.
