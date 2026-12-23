@@ -69,8 +69,16 @@ class ScopeSetupApiIntegrationTest {
         mvc.perform(owner(post(base+"/domain-claims/"+claimId+"/revoke"))).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("REVOKED"));
         mvc.perform(owner(post(base+"/scope-versions")).content("{\"targets\":["+target+"]}")).andExpect(status().isConflict());
         mvc.perform(owner(get(base+"/scope-versions"))).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
-        // Framework should not expose an internal fixture proof writer at any public API route.
-        mvc.perform(owner(post(base+"/domain-claims/"+claimId+"/verify")).content("{}")).andExpect(status().isNotFound());
+        // S2c exposes the explicit controlled verification trigger but default-off and no public
+        // fixture proof submit: valid key still denies, malformed receipt cannot bypass it.
+        String verify=base+"/domain-claims/"+claimId+"/verify";
+        mvc.perform(owner(post(verify)).content("{}")).andExpect(status().isBadRequest());
+        mvc.perform(owner(post(verify)).header("Idempotency-Key",UUID.randomUUID().toString()).content("{}"))
+            .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("REAL_PROOF_DISABLED"));
+        mvc.perform(owner(post(verify)).header("Idempotency-Key",UUID.randomUUID().toString()).content("{\"source\":\"FIXTURE_ONLY\"}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(owner(get(base+"/domain-claims/"+claimId+"/verification-attempts")))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
         mvc.perform(owner(post(base+"/run-plans")).content("{\"configVersionId\":\""+project.get("configVersionId").asText()+"\",\"ruleIds\":[\"M-01\"],\"executionMode\":\"LIVE\"}")).andExpect(status().isBadRequest());
     }
 }
