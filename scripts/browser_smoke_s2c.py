@@ -117,6 +117,8 @@ def assert_default_dashboard_empty(page):
     provider = dashboard.get_by_role("combobox", name="Завершённый импорт CrawlSEO (необязательно)", exact=True)
     expect(live).to_have_value("")
     expect(provider).to_have_value("")
+    canonry = dashboard.get_by_role("combobox", name="Завершённый импорт Canonry (необязательно)", exact=True)
+    expect(canonry).to_have_value("")
     assemble = dashboard.get_by_role("button", name="Собрать сводку из выбранных данных", exact=True)
     expect(assemble).to_be_disabled()
     expect(dashboard.get_by_text("Сводка не собрана. Нет данных для оценки.", exact=True)).to_be_visible()
@@ -125,6 +127,10 @@ def assert_default_dashboard_empty(page):
     dashboard.get_by_label("Точный ID источника (Терминальный HTTP-запуск)", exact=True).fill("not-a-uuid")
     expect(assemble).to_be_disabled()
     live.select_option(value="")
+    canonry.select_option(value="__manual")
+    dashboard.get_by_label("Точный ID источника (Завершённый импорт Canonry (необязательно))", exact=True).fill("not-a-uuid")
+    expect(assemble).to_be_disabled()
+    canonry.select_option(value="")
     dashboard.get_by_role("button", name="Закрыть сводный аудит", exact=True).click()
 
 with sync_playwright() as pw:

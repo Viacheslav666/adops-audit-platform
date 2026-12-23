@@ -194,6 +194,10 @@ jobs:
         env:
           ADOPS_DASHBOARD_UI_MOCK: fixture
         run: python scripts/browser_smoke_s4a_fixture.py
+      - name: S4b three-source dashboard positive UI fixture (synthetic read-only responses)
+        env:
+          ADOPS_DASHBOARD_CANONRY_UI_MOCK: fixture
+        run: python scripts/browser_smoke_s4b_fixture.py
       - name: Compose logs on failure (fixture stack only)
         if: failure()
         run: |
