@@ -27,11 +27,19 @@ class OwnershipService {
     private final FutureAuditDraftRepository drafts;
     private final ObjectProvider<TrustedDnsTxtResolver> resolverProvider;
     private final TransactionTemplate authTx;
-    @Autowired OwnershipService(OwnershipAccess access,ScopeSetupGate setupGate,OwnershipVerificationGate verificationGate,
+    private final LivePilotGate liveGate;
+    private final ControlledTxtVerificationRepository controlled;
+    OwnershipService(OwnershipAccess access,ScopeSetupGate setupGate,OwnershipVerificationGate verificationGate,
         TxtVerificationRepository verification,FutureAuditDraftRepository drafts,ObjectProvider<TrustedDnsTxtResolver> resolverProvider,
         PlatformTransactionManager txManager){
+        this(access,setupGate,verificationGate,verification,drafts,resolverProvider,txManager,null,null);
+    }
+    @Autowired OwnershipService(OwnershipAccess access,ScopeSetupGate setupGate,OwnershipVerificationGate verificationGate,
+        TxtVerificationRepository verification,FutureAuditDraftRepository drafts,ObjectProvider<TrustedDnsTxtResolver> resolverProvider,
+        PlatformTransactionManager txManager,LivePilotGate liveGate,ControlledTxtVerificationRepository controlled){
         this.access=access;this.setupGate=setupGate;this.verificationGate=verificationGate;this.verification=verification;this.drafts=drafts;
         this.resolverProvider=resolverProvider;this.authTx=new TransactionTemplate(txManager);this.authTx.setReadOnly(true);this.authTx.setTimeout(5);
+        this.liveGate=liveGate;this.controlled=controlled;
     }
     private void authorize(UUID ws,UUID p,String actor,boolean write){
         if(TransactionSynchronizationManager.isActualTransactionActive())throw new IllegalStateException("Ownership operations require independent transactions");
@@ -44,15 +52,26 @@ class OwnershipService {
     }
     public AttemptView verify(UUID ws,UUID p,UUID claim,String actor,String idem){
         authorize(ws,p,actor,true);String intent=key(idem);
+        // Read exact pre-existing key before capability gate: a lost response must remain
+        // recoverable after a restart/disable, with no second resolver call or reservation.
+        for(var state:verification.list(ws,p,claim,actor)){
+            var a=state.attempt();
+            if(intent.equals(a.intentKey())){
+                if(!"CONTROLLED_DNS_TXT".equals(a.source())||!actor.equals(a.requestedBy()))
+                    throw PlanOnlyProblem.conflict("IDEMPOTENCY_CONFLICT","Verification key already used with different source or owner");
+                return mapAttempt(a,state.result());
+            }
+        }
         if(!verificationGate.enabled())throw new PlanOnlyProblem(HttpStatus.FORBIDDEN,"REAL_PROOF_DISABLED","Controlled ownership verification disabled");
         setupEnabled(ws);
-        var resolver=resolverProvider.getIfUnique();
-        ResolverIdentity identity=identity(resolver);
+        // Only a concrete adapter created from explicit server numeric-pin/TLS config is trusted.
+        // ObjectProvider remains solely for the test fixture method; arbitrary beans cannot gate this path.
+        if(liveGate==null||controlled==null||!liveGate.proofAvailable(ws))throw unavailable();
+        var resolver=liveGate.dns(ws);ResolverIdentity identity=identity(resolver);
         if(identity==null||identity.source()!=Source.CONTROLLED_DNS_TXT)throw unavailable();
-        // A descriptor is not trusted adapter attestation. S2c has no released controlled
-        // resolver implementation or attestation mechanism; even a custom bean claiming
-        // CONTROLLED_DNS_TXT cannot reserve or invoke DNS. V008 also independently denies it.
-        throw unavailable();
+        var attempt=controlled.reserve(ws,p,claim,actor,intent,identity);
+        if(attempt.replayed())return mapAttempt(attempt,verification.find(ws,p,claim,attempt.id(),actor).orElse(null));
+        return resolveAndFinalize(attempt,resolver,identity,true);
     }
     /** Internal test-only fixture seam; deliberately absent from all controllers/routes. */
     AttemptView verifyFixtureForTest(UUID ws,UUID p,UUID claim,String actor,String idem){
@@ -72,11 +91,14 @@ class OwnershipService {
     private AttemptView execute(UUID ws,UUID p,UUID claim,String actor,String intent,TrustedDnsTxtResolver resolver,ResolverIdentity identity){
         var attempt=verification.reserve(ws,p,claim,actor,identity.source().name(),intent);
         if(attempt.replayed())return mapAttempt(attempt,verification.find(ws,p,claim,attempt.id(),actor).orElse(null));
+        return resolveAndFinalize(attempt,resolver,identity,false);
+    }
+    private AttemptView resolveAndFinalize(TxtVerificationRepository.Attempt attempt,TrustedDnsTxtResolver resolver,ResolverIdentity identity,boolean controlledPath){
         // Reservation returned only after DB commit. No transaction or connection held over resolver call.
         if(TransactionSynchronizationManager.isActualTransactionActive())throw new IllegalStateException("Resolver not permitted in transaction");
         var snapshot=attempt.snapshot(false);
         TxtQuestion question=OwnershipVerificationPolicy.question(snapshot);
-        if(!Objects.equals(question.absoluteQuestion(),attempt.question()))return mapAttempt(attempt,verification.finalize(attempt,null,Decision.INVALID_RECEIPT));
+        if(!Objects.equals(question.absoluteQuestion(),attempt.question()))return mapAttempt(attempt,finalizeReceipt(attempt,null,Decision.INVALID_RECEIPT,identity,controlledPath));
         TxtReceipt receipt=null;Decision decision;
         try{
             receipt=resolver.resolve(question,TIMEOUT_MS,MAX_BYTES);
@@ -91,7 +113,10 @@ class OwnershipService {
             }
         }catch(IllegalArgumentException ex){receipt=null;decision=Decision.INVALID_RECEIPT;}
         catch(RuntimeException ex){receipt=null;decision=Decision.TRANSIENT;}
-        return mapAttempt(attempt,verification.finalize(attempt,receipt,decision));
+        return mapAttempt(attempt,finalizeReceipt(attempt,receipt,decision,identity,controlledPath));
+    }
+    private TxtVerificationRepository.Result finalizeReceipt(TxtVerificationRepository.Attempt attempt,TxtReceipt receipt,Decision decision,ResolverIdentity identity,boolean controlledPath){
+        return controlledPath?controlled.finalize(attempt,receipt,decision,identity):verification.finalize(attempt,receipt,decision);
     }
     public Items<AttemptView> attempts(UUID ws,UUID p,UUID claim,String actor){
         authorize(ws,p,actor,false);

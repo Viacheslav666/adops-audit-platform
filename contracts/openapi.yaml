@@ -1,11 +1,10 @@
 openapi: 3.1.0
 info:
-  title: AdOps Audit Platform S1a
-  version: 0.2.0-s1a
-  description: Dev/test only. Read-only catalog and scoped project configuration with
-    immutable plan-only runs. No website scans, provider calls, paid actions or production
-    identity. Selected rules settle as NO_DATA, not success. Same-origin session and
-    CSRF.
+  title: AdOps Audit Platform
+  version: 0.5.0-s2d
+  description: Dev/test. PLAN_ONLY default; opt-in synthetic fixtures, ownership preparation, and separately
+    gated controlled TXT verification and one-rule M-08 HTTP pilot. No production deployment or external
+    provider calls.
 servers:
 - url: /
 security:
@@ -34,8 +33,7 @@ paths:
       summary: Obtain the current session CSRF token for a protected browser action
       responses:
         '200':
-          description: CSRF token for authenticated browser session, never use as
-            API credential
+          description: CSRF token for authenticated browser session, never use as API credential
           content:
             application/json:
               schema:
@@ -60,8 +58,8 @@ paths:
     get:
       operationId: listCurrentCatalogRules
       summary: Return the pinned read-only parent rule catalog
-      description: Returns all 184 parent rules in source order. No evaluations or
-        provider calls are performed.
+      description: Returns all 184 parent rules in source order. No evaluations or provider calls are
+        performed.
       responses:
         '200':
           description: Current pinned catalog, bounded at 184 rules
@@ -114,8 +112,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
       parameters:
-      - &id001
-        $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/WorkspaceId'
     post:
       operationId: createProject
       summary: Create project and immutable first config version (OWNER)
@@ -137,9 +134,8 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
       parameters:
-      - *id001
-      - &id003
-        $ref: '#/components/parameters/Csrf'
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/Csrf'
       requestBody:
         required: true
         content:
@@ -167,10 +163,9 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
-      parameters: &id004
-      - *id001
-      - &id002
-        $ref: '#/components/parameters/ProjectId'
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
   /api/v1/projects/{id}/config-versions:
     post:
       operationId: changeProjectConfig
@@ -195,9 +190,9 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
       parameters:
-      - *id001
-      - *id002
-      - *id003
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/Csrf'
       requestBody:
         required: true
         content:
@@ -207,8 +202,8 @@ paths:
   /api/v1/projects/{id}/run-plans:
     post:
       operationId: previewRunPlan
-      summary: Freeze selected rule IDs and config version; plan-only, 10 minute expiry,
-        no scan (OWNER)
+      summary: Freeze selected rule IDs and config version, PLAN_ONLY default or explicitly enabled FIXTURE_ONLY
+        (OWNER)
       responses:
         '200':
           description: Success
@@ -229,9 +224,9 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
       parameters:
-      - *id001
-      - *id002
-      - *id003
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/Csrf'
       requestBody:
         required: true
         content:
@@ -241,7 +236,7 @@ paths:
   /api/v1/projects/{id}/runs:
     get:
       operationId: listRuns
-      summary: List latest 100 scoped plan-only runs and full total
+      summary: List latest 100 scoped PLAN_ONLY/FIXTURE_ONLY runs and full total
       responses:
         '200':
           description: Success
@@ -259,11 +254,13 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
-      parameters: *id004
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
     post:
       operationId: launchRun
-      summary: Single-use immutable plan. Same key and request returns original initial
-        response even after expiry; different key for used plan conflicts (OWNER)
+      summary: Single-use immutable plan. Same key and request returns original initial response even
+        after expiry; different key for used plan conflicts (OWNER)
       responses:
         '202':
           description: Success
@@ -284,9 +281,9 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
       parameters:
-      - *id001
-      - *id002
-      - *id003
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/Csrf'
       - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
@@ -315,15 +312,14 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
-      parameters: &id005
-      - *id001
-      - *id002
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
       - $ref: '#/components/parameters/RunId'
   /api/v1/projects/{id}/runs/{runId}/rules:
     get:
       operationId: listRunRules
-      summary: List all selected local rule jobs; NO_DATA on terminal unsupported
-        jobs
+      summary: List all selected local rule jobs; NO_DATA on terminal unsupported jobs
       responses:
         '200':
           description: Success
@@ -341,7 +337,10 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
-      parameters: *id005
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/RunId'
   /api/v1/runs/{runId}/cancel:
     post:
       operationId: cancelRun
@@ -364,9 +363,9 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
       parameters:
-      - *id001
+      - $ref: '#/components/parameters/WorkspaceId'
       - $ref: '#/components/parameters/RunId'
-      - *id003
+      - $ref: '#/components/parameters/Csrf'
   /login:
     get:
       security: []
@@ -377,7 +376,7 @@ paths:
           description: HTML login form
           content:
             text/html:
-              schema: &id006
+              schema:
                 type: string
     post:
       security: []
@@ -395,11 +394,13 @@ paths:
               - password
               - _csrf
               properties:
-                username: *id006
+                username:
+                  type: string
                 password:
                   type: string
                   format: password
-                _csrf: *id006
+                _csrf:
+                  type: string
       responses:
         '302':
           description: Success / or failure /login?error
@@ -416,7 +417,7 @@ paths:
       operationId: logout
       summary: Terminate session via CSRF-protected POST
       parameters:
-      - *id003
+      - $ref: '#/components/parameters/Csrf'
       responses:
         '302':
           description: Fixed relative logout redirect
@@ -426,26 +427,739 @@ paths:
                 const: /login?logout
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/fixtures:
+    get:
+      operationId: listFixtures
+      summary: Allowlisted OWNER sees pinned synthetic fixture; otherwise empty
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixtureList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/runs/{runId}/evidence:
+    get:
+      operationId: listWinningFixtureEvidence
+      summary: List only winning linked synthetic evidence metadata; no raw artifact
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/domain-claims:
+    get:
+      operationId: listDomainClaims
+      summary: Read scoped TXT challenge history (no DNS request)
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DomainClaimList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+    post:
+      operationId: createDomainClaim
+      summary: Prepare pending exact-host TXT challenge, no DNS write or read (OWNER)
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DomainClaim'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DomainClaimInput'
+  /api/v1/projects/{id}/domain-claims/{claimId}/revoke:
+    post:
+      operationId: revokeDomainClaim
+      summary: Append immutable revocation, no DNS change (OWNER)
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ClaimId'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DomainClaim'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyRequest'
+  /api/v1/projects/{id}/scope-versions:
+    get:
+      operationId: listScopeVersions
+      summary: List immutable exact URL inventories
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScopeVersionList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+    post:
+      operationId: createScopeVersion
+      summary: Freeze pending scope and fixed synthetic quotas, no live authorization (OWNER)
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScopeVersion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScopeInput'
+  /api/v1/projects/{id}/live-readiness:
+    get:
+      operationId: getLiveReadiness
+      summary: Legacy preparation scope readiness (always ineligible; not the separately gated HTTP pilot
+        capability)
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveReadiness'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/domain-claims/{claimId}/verify:
+    post:
+      operationId: requestControlledTxtVerification
+      summary: Explicit OWNER DNS-only verification with idempotency; trusted configured resolver only
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ClaimId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationAttempt'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyRequest'
+      description: Default 403 REAL_PROOF_DISABLED; missing trusted resolver 503 REAL_PROOF_RESOLVER_UNAVAILABLE.
+        Only explicit server-configured authenticated numeric-pin DoT capability; never accepts receipt/proof
+        from client. Same scoped key and original owner replays prior receipt even while disabled; PENDING
+        replay does not query again.
+  /api/v1/projects/{id}/domain-claims/{claimId}/verification-attempts:
+    get:
+      operationId: listVerificationAttempts
+      summary: Read only attempt metadata; no TXT contents or proof promotion
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ClaimId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationAttemptList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/audit-drafts:
+    get:
+      operationId: listAuditDrafts
+      summary: Read historical preparation-only drafts
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditDraftList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+    post:
+      operationId: createAuditDraft
+      summary: Freeze current config/scope and selected rules as PREPARATION_ONLY; not consent or dispatch
+        (OWNER)
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditDraft'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAuditDraft'
+  /api/v1/projects/{id}/audit-drafts/{draftId}/revoke:
+    post:
+      operationId: revokeAuditDraft
+      summary: Revoke preparation-only draft, retain immutable history (OWNER)
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/DraftId'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditDraft'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyRequest'
+  /api/v1/projects/{id}/live-capability:
+    get:
+      operationId: getLivePilotCapability
+      summary: Read administrative capability and blockers; not domain proof or consent
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveCapability'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/domain-claims/{claimId}/controlled-proof:
+    get:
+      operationId: readControlledProof
+      summary: Read controlled proof metadata or null; no network
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ClaimId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControlledProofOrNull'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/audit-drafts/{draftId}/live-preview:
+    post:
+      operationId: previewLivePilot
+      summary: OWNER preview exact known-missing URL; no network, not consent
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/DraftId'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LivePreview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LivePreviewRequest'
+  /api/v1/projects/{id}/live-consents:
+    get:
+      operationId: listLivePilotConsents
+      summary: Read latest 100 scoped historical consents and total
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveConsentList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+    post:
+      operationId: approveLivePilotConsent
+      summary: OWNER explicitly approve immutable preview hash, no HTTP dispatch
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveConsent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiveApproveRequest'
+  /api/v1/projects/{id}/live-consents/{consentId}/revoke:
+    post:
+      operationId: revokeLivePilotConsent
+      summary: OWNER revoke consent; subsequent admission denied
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ConsentId'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveConsent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyRequest'
+  /api/v1/projects/{id}/live-runs:
+    get:
+      operationId: listLivePilotRuns
+      summary: List latest 100 scoped live runs and total
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveRunList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+    post:
+      operationId: launchLivePilot
+      summary: OWNER explicitly launch one consent-bound durable run; idempotent, no synchronous network
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveRun'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiveLaunchRequest'
+  /api/v1/projects/{id}/live-runs/{runId}:
+    get:
+      operationId: readLivePilotRun
+      summary: Read exact live run and counts
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveRun'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/live-runs/{runId}/rules:
+    get:
+      operationId: readLivePilotRules
+      summary: Read individual verdicts and execution state; unsupported rules NO_DATA
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveRuleList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/live-runs/{runId}/evidence:
+    get:
+      operationId: readLivePilotEvidence
+      summary: Read scoped verified normalized evidence metadata; no raw response body
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveEvidenceList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/live-runs/{runId}/cancel:
+    post:
+      operationId: cancelLivePilot
+      summary: OWNER cancel; no retry or further admission, in-flight packets cannot be recalled
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/RunId'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveRun'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyRequest'
 components:
   securitySchemes:
     sessionCookie:
       type: apiKey
       in: cookie
       name: JSESSIONID
-      description: Same-origin server-managed HttpOnly session cookie from form login.
-        No browser-stored bearer token.
+      description: Same-origin server-managed HttpOnly session cookie from form login. No browser-stored
+        bearer token.
   responses:
     Unauthorized:
-      description: An authenticated session is required (API must not redirect to
-        an HTML login page)
+      description: An authenticated session is required (API must not redirect to an HTML login page)
     Forbidden:
       description: Authenticated user is not authorized for this resource
     Unavailable:
       description: Catalog or service unavailable; do not return empty success
     BadRequest:
-      description: 'Invalid request or workspace header: WORKSPACE_REQUIRED, INVALID_WORKSPACE,
-        INVALID_REQUEST, INVALID_CONFIG, INVALID_PROJECT, INVALID_PLAN, INVALID_RULES,
-        INVALID_IDEMPOTENCY_KEY.'
+      description: 'Invalid request or workspace header: WORKSPACE_REQUIRED, INVALID_WORKSPACE, INVALID_REQUEST,
+        INVALID_CONFIG, INVALID_PROJECT, INVALID_PLAN, INVALID_RULES, INVALID_IDEMPOTENCY_KEY.'
       content:
         application/problem+json:
           schema:
@@ -464,6 +1178,12 @@ components:
             $ref: '#/components/schemas/Problem'
     PlanUnavailable:
       description: PLAN_SERVICE_UNAVAILABLE; storage unavailable or inconsistent.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    RateLimited:
+      description: Verification attempt rate exceeded
       content:
         application/problem+json:
           schema:
@@ -570,14 +1290,19 @@ components:
       - status
       - code
       properties:
-        status: &id015
+        status:
           type: integer
           minimum: 0
-        code: *id006
-        detail: *id006
-        title: *id006
-        type: *id006
-        instance: *id006
+        code:
+          type: string
+        detail:
+          type: string
+        title:
+          type: string
+        type:
+          type: string
+        instance:
+          type: string
     Config:
       type: object
       additionalProperties: false
@@ -590,21 +1315,20 @@ components:
       - maxPages
       - maxDepth
       properties:
-        siteUrl: &id009
+        siteUrl:
           type: string
           format: uri
           maxLength: 2048
-          description: Public HTTP(S) hostname syntax; no ownership verification or
-            fetch. No userinfo, query, fragment, nondefault port, literal IP or local
-            hostname.
-        market: &id012
+          description: Public HTTP(S) hostname syntax; no ownership verification or fetch. No userinfo,
+            query, fragment, nondefault port, literal IP or local hostname.
+        market:
           type: string
           pattern: ^[A-Z]{2}$
           description: ISO 3166-1 alpha-2.
-        language: &id013
+        language:
           type: string
           pattern: ^[a-z]{2,3}(-[A-Z]{2})?$
-        device: &id014
+        device:
           type: string
           enum:
           - DESKTOP
@@ -612,11 +1336,11 @@ components:
         timezone:
           type: string
           description: IANA time zone or UTC.
-        maxPages: &id010
+        maxPages:
           type: integer
           minimum: 1
           maximum: 10000
-        maxDepth: &id011
+        maxDepth:
           type: integer
           minimum: 0
           maximum: 20
@@ -628,10 +1352,11 @@ components:
       - name
       - role
       properties:
-        id: &id007
+        id:
           type: string
           format: uuid
-        name: *id006
+        name:
+          type: string
         role:
           type: string
           enum:
@@ -649,13 +1374,20 @@ components:
       - configVersion
       - config
       properties:
-        id: *id007
-        workspaceId: *id007
-        name: *id006
-        createdAt: &id008
+        id:
+          type: string
+          format: uuid
+        workspaceId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        createdAt:
           type: string
           format: date-time
-        configVersionId: *id007
+        configVersionId:
+          type: string
+          format: uuid
         configVersion:
           type: integer
           minimum: 1
@@ -681,7 +1413,9 @@ components:
       - expectedVersionId
       - config
       properties:
-        expectedVersionId: *id007
+        expectedVersionId:
+          type: string
+          format: uuid
         config:
           $ref: '#/components/schemas/Config'
     CreatePlan:
@@ -691,7 +1425,9 @@ components:
       - configVersionId
       - ruleIds
       properties:
-        configVersionId: *id007
+        configVersionId:
+          type: string
+          format: uuid
         ruleIds:
           type: array
           items:
@@ -701,6 +1437,15 @@ components:
           minItems: 1
           maxItems: 184
           uniqueItems: true
+        executionMode:
+          enum:
+          - PLAN_ONLY
+          - FIXTURE_ONLY
+          default: PLAN_ONLY
+        fixtureId:
+          type: string
+          minLength: 1
+          maxLength: 64
     Plan:
       type: object
       additionalProperties: false
@@ -719,8 +1464,13 @@ components:
       - moneyUnit
       - actionsNeedingApproval
       - executionMode
+      - fixture
+      - supportedRuleIds
+      - unsupportedRuleIds
       properties:
-        planId: *id007
+        planId:
+          type: string
+          format: uuid
         planHash:
           type: string
           pattern: ^[0-9a-f]{64}$
@@ -731,10 +1481,14 @@ components:
           - configVersionId
           - catalogVersionId
           properties:
-            configVersionId: *id007
+            configVersionId:
+              type: string
+              format: uuid
             catalogVersionId:
               const: 2026-12-23-v1
-        expiresAt: *id008
+        expiresAt:
+          type: string
+          format: date-time
         selected:
           type: integer
           minimum: 1
@@ -750,20 +1504,42 @@ components:
           - language
           - device
           properties:
-            siteUrl: *id009
-            maxPages: *id010
-            maxDepth: *id011
-            market: *id012
-            language: *id013
-            device: *id014
+            siteUrl:
+              type: string
+              format: uri
+              maxLength: 2048
+              description: Public HTTP(S) hostname syntax; no ownership verification or fetch. No userinfo,
+                query, fragment, nondefault port, literal IP or local hostname.
+            maxPages:
+              type: integer
+              minimum: 1
+              maximum: 10000
+            maxDepth:
+              type: integer
+              minimum: 0
+              maximum: 20
+            market:
+              type: string
+              pattern: ^[A-Z]{2}$
+              description: ISO 3166-1 alpha-2.
+            language:
+              type: string
+              pattern: ^[a-z]{2,3}(-[A-Z]{2})?$
+            device:
+              type: string
+              enum:
+              - DESKTOP
+              - MOBILE
         reuse:
           const: 0
         missingSources:
           type: array
           items:
-            const: AUDIT_EXECUTION_NOT_IMPLEMENTED
+            type: string
+            minLength: 1
           minItems: 1
-          maxItems: 1
+          maxItems: 32
+          uniqueItems: true
         newJobs:
           type: integer
           minimum: 1
@@ -776,10 +1552,35 @@ components:
           const: USD_MICROS
         actionsNeedingApproval:
           type: array
-          items: *id006
+          items:
+            type: string
           maxItems: 0
         executionMode:
-          const: PLAN_ONLY
+          enum:
+          - PLAN_ONLY
+          - FIXTURE_ONLY
+        fixture:
+          anyOf:
+          - $ref: '#/components/schemas/FixtureRef'
+          - type: 'null'
+        supportedRuleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 0
+          maxItems: 184
+          uniqueItems: true
+        unsupportedRuleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 0
+          maxItems: 184
+          uniqueItems: true
+      description: PLAN_ONLY has fixture=null and supportedRuleIds=[], FIXTURE_ONLY has pinned fixture
+        and supported/unsupported split; both zero estimated cost and no live acquisition.
     Launch:
       type: object
       additionalProperties: false
@@ -787,7 +1588,9 @@ components:
       - planId
       - planHash
       properties:
-        planId: *id007
+        planId:
+          type: string
+          format: uuid
         planHash:
           type: string
           pattern: ^[0-9a-f]{64}$
@@ -808,18 +1611,29 @@ components:
       - informative
       - coverage
       - quality
+      - fixture
+      - supportedRuleIds
+      - unsupportedRuleIds
       properties:
-        runId: *id007
-        projectId: *id007
-        status:
+        runId:
           type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        status:
           enum:
           - QUEUED
           - RUNNING
+          - COMPLETED
           - COMPLETED_PARTIAL
           - CANCELLED
-        createdAt: *id008
-        configVersionId: *id007
+        createdAt:
+          type: string
+          format: date-time
+        configVersionId:
+          type: string
+          format: uuid
         catalogVersionId:
           const: 2026-12-23-v1
         selected:
@@ -837,12 +1651,24 @@ components:
           - SKIPPED
           - CANCELLED
           properties:
-            QUEUED: *id015
-            RUNNING: *id015
-            COMPLETED: *id015
-            ERROR: *id015
-            SKIPPED: *id015
-            CANCELLED: *id015
+            QUEUED:
+              type: integer
+              minimum: 0
+            RUNNING:
+              type: integer
+              minimum: 0
+            COMPLETED:
+              type: integer
+              minimum: 0
+            ERROR:
+              type: integer
+              minimum: 0
+            SKIPPED:
+              type: integer
+              minimum: 0
+            CANCELLED:
+              type: integer
+              minimum: 0
         verdictCounts:
           type: object
           additionalProperties: false
@@ -854,16 +1680,32 @@ components:
           - NOT_APPLICABLE
           - MANUAL_REVIEW
           properties:
-            PASS: *id015
-            FAIL: *id015
-            PARTIAL: *id015
-            NO_DATA: *id015
-            NOT_APPLICABLE: *id015
-            MANUAL_REVIEW: *id015
+            PASS:
+              type: integer
+              minimum: 0
+            FAIL:
+              type: integer
+              minimum: 0
+            PARTIAL:
+              type: integer
+              minimum: 0
+            NO_DATA:
+              type: integer
+              minimum: 0
+            NOT_APPLICABLE:
+              type: integer
+              minimum: 0
+            MANUAL_REVIEW:
+              type: integer
+              minimum: 0
         executionMode:
-          const: PLAN_ONLY
+          enum:
+          - PLAN_ONLY
+          - FIXTURE_ONLY
         informative:
-          const: 0
+          type: integer
+          minimum: 0
+          maximum: 184
         coverage:
           type: object
           additionalProperties: false
@@ -873,15 +1715,48 @@ components:
           - value
           properties:
             numerator:
-              const: 0
+              type: integer
+              minimum: 0
+              maximum: 184
             denominator:
               type: integer
-              minimum: 1
+              minimum: 0
               maximum: 184
             value:
-              const: 0
+              anyOf:
+              - type: number
+                minimum: 0
+                maximum: 1
+              - type: 'null'
         quality:
-          type: 'null'
+          anyOf:
+          - type: number
+            minimum: 0
+            maximum: 1
+          - type: 'null'
+        fixture:
+          anyOf:
+          - $ref: '#/components/schemas/FixtureRef'
+          - type: 'null'
+        supportedRuleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 0
+          maxItems: 184
+          uniqueItems: true
+        unsupportedRuleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 0
+          maxItems: 184
+          uniqueItems: true
+      description: PLAN_ONLY has NO_DATA only and quality=null. FIXTURE_ONLY reports synthetic evidence
+        only. Informative is complete PASS+FAIL; coverage=informative/eligible, quality=completePASS/informative,
+        zero denominator=null.
     RuleState:
       type: object
       additionalProperties: false
@@ -890,24 +1765,62 @@ components:
       - status
       - verdict
       - reason
+      - complete
+      - reasonCodes
+      - evidenceIds
+      - missingSources
       properties:
-        ruleId: *id006
-        status:
+        ruleId:
           type: string
+          pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+        status:
           enum:
           - QUEUED
           - RUNNING
+          - COMPLETED
+          - ERROR
           - SKIPPED
           - CANCELLED
         verdict:
           enum:
           - null
+          - PASS
+          - FAIL
+          - PARTIAL
           - NO_DATA
         reason:
-          enum:
-          - null
-          - AUDIT_EXECUTION_NOT_IMPLEMENTED
-          - RUN_CANCELLED
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+        complete:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        reasonCodes:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          minItems: 0
+          maxItems: 32
+          uniqueItems: true
+        evidenceIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          minItems: 0
+          maxItems: 256
+          uniqueItems: true
+        missingSources:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          minItems: 0
+          maxItems: 32
+          uniqueItems: true
     WorkspaceList:
       type: object
       additionalProperties: false
@@ -920,7 +1833,9 @@ components:
           items:
             $ref: '#/components/schemas/Workspace'
           maxItems: 1
-        total: *id015
+        total:
+          type: integer
+          minimum: 0
     ProjectList:
       type: object
       additionalProperties: false
@@ -933,7 +1848,9 @@ components:
           items:
             $ref: '#/components/schemas/Project'
           maxItems: 100
-        total: *id015
+        total:
+          type: integer
+          minimum: 0
     RunList:
       type: object
       additionalProperties: false
@@ -946,7 +1863,9 @@ components:
           items:
             $ref: '#/components/schemas/Run'
           maxItems: 100
-        total: *id015
+        total:
+          type: integer
+          minimum: 0
     RuleStateList:
       type: object
       additionalProperties: false
@@ -959,36 +1878,1252 @@ components:
           items:
             $ref: '#/components/schemas/RuleState'
           maxItems: 184
-        total: *id015
+        total:
+          type: integer
+          minimum: 0
+    FixtureRef:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - revision
+      - sha256
+      - label
+      properties:
+        id:
+          type: string
+          minLength: 1
+        revision:
+          type: string
+          minLength: 1
+        sha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        label:
+          type: string
+          minLength: 1
+    FixtureSummary:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - revision
+      - sha256
+      - label
+      - supportedRuleIds
+      properties:
+        id:
+          type: string
+          minLength: 1
+        revision:
+          type: string
+          minLength: 1
+        sha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        label:
+          type: string
+          minLength: 1
+        supportedRuleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 0
+          maxItems: 184
+          uniqueItems: true
+    FixtureList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FixtureSummary'
+          minItems: 0
+          maxItems: 1
+        total:
+          type: integer
+          minimum: 0
+    EvidenceState:
+      type: object
+      additionalProperties: false
+      required:
+      - evidenceId
+      - ruleId
+      - probeId
+      - source
+      - observedAt
+      - fetchedAt
+      - artifactSha256
+      - artifactType
+      - artifactBytes
+      - normalizerRevision
+      properties:
+        evidenceId:
+          type: string
+          format: uuid
+        ruleId:
+          type: string
+          pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+        probeId:
+          type: string
+          format: uuid
+        source:
+          enum:
+          - FIXTURE_HTTP
+          - FIXTURE_TLS
+        observedAt:
+          type: string
+          format: date-time
+        fetchedAt:
+          type: string
+          format: date-time
+        artifactSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        artifactType:
+          enum:
+          - JSON
+          - TEXT
+          - HTML
+          - XML
+          - BINARY
+          - X509
+        artifactBytes:
+          type: integer
+          minimum: 0
+          maximum: 4194304
+        normalizerRevision:
+          type: string
+          minLength: 1
+    EvidenceList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/EvidenceState'
+          minItems: 0
+          maxItems: 47104
+        total:
+          type: integer
+          minimum: 0
+    DomainClaimInput:
+      type: object
+      additionalProperties: false
+      required:
+      - host
+      properties:
+        host:
+          type: string
+          minLength: 3
+          maxLength: 239
+    DomainClaim:
+      type: object
+      additionalProperties: false
+      required:
+      - claimId
+      - host
+      - method
+      - challengeName
+      - challengeValue
+      - status
+      - createdAt
+      - expiresAt
+      - proofId
+      - productionEligible
+      properties:
+        claimId:
+          type: string
+          format: uuid
+        host:
+          type: string
+          maxLength: 239
+        method:
+          const: DNS_TXT
+        challengeName:
+          type: string
+          maxLength: 253
+        challengeValue:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+        status:
+          enum:
+          - PENDING
+          - VERIFIED_FIXTURE
+          - EXPIRED
+          - REVOKED
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        proofId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        productionEligible:
+          const: false
+    DomainClaimList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DomainClaim'
+          minItems: 0
+          maxItems: 100
+        total:
+          type: integer
+          minimum: 0
+    ScopeInput:
+      type: object
+      additionalProperties: false
+      required:
+      - targets
+      properties:
+        targets:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - url
+            - claimId
+            properties:
+              url:
+                type: string
+                format: uri
+                description: Exact canonical HTTP(S) URL; no query/fragment/userinfo/IP/dot segments
+              claimId:
+                type: string
+                format: uuid
+          minItems: 1
+          maxItems: 100
+    ScopeTarget:
+      type: object
+      additionalProperties: false
+      required:
+      - url
+      - claimId
+      - proofId
+      properties:
+        url:
+          type: string
+          format: uri
+        claimId:
+          type: string
+          format: uuid
+        proofId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+    ScopeLimits:
+      type: object
+      additionalProperties: false
+      required:
+      - maxRequests
+      - maxDnsQueries
+      - maxBodyBytes
+      - maxHeaderBytes
+      - maxRedirects
+      - maxConcurrency
+      - totalTimeoutMs
+      properties:
+        maxRequests:
+          const: 10
+        maxDnsQueries:
+          const: 10
+        maxBodyBytes:
+          const: 1048576
+        maxHeaderBytes:
+          const: 32768
+        maxRedirects:
+          const: 3
+        maxConcurrency:
+          const: 1
+        totalTimeoutMs:
+          const: 30000
+    ScopeVersion:
+      type: object
+      additionalProperties: false
+      required:
+      - scopeVersionId
+      - version
+      - canonicalPolicyRevision
+      - scopeSha256
+      - quotaPolicyRevision
+      - limits
+      - targets
+      - createdAt
+      - productionEligible
+      properties:
+        scopeVersionId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        canonicalPolicyRevision:
+          const: scope-url-v1
+        scopeSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        quotaPolicyRevision:
+          const: s2a-fixed-v1
+        limits:
+          $ref: '#/components/schemas/ScopeLimits'
+        targets:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScopeTarget'
+          minItems: 1
+          maxItems: 100
+        createdAt:
+          type: string
+          format: date-time
+        productionEligible:
+          const: false
+    ScopeVersionList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScopeVersion'
+          minItems: 0
+          maxItems: 1000
+        total:
+          type: integer
+          minimum: 0
+    LiveReadiness:
+      type: object
+      additionalProperties: false
+      required:
+      - eligible
+      - proofMode
+      - scopeVersionId
+      - quotaPolicyRevision
+      - blockers
+      properties:
+        eligible:
+          const: false
+        proofMode:
+          enum:
+          - UNVERIFIED
+          - FIXTURE_ONLY
+        scopeVersionId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        quotaPolicyRevision:
+          anyOf:
+          - const: s2a-fixed-v1
+          - type: 'null'
+        blockers:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          minItems: 2
+          maxItems: 16
+          uniqueItems: true
+    EmptyRequest:
+      type: object
+      additionalProperties: false
+      required: []
+      properties: {}
+    VerificationAttempt:
+      type: object
+      additionalProperties: false
+      required:
+      - attemptId
+      - claimId
+      - source
+      - question
+      - requestedAt
+      - deadlineAt
+      - status
+      - decision
+      - observedAt
+      - responseSha256
+      - productionEligible
+      properties:
+        attemptId:
+          type: string
+          format: uuid
+        claimId:
+          type: string
+          format: uuid
+        source:
+          enum:
+          - FIXTURE_ONLY
+          - CONTROLLED_DNS_TXT
+        question:
+          type: string
+          maxLength: 254
+        requestedAt:
+          type: string
+          format: date-time
+        deadlineAt:
+          type: string
+          format: date-time
+        status:
+          enum:
+          - PENDING
+          - COMPLETED
+        decision:
+          enum:
+          - null
+          - MATCHED_FIXTURE
+          - MATCHED_CONTROLLED
+          - NO_MATCH
+          - AMBIGUOUS
+          - INCOMPLETE
+          - NXDOMAIN
+          - TRANSIENT
+          - STALE
+          - REVOKED
+          - INVALID_RECEIPT
+        observedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        responseSha256:
+          anyOf:
+          - type: string
+            pattern: ^[0-9a-f]{64}$
+          - type: 'null'
+        productionEligible:
+          const: false
+    VerificationAttemptList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/VerificationAttempt'
+          minItems: 0
+          maxItems: 1000
+        total:
+          type: integer
+          minimum: 0
+    CreateAuditDraft:
+      type: object
+      additionalProperties: false
+      required:
+      - scopeVersionId
+      - configVersionId
+      - ruleIds
+      properties:
+        scopeVersionId:
+          type: string
+          format: uuid
+        configVersionId:
+          type: string
+          format: uuid
+        ruleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 1
+          maxItems: 184
+          uniqueItems: true
+    AuditDraft:
+      type: object
+      additionalProperties: false
+      required:
+      - draftId
+      - scopeVersionId
+      - scopeSha256
+      - configVersionId
+      - catalogVersionId
+      - ruleIds
+      - mode
+      - status
+      - draftSha256
+      - createdAt
+      - expiresAt
+      - limits
+      - estimatedMaxCost
+      - currency
+      - productionEligible
+      properties:
+        draftId:
+          type: string
+          format: uuid
+        scopeVersionId:
+          type: string
+          format: uuid
+        scopeSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        configVersionId:
+          type: string
+          format: uuid
+        catalogVersionId:
+          const: 2026-12-23-v1
+        ruleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 1
+          maxItems: 184
+          uniqueItems: true
+        mode:
+          const: PREPARATION_ONLY
+        status:
+          enum:
+          - PREPARED
+          - EXPIRED
+          - REVOKED
+        draftSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        limits:
+          $ref: '#/components/schemas/ScopeLimits'
+        estimatedMaxCost:
+          const: 0
+        currency:
+          const: USD
+        productionEligible:
+          const: false
+    AuditDraftList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditDraft'
+          minItems: 0
+          maxItems: 1000
+        total:
+          type: integer
+          minimum: 0
+    LiveCapability:
+      type: object
+      additionalProperties: false
+      required:
+      - dnsVerificationAvailable
+      - liveHttpAvailable
+      - blockers
+      - supportedRuleIds
+      properties:
+        dnsVerificationAvailable:
+          type: boolean
+        liveHttpAvailable:
+          type: boolean
+        blockers:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          minItems: 0
+          maxItems: 32
+          uniqueItems: true
+        supportedRuleIds:
+          const:
+          - M-08
+    ControlledProof:
+      type: object
+      additionalProperties: false
+      required:
+      - attemptId
+      - observedAt
+      - validUntil
+      - source
+      - receiptSha256
+      - status
+      - productionEligible
+      properties:
+        attemptId:
+          type: string
+          format: uuid
+        observedAt:
+          type: string
+          format: date-time
+        validUntil:
+          type: string
+          format: date-time
+        source:
+          const: CONTROLLED_DNS_TXT
+        receiptSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        status:
+          enum:
+          - VERIFIED
+          - EXPIRED
+          - REVOKED
+        productionEligible:
+          const: false
+    ControlledProofOrNull:
+      anyOf:
+      - $ref: '#/components/schemas/ControlledProof'
+      - type: 'null'
+    LivePreviewRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - missingUrl
+      - confirmKnownMissing
+      properties:
+        missingUrl:
+          type: string
+          format: uri
+        confirmKnownMissing:
+          const: true
+    LiveProofBinding:
+      type: object
+      additionalProperties: false
+      required:
+      - claimId
+      - attemptId
+      - validUntil
+      - receiptSha256
+      properties:
+        claimId:
+          type: string
+          format: uuid
+        attemptId:
+          type: string
+          format: uuid
+        validUntil:
+          type: string
+          format: date-time
+        receiptSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+    LivePilotLimits:
+      type: object
+      additionalProperties: false
+      required:
+      - maxRequests
+      - maxDnsQueries
+      - maxBodyBytes
+      - maxHeaderBytes
+      - maxRedirects
+      - maxConcurrency
+      - totalTimeoutMs
+      properties:
+        maxRequests:
+          const: 32
+        maxDnsQueries:
+          const: 64
+        maxBodyBytes:
+          const: 4194304
+        maxHeaderBytes:
+          const: 32768
+        maxRedirects:
+          const: 3
+        maxConcurrency:
+          const: 1
+        totalTimeoutMs:
+          const: 120000
+    LivePreview:
+      type: object
+      additionalProperties: false
+      required:
+      - previewId
+      - previewSha256
+      - draftId
+      - scopeVersionId
+      - scopeSha256
+      - configVersionId
+      - catalogVersionId
+      - ruleIds
+      - supportedRuleIds
+      - unsupportedRuleIds
+      - targets
+      - missingUrl
+      - proofs
+      - limits
+      - expectedMaxRequests
+      - expectedMaxDnsQueries
+      - expiresAt
+      - eligible
+      - blockers
+      - estimatedMaxCost
+      - currency
+      properties:
+        previewId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        previewSha256:
+          anyOf:
+          - type: string
+            pattern: ^[0-9a-f]{64}$
+          - type: 'null'
+        draftId:
+          type: string
+          format: uuid
+        scopeVersionId:
+          type: string
+          format: uuid
+        scopeSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        configVersionId:
+          type: string
+          format: uuid
+        catalogVersionId:
+          type: string
+          minLength: 1
+        ruleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 0
+          maxItems: 184
+          uniqueItems: true
+        supportedRuleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 0
+          maxItems: 184
+          uniqueItems: true
+        unsupportedRuleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 0
+          maxItems: 184
+          uniqueItems: true
+        targets:
+          type: array
+          items:
+            type: string
+            format: uri
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+        missingUrl:
+          type: string
+          format: uri
+        proofs:
+          type: array
+          items:
+            $ref: '#/components/schemas/LiveProofBinding'
+          minItems: 0
+          maxItems: 100
+        limits:
+          $ref: '#/components/schemas/LivePilotLimits'
+        expectedMaxRequests:
+          const: 1
+        expectedMaxDnsQueries:
+          const: 2
+        expiresAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        eligible:
+          type: boolean
+        blockers:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          minItems: 0
+          maxItems: 32
+          uniqueItems: true
+        estimatedMaxCost:
+          const: 0
+        currency:
+          const: USD
+      description: Ineligible preview has null ID/hash/expiry, nonempty blockers, no persisted authorization.
+        Eligible preview freezes exact known-missing URL, proof references, scope, config, catalog and
+        all selected rules. Only M-08 supported; effective dispatch max one exact GET, no redirects, two
+        physical DNS questions, ≤1MiB body. Larger limits are frozen policy ceilings, not authority to
+        expand the pilot.
+    LiveApproveRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - previewId
+      - previewSha256
+      properties:
+        previewId:
+          type: string
+          format: uuid
+        previewSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+    LiveConsent:
+      type: object
+      additionalProperties: false
+      required:
+      - consentId
+      - consentSha256
+      - previewId
+      - expiresAt
+      - status
+      properties:
+        consentId:
+          type: string
+          format: uuid
+        consentSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        previewId:
+          type: string
+          format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+        status:
+          enum:
+          - APPROVED
+          - EXPIRED
+          - REVOKED
+    LiveLaunchRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - consentId
+      - consentSha256
+      properties:
+        consentId:
+          type: string
+          format: uuid
+        consentSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+    LiveRun:
+      type: object
+      additionalProperties: false
+      required:
+      - runId
+      - projectId
+      - status
+      - createdAt
+      - configVersionId
+      - catalogVersionId
+      - selected
+      - executionCounts
+      - verdictCounts
+      - informative
+      - coverage
+      - quality
+      - supportedRuleIds
+      - unsupportedRuleIds
+      - executionMode
+      - consentId
+      - previewId
+      - scopeVersionId
+      properties:
+        runId:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        status:
+          enum:
+          - QUEUED
+          - RUNNING
+          - COMPLETED
+          - COMPLETED_PARTIAL
+          - CANCELLED
+        createdAt:
+          type: string
+          format: date-time
+        configVersionId:
+          type: string
+          format: uuid
+        catalogVersionId:
+          const: 2026-12-23-v1
+        selected:
+          type: integer
+          minimum: 1
+          maximum: 184
+        executionCounts:
+          type: object
+          additionalProperties: false
+          required:
+          - QUEUED
+          - RUNNING
+          - COMPLETED
+          - ERROR
+          - SKIPPED
+          - CANCELLED
+          properties:
+            QUEUED:
+              type: integer
+              minimum: 0
+            RUNNING:
+              type: integer
+              minimum: 0
+            COMPLETED:
+              type: integer
+              minimum: 0
+            ERROR:
+              type: integer
+              minimum: 0
+            SKIPPED:
+              type: integer
+              minimum: 0
+            CANCELLED:
+              type: integer
+              minimum: 0
+        verdictCounts:
+          type: object
+          additionalProperties: false
+          required:
+          - PASS
+          - FAIL
+          - PARTIAL
+          - NO_DATA
+          - NOT_APPLICABLE
+          - MANUAL_REVIEW
+          properties:
+            PASS:
+              type: integer
+              minimum: 0
+            FAIL:
+              type: integer
+              minimum: 0
+            PARTIAL:
+              type: integer
+              minimum: 0
+            NO_DATA:
+              type: integer
+              minimum: 0
+            NOT_APPLICABLE:
+              type: integer
+              minimum: 0
+            MANUAL_REVIEW:
+              type: integer
+              minimum: 0
+        informative:
+          type: integer
+          minimum: 0
+          maximum: 184
+        coverage:
+          type: object
+          additionalProperties: false
+          required:
+          - numerator
+          - denominator
+          - value
+          properties:
+            numerator:
+              type: integer
+              minimum: 0
+              maximum: 184
+            denominator:
+              type: integer
+              minimum: 0
+              maximum: 184
+            value:
+              anyOf:
+              - type: number
+                minimum: 0
+                maximum: 1
+              - type: 'null'
+        quality:
+          anyOf:
+          - type: number
+            minimum: 0
+            maximum: 1
+          - type: 'null'
+        supportedRuleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 0
+          maxItems: 184
+          uniqueItems: true
+        unsupportedRuleIds:
+          type: array
+          items:
+            type: string
+            pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+          minItems: 0
+          maxItems: 184
+          uniqueItems: true
+        executionMode:
+          const: LIVE_HTTP_ONLY
+        consentId:
+          type: string
+          format: uuid
+        previewId:
+          type: string
+          format: uuid
+        scopeVersionId:
+          type: string
+          format: uuid
+      description: Separate live graph. All selected rules other than M-08 are SKIPPED/NO_DATA; no fabricated
+        verdicts. Only complete PASS+FAIL are informative. Historical read is allowed independently of
+        authorization to dispatch.
+    LiveRunList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LiveRun'
+          minItems: 0
+          maxItems: 100
+        total:
+          type: integer
+          minimum: 0
+    LiveRuleState:
+      type: object
+      additionalProperties: false
+      required:
+      - ruleId
+      - status
+      - verdict
+      - reason
+      - complete
+      - reasonCodes
+      - evidenceIds
+      - missingSources
+      properties:
+        ruleId:
+          type: string
+          pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+        status:
+          enum:
+          - QUEUED
+          - RUNNING
+          - COMPLETED
+          - ERROR
+          - SKIPPED
+          - CANCELLED
+        verdict:
+          enum:
+          - null
+          - PASS
+          - FAIL
+          - PARTIAL
+          - NO_DATA
+        reason:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+        complete:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        reasonCodes:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          minItems: 0
+          maxItems: 32
+          uniqueItems: true
+        evidenceIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          minItems: 0
+          maxItems: 256
+          uniqueItems: true
+        missingSources:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          minItems: 0
+          maxItems: 32
+          uniqueItems: true
+    LiveRuleList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LiveRuleState'
+          minItems: 0
+          maxItems: 184
+        total:
+          type: integer
+          minimum: 0
+    LiveEvidence:
+      type: object
+      additionalProperties: false
+      required:
+      - evidenceId
+      - ruleId
+      - source
+      - observedAt
+      - fetchedAt
+      - artifactSha256
+      - artifactType
+      - artifactBytes
+      - normalizerRevision
+      properties:
+        evidenceId:
+          type: string
+          format: uuid
+        ruleId:
+          type: string
+          pattern: ^[MFSNAX]-[A-Z]?[0-9]+[a-z]?$
+        source:
+          const: HTTP
+        observedAt:
+          type: string
+          format: date-time
+        fetchedAt:
+          type: string
+          format: date-time
+        artifactSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        artifactType:
+          const: JSON
+        artifactBytes:
+          type: integer
+          minimum: 0
+          maximum: 4194304
+        normalizerRevision:
+          const: http-live-m08-v1
+    LiveEvidenceList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LiveEvidence'
+          minItems: 0
+          maxItems: 1
+        total:
+          type: integer
+          minimum: 0
+    LiveConsentList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LiveConsent'
+          minItems: 0
+          maxItems: 100
+        total:
+          type: integer
+          minimum: 0
   parameters:
     WorkspaceId:
       name: X-Workspace-Id
       in: header
       required: true
       description: Workspace selection. Server separately checks membership.
-      schema: *id007
+      schema:
+        type: string
+        format: uuid
     Csrf:
       name: X-CSRF-TOKEN
       in: header
       required: true
       description: Session CSRF token from GET /api/v1/csrf.
-      schema: *id006
+      schema:
+        type: string
     ProjectId:
       name: id
       in: path
       required: true
-      schema: *id007
+      schema:
+        type: string
+        format: uuid
     RunId:
       name: runId
       in: path
       required: true
-      schema: *id007
+      schema:
+        type: string
+        format: uuid
     IdempotencyKey:
       name: Idempotency-Key
       in: header
       required: true
-      description: Unique within workspace+project launch; same request replays initial
-        response.
+      description: Unique within workspace+project launch; same request replays initial response.
       schema:
         type: string
-        pattern: ^[!-~]{16,128}$
+        pattern: ^[A-Za-z0-9._:-]{16,128}$
+    ClaimId:
+      name: claimId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    DraftId:
+      name: draftId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ConsentId:
+      name: consentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
