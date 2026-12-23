@@ -10,13 +10,15 @@ import java.util.Arrays;
 final class OwnershipVerificationGate {
     private final boolean enabled;
     private final boolean testProfile;
-    @Autowired OwnershipVerificationGate(Environment env){
-        this(env.getProperty("ADOPS_REAL_PROOF_ENABLED",Boolean.class,false),env.getActiveProfiles());
+    OwnershipVerificationGate(Environment env){this(env,null);}
+    @Autowired OwnershipVerificationGate(Environment env,PilotAuthorization pilot){
+        this(env.getProperty("ADOPS_REAL_PROOF_ENABLED",Boolean.class,false),pilot!=null&&pilot.pilot(),env.getActiveProfiles());
     }
-    OwnershipVerificationGate(boolean enabled,String... profiles){
+    OwnershipVerificationGate(boolean enabled,String... profiles){this(enabled,false,profiles);}
+    private OwnershipVerificationGate(boolean enabled,boolean pilot,String... profiles){
         this.enabled=enabled;
         this.testProfile=profiles.length>0&&Arrays.stream(profiles).allMatch("test"::equals);
-        if(enabled&&(profiles.length==0||Arrays.stream(profiles).anyMatch(p->!p.equals("dev")&&!p.equals("test"))))
+        if(enabled&&!pilot&&(profiles.length==0||Arrays.stream(profiles).anyMatch(p->!p.equals("dev")&&!p.equals("test"))))
             throw new IllegalStateException("S2c real-proof seam is dev/test only");
     }
     boolean enabled(){return enabled;}

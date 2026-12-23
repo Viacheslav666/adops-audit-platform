@@ -42,7 +42,8 @@ public final class ElmoWorkflowTlsLab implements AutoCloseable {
             peer.getOutputStream().write(body);peer.getOutputStream().flush();
         }return List.copyOf(requests);});
     }
-    public ElmoPinnedHttp11 adapter(ElmoPinnedHttp11.Config config){
+    public ElmoPinnedHttp11 adapter(ElmoPinnedHttp11.Config config){return adapter(config,()->{});}
+    public ElmoPinnedHttp11 adapter(ElmoPinnedHttp11.Config config,Runnable hook){
         return new ElmoPinnedHttp11(config,()->new Socket(Proxy.NO_PROXY){
             InetSocketAddress requested;
             @Override public void connect(SocketAddress endpoint,int timeout)throws IOException{
@@ -51,7 +52,7 @@ public final class ElmoWorkflowTlsLab implements AutoCloseable {
             }
             @Override public InetAddress getInetAddress(){return requested==null?super.getInetAddress():requested.getAddress();}
             @Override public int getPort(){return requested==null?super.getPort():requested.getPort();}
-        },trust.getSocketFactory());
+        },trust.getSocketFactory(),hook);
     }
     public int dials(){return dials.get();}
     public List<String> requests()throws Exception{return observed.get(10,TimeUnit.SECONDS);}

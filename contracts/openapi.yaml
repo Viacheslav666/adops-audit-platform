@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: AdOps Audit Platform
-  version: 0.14.0-s6b
-  description: Dev/test form-login and explicit staging-only OIDC. PLAN_ONLY default; controlled synthetic/live/provider
-    pilots only in dev/test. Read-only S4c dashboard, local S6a/S6b stored import evaluation and owner-uploaded
-    unverified GSC PAGE CSV (explicit v2 offline evidence only). Staging new provider/network disabled, local offline imports allowed. No
+  version: 0.15.0-s5b
+  description: Dev/test form-login and explicit staging-only OIDC. PLAN_ONLY default; synthetic pilots only in dev/test, and controlled live/provider execution only in dev/test or individually approved S5b staging pilot.
+    Read-only S4c dashboard, local S6a/S6b stored import evaluation and owner-uploaded
+    unverified GSC PAGE CSV (explicit v2 offline evidence only). Ordinary staging new provider/network disabled, local offline imports allowed; S5b requires separate exact expiring admin policy, current OWNER and per-feature concrete binding. Existing API DTO/routes unchanged. No
     production deployment.
 servers:
 - url: /

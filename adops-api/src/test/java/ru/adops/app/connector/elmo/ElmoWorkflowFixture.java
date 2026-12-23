@@ -12,7 +12,10 @@ public final class ElmoWorkflowFixture{
     public static Reply response(Get g){return new Reply(200,"application/json",null,data(g.endpoint()).getBytes(),Instant.now());}
     public static Reply writeKey(Get g){return new Reply(200,"application/json",null,ME.replace("\"read\"","\"read\",\"write\"").getBytes(),Instant.now());}
     public static ReadOnlyTransport transport(Binding b,Request request,ElmoWorkflowTlsLab lab){
-        var client=lab.adapter(new ElmoPinnedHttp11.Config(b.origin(),new PublicAddress(new byte[]{10,1,2,3}),b.providerBrandId(),b.providerPromptId(),request.providerRunId()));
-        return new ElmoPinnedTransport(b,request,(w,p,c,r,t)->"elmo_fixture-123".toCharArray(),client::get,Clock.systemUTC());
+        return transport(b,request,lab,()->{},(w,p,c,r,t)->"elmo_fixture-123".toCharArray());
+    }
+    public static ReadOnlyTransport transport(Binding b,Request request,ElmoWorkflowTlsLab lab,Runnable hook,ElmoPinnedTransport.SecretProvider secrets){
+        var client=lab.adapter(new ElmoPinnedHttp11.Config(b.origin(),new PublicAddress(new byte[]{10,1,2,3}),b.providerBrandId(),b.providerPromptId(),request.providerRunId()),hook);
+        return new ElmoPinnedTransport(b,request,secrets,client::get,Clock.systemUTC());
     }
 }

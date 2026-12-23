@@ -45,7 +45,7 @@ class OwnershipService {
         if(TransactionSynchronizationManager.isActualTransactionActive())throw new IllegalStateException("Ownership operations require independent transactions");
         authTx.executeWithoutResult(s->access.authorize(ws,p,actor,write));
     }
-    private void setupEnabled(UUID ws){if(!setupGate.enabled(ws))throw new PlanOnlyProblem(HttpStatus.FORBIDDEN,"SCOPE_SETUP_DISABLED","Offline scope setup disabled");}
+    private void setupEnabled(UUID ws,UUID p,String actor){setupGate.require(ws,p,actor);}
     private static String key(String s){
         if(s==null||!s.matches("[A-Za-z0-9._:-]{16,128}"))throw PlanOnlyProblem.bad("INVALID_IDEMPOTENCY_KEY","Idempotency-Key required (16–128 ASCII)");
         return s;
@@ -65,19 +65,24 @@ class OwnershipService {
             }
         }
         if(!verificationGate.enabled())throw new PlanOnlyProblem(HttpStatus.FORBIDDEN,"REAL_PROOF_DISABLED","Controlled ownership verification disabled");
-        setupEnabled(ws);
+        setupEnabled(ws,p,actor);
         // Only a concrete adapter created from explicit server numeric-pin/TLS config is trusted.
         // ObjectProvider remains solely for the test fixture method; arbitrary beans cannot gate this path.
-        if(liveGate==null||controlled==null||!liveGate.proofAvailable(ws))throw unavailable();
-        var resolver=liveGate.dns(ws);ResolverIdentity identity=identity(resolver);
+        if(liveGate==null||controlled==null)throw unavailable();
+        liveGate.requireProof(ws,p,actor);
+        if(!liveGate.proofAvailable(ws,p,actor))throw unavailable();
+        var resolver=liveGate.dns(ws,p,actor);ResolverIdentity identity=identity(resolver);
         if(identity==null||identity.source()!=Source.CONTROLLED_DNS_TXT)throw unavailable();
         var attempt=controlled.reserve(ws,p,claim,actor,intent,identity);
         if(attempt.replayed())return mapAttempt(attempt,controlled.recoverExpired(ws,p,claim,actor,intent).orElse(null));
-        return resolveAndFinalize(attempt,resolver,identity,true);
+        TrustedDnsTxtResolver guarded;
+        try{guarded=liveGate.proofAttempt(ws,p,actor,claim,attempt.id());}
+        catch(RuntimeException denied){return mapAttempt(attempt,controlled.finalize(attempt,null,Decision.TRANSIENT,identity));}
+        return resolveAndFinalize(attempt,guarded,identity,true);
     }
     /** Internal test-only fixture seam; deliberately absent from all controllers/routes. */
     AttemptView verifyFixtureForTest(UUID ws,UUID p,UUID claim,String actor,String idem){
-        authorize(ws,p,actor,true);setupEnabled(ws);
+        authorize(ws,p,actor,true);setupEnabled(ws,p,actor);
         if(!verificationGate.testOnlyFixtureEnabled())throw unavailable();
         var resolver=resolverProvider.getIfUnique();ResolverIdentity identity=identity(resolver);
         if(identity==null||identity.source()!=Source.FIXTURE_ONLY)throw unavailable();
@@ -128,13 +133,13 @@ class OwnershipService {
         authorize(ws,p,actor,false);return new Items<>(drafts.list(ws,p,actor).stream().map(s->mapDraft(s.draft(),s.status())).toList());
     }
     public DraftView createDraft(UUID ws,UUID p,String actor,CreateDraft body){
-        authorize(ws,p,actor,true);setupEnabled(ws);
+        authorize(ws,p,actor,true);setupEnabled(ws,p,actor);
         if(body==null||body.scopeVersionId()==null||body.configVersionId()==null)throw PlanOnlyProblem.bad("INVALID_DRAFT","Scope and config version required");
         var ids=PlanOnlyValidation.ids(body.ruleIds());
         return mapDraft(drafts.create(ws,p,actor,body.scopeVersionId(),body.configVersionId(),ids),"PREPARED");
     }
     public DraftView revokeDraft(UUID ws,UUID p,UUID id,String actor){
-        authorize(ws,p,actor,true);setupEnabled(ws);var s=drafts.revoke(ws,p,id,actor);return mapDraft(s.draft(),s.status());
+        authorize(ws,p,actor,true);if(!setupGate.pilot())setupEnabled(ws,p,actor);var s=drafts.revoke(ws,p,id,actor);return mapDraft(s.draft(),s.status());
     }
     private static AttemptView mapAttempt(TxtVerificationRepository.Attempt a,TxtVerificationRepository.Result r){
         return new AttemptView(a.id(),a.claimId(),a.source(),a.question(),a.requestedAt(),a.deadlineAt(),

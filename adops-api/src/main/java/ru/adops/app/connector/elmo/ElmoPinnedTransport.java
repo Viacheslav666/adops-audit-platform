@@ -16,8 +16,9 @@ public final class ElmoPinnedTransport implements ReadOnlyTransport,AutoCloseabl
     @FunctionalInterface interface ReadClient{ElmoPinnedHttp11.Reply get(ElmoPinnedHttp11.Route route,char[] key,int timeoutMs,int maxBytes);}
     private final Binding binding;private final Request request;private final SecretProvider secrets;private final ReadClient client;private final Clock clock;
     private final ElmoConnector verifier;private Brand brand;private byte[] keyDigest;private long started;private int calls,bytes;private boolean finished;
-    public static ElmoPinnedTransport systemTrust(Binding b,PublicAddress pin,Request request,SecretProvider secrets,Clock clock)throws GeneralSecurityException{
-        var c=ElmoPinnedHttp11.systemTrust(new ElmoPinnedHttp11.Config(b.origin(),pin,b.providerBrandId(),b.providerPromptId(),request.providerRunId()));
+    public static ElmoPinnedTransport systemTrust(Binding b,PublicAddress pin,Request request,SecretProvider secrets,Clock clock)throws GeneralSecurityException{return systemTrust(b,pin,request,secrets,clock,()->{});}
+    public static ElmoPinnedTransport systemTrust(Binding b,PublicAddress pin,Request request,SecretProvider secrets,Clock clock,Runnable beforeDial)throws GeneralSecurityException{
+        var c=ElmoPinnedHttp11.systemTrust(new ElmoPinnedHttp11.Config(b.origin(),pin,b.providerBrandId(),b.providerPromptId(),request.providerRunId()),beforeDial);
         return new ElmoPinnedTransport(b,request,secrets,c::get,clock);
     }
     ElmoPinnedTransport(Binding b,Request request,SecretProvider secrets,ReadClient client,Clock clock){

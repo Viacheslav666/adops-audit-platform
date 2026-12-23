@@ -12,17 +12,23 @@ final class AdopsRuntimeMode {
         "ADOPS_FIXTURE_ENABLED","ADOPS_SCOPE_SETUP_ENABLED","ADOPS_REAL_PROOF_ENABLED","ADOPS_LIVE_HTTP_ENABLED",
         "ADOPS_LIVE_HTTP_WORKER_ENABLED","ADOPS_LIVE_EGRESS_APPROVED","ADOPS_CRAWLSEO_ENABLED","ADOPS_CRAWLSEO_WORKER_ENABLED",
         "ADOPS_CRAWLSEO_EGRESS_APPROVED","ADOPS_CANONRY_ENABLED","ADOPS_CANONRY_WORKER_ENABLED","ADOPS_CANONRY_EGRESS_APPROVED","ADOPS_OPENSEO_ENABLED","ADOPS_OPENSEO_WORKER_ENABLED","ADOPS_OPENSEO_EGRESS_APPROVED","ADOPS_ELMO_ENABLED","ADOPS_ELMO_WORKER_ENABLED","ADOPS_ELMO_EGRESS_APPROVED");
-    private final boolean staging,lab,planWorkerEnabled;
+    private final boolean staging,lab,planWorkerEnabled,pilot;
+    private final PilotPolicy policy;
     private final List<UUID> workspaces;
     private final String issuer,clientId,clientSecret,publicBase;
     AdopsRuntimeMode(Environment env){
         var profiles=Set.copyOf(Arrays.asList(env.getActiveProfiles()));
         if(profiles.isEmpty())throw bad("Explicit dev/test or staging profile required");
-        staging=profiles.contains("staging");lab=profiles.contains("oidc-local-lab");planWorkerEnabled=env.getProperty("ADOPS_PLAN_WORKER_ENABLED",Boolean.class,!staging);
+        staging=profiles.contains("staging");lab=profiles.contains("oidc-local-lab");pilot=profiles.contains("pilot-egress");
+        boolean pilotFlag=env.getProperty("ADOPS_PILOT_EGRESS_ENABLED",Boolean.class,false);
+        String policyFile=env.getProperty("ADOPS_PILOT_POLICY_FILE","");
+        if(pilot!=pilotFlag||pilot!=!policyFile.isBlank()||pilot&&!staging)throw bad("Explicit pilot profile, flag and read-only policy required together");
+        planWorkerEnabled=env.getProperty("ADOPS_PLAN_WORKER_ENABLED",Boolean.class,!staging);
         if(staging){
-            if(!profiles.equals(lab?Set.of("staging","oidc-local-lab"):Set.of("staging")))throw bad("Mixed/unsupported staging profiles");
+            var expected=new HashSet<String>();expected.add("staging");if(lab)expected.add("oidc-local-lab");if(pilot)expected.add("pilot-egress");
+            if(!profiles.equals(expected))throw bad("Mixed/unsupported staging profiles");
             for(String key:List.of("ADOPS_DEV_USERNAME","ADOPS_DEV_PASSWORD","ADOPS_DEV_ROLE"))if(env.containsProperty(key))throw bad("Dev credentials forbidden in staging");
-            for(String key:ACTIVE_EXTERNAL)if(env.getProperty(key,Boolean.class,false))throw bad("External and fixture execution forbidden in staging");
+            for(String key:ACTIVE_EXTERNAL)if((!pilot||key.equals("ADOPS_FIXTURE_ENABLED"))&&env.getProperty(key,Boolean.class,false))throw bad("External and fixture execution forbidden in staging");
             if(env.getProperty("spring.flyway.enabled",Boolean.class,true))throw bad("Runtime Flyway disabled in staging");
             if(env.getProperty("server.servlet.session.cookie.secure",Boolean.class,!lab)==lab||
                 !env.getProperty("server.servlet.session.cookie.http-only",Boolean.class,true)||
@@ -33,6 +39,8 @@ final class AdopsRuntimeMode {
                 throw bad("Unsafe staging session or forwarded-header configuration");
             if(!"adops_runtime".equals(env.getProperty("spring.datasource.username","")))throw bad("Dedicated runtime DB identity required");
             workspaces=parse(env.getProperty("ADOPS_STAGING_WORKSPACE_IDS",""));
+            policy=pilot?PilotPolicy.load(policyFile,workspaces,java.time.Instant.now()):null;
+            if(pilot)for(String provider:List.of("CRAWLSEO","CANONRY","OPENSEO","ELMO"))if(env.containsProperty("ADOPS_"+provider+"_API_KEY"))throw bad("Pilot credentials must be file-backed");
             issuer=required(env,"ADOPS_OIDC_ISSUER_URI",2048);clientId=required(env,"ADOPS_OIDC_CLIENT_ID",256);clientSecret=required(env,"ADOPS_OIDC_CLIENT_SECRET",4096);
             URI issuerUri=endpoint(issuer,lab,false);
             URI base=endpoint(required(env,"ADOPS_PUBLIC_BASE_URL",2048),lab,true);
@@ -40,10 +48,10 @@ final class AdopsRuntimeMode {
             if(lab&&(!issuerUri.getHost().equals("127.0.0.1")||!base.getHost().equals("127.0.0.1")))throw bad("Local lab requires loopback issuer and public base");
         }else{
             if(profiles.stream().anyMatch(x->!x.equals("dev")&&!x.equals("test")))throw bad("Unsupported authentication profile");
-            workspaces=List.of();issuer=null;clientId=null;clientSecret=null;publicBase=null;
+            workspaces=List.of();policy=null;issuer=null;clientId=null;clientSecret=null;publicBase=null;
         }
     }
-    boolean staging(){return staging;}boolean lab(){return lab;}boolean planWorkerEnabled(){return planWorkerEnabled;}List<UUID> workspaces(){return workspaces;}
+    boolean staging(){return staging;}boolean pilot(){return pilot;}PilotPolicy policy(){return policy;}boolean lab(){return lab;}boolean planWorkerEnabled(){return planWorkerEnabled;}List<UUID> workspaces(){return workspaces;}
     boolean allows(UUID id){return !staging||workspaces.contains(id);}
     String issuer(){return issuer;}String clientId(){return clientId;}String clientSecret(){return clientSecret;}
     String callback(){return publicBase+"/login/oauth2/code/adops";}

@@ -20,6 +20,7 @@ public final class CrawlSeoPinnedHttp11 {
     private final Config config;
     private final SocketProvider sockets;
     private final SSLSocketFactory tlsFactory;
+    private final Runnable beforeDial;
     @FunctionalInterface interface SocketProvider { Socket open() throws IOException; }
     public record Config(URI origin,PublicAddress pin,String siteId){
         public Config {
@@ -40,15 +41,18 @@ public final class CrawlSeoPinnedHttp11 {
         @Override public String toString(){return "ProviderReply[status="+status+"]";}
     }
     /** Stock trust, administrator-managed truststore, no client key material or online issuer retrieval. */
-    public static CrawlSeoPinnedHttp11 systemTrust(Config config)throws GeneralSecurityException{
+    public static CrawlSeoPinnedHttp11 systemTrust(Config config)throws GeneralSecurityException{return systemTrust(config,()->{});}
+    /** Server-owned pilot pre-dial authorization callback. */
+    public static CrawlSeoPinnedHttp11 systemTrust(Config config,Runnable beforeDial)throws GeneralSecurityException{
         requireOfflineTrust();
         TrustManagerFactory tm=TrustManagerFactory.getInstance("PKIX","SunJSSE");tm.init((KeyStore)null);
         SSLContext ssl=SSLContext.getInstance("TLS","SunJSSE");ssl.init(new KeyManager[0],tm.getTrustManagers(),new SecureRandom());
-        return new CrawlSeoPinnedHttp11(config,()->new Socket(Proxy.NO_PROXY),ssl.getSocketFactory());
+        return new CrawlSeoPinnedHttp11(config,()->new Socket(Proxy.NO_PROXY),ssl.getSocketFactory(),beforeDial);
     }
     // Test-only seam: actual loopback TLS with mapped logical admin pin, never a production option.
-    CrawlSeoPinnedHttp11(Config config,SocketProvider sockets,SSLSocketFactory tlsFactory){
-        this.config=Objects.requireNonNull(config);this.sockets=Objects.requireNonNull(sockets);this.tlsFactory=Objects.requireNonNull(tlsFactory);
+    CrawlSeoPinnedHttp11(Config config,SocketProvider sockets,SSLSocketFactory tlsFactory){this(config,sockets,tlsFactory,()->{});}
+    CrawlSeoPinnedHttp11(Config config,SocketProvider sockets,SSLSocketFactory tlsFactory,Runnable beforeDial){
+        this.config=Objects.requireNonNull(config);this.sockets=Objects.requireNonNull(sockets);this.tlsFactory=Objects.requireNonNull(tlsFactory);this.beforeDial=Objects.requireNonNull(beforeDial);
     }
     public URI exactUri(String crawlId,int limit){
         identifier(crawlId);
@@ -57,6 +61,10 @@ public final class CrawlSeoPinnedHttp11 {
     }
     /** One request, no retries. Caller owns key char[] and must erase it. No arbitrary request URI/header. */
     public Reply get(String crawlId,int limit,char[] key,int timeoutMs,int maxBytes){
+        return get(crawlId,limit,key,timeoutMs,maxBytes,()->{});
+    }
+    /** Additive per-claim hook for old shared binding; never replaces a configured factory hook. */
+    public Reply get(String crawlId,int limit,char[] key,int timeoutMs,int maxBytes,Runnable claimBeforeDial){
         Socket raw=null;SSLSocket tls=null;ScheduledFuture<?> watchdog=null;byte[] wire=null;
         long deadline=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(Math.max(1,Math.min(MAX_TIMEOUT_MS,timeoutMs)));
         try{
@@ -68,6 +76,7 @@ public final class CrawlSeoPinnedHttp11 {
             var endpoint=new InetSocketAddress(InetAddress.getByAddress(config.pin().bytes()),port);
             raw=sockets.open();if(raw==null||raw.isConnected()||raw.isClosed())throw new IOException("Invalid socket");
             Socket closing=raw;watchdog=WATCHDOG.schedule(()->close(closing),remainingNanos(deadline),TimeUnit.NANOSECONDS);
+            beforeDial.run(); Objects.requireNonNull(claimBeforeDial).run(); // immediately before physical connect; never enlarge deadline after authorization
             raw.connect(endpoint,Math.min(3000,remainingMs(deadline)));peer(raw,port);
             raw.setSoTimeout(Math.min(3000,remainingMs(deadline)));
             Socket layered=tlsFactory.createSocket(raw,host,port,true);
