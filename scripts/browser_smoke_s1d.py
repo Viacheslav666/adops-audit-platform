@@ -83,10 +83,18 @@ with sync_playwright() as pw:
         catalog_response = response.value
         assert catalog_response.status == 200
         assert catalog_response.request.headers.get("x-workspace-id") == workspace_id
-        manifests = catalog_response.json()
         expect(page.get_by_role("heading", name=project_name, exact=True)).to_be_visible()
         picker = page.locator(".rule-picker")
         expect(picker.locator("input[type=checkbox]")).to_have_count(184)
+        # Keep the actual UI request status/scope assertions above. Its body may be
+        # evicted by Chromium when the newly-created project remounts. Read the
+        # same immutable fixture manifest via this browser's authenticated session,
+        # without following redirects or requesting any other origin.
+        manifest_read = page.request.get(base + "/api/v1/fixtures",
+            headers={"Accept": "application/json", "X-Workspace-Id": workspace_id},
+            max_redirects=0, timeout=10000)
+        assert manifest_read.status == 200
+        manifests = manifest_read.json()
         mode = page.get_by_role("combobox", name="Режим запуска", exact=True)
         if args.mode == "disabled":
             assert manifests == {"items": [], "total": 0}, "Disabled fixture catalog must be empty"
@@ -164,4 +172,5 @@ with sync_playwright() as pw:
             print("Browser S1d enabled: PASS (default PLAN_ONLY, explicit fixed manifest, known PASS/FAIL/incomplete/unsupported, linked evidence metadata, 390px).")
     finally:
         browser.close()
+
 

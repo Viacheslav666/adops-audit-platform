@@ -140,6 +140,42 @@ jobs:
           path: smoke-artifacts/s1d-terminal-390.png
           if-no-files-found: error
           retention-days: 7
+      - name: S2a disabled setup browser smoke
+        run: python scripts/browser_smoke_s2a.py disabled
+      - name: Enable domain and scope setup for only the disposable OWNER workspace
+        env:
+          ADOPS_SCOPE_SETUP_ENABLED: 'true'
+          ADOPS_SCOPE_SETUP_WORKSPACE_IDS: d5c0b9d8-4a56-37cd-bc1b-6d0c1306575b
+        run: |
+          docker compose -f compose.yaml -f infra/compose.s2a-smoke.yaml config --quiet
+          docker compose -f compose.yaml -f infra/compose.s2a-smoke.yaml up -d --force-recreate --no-deps api web
+      - name: Wait for setup-enabled web proxy and protected API
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 120); do
+            if [ "$(curl --noproxy '*' --max-time 3 -sS -o /dev/null -w '%{http_code}' "$ADOPS_SMOKE_WEB_URL/")" = 200 ] &&
+              [ "$(curl --noproxy '*' --max-time 3 -sS -o /dev/null -w '%{http_code}' "$ADOPS_SMOKE_WEB_URL/login")" = 200 ] &&
+              [ "$(curl --noproxy '*' --max-time 3 -sS -o /dev/null -w '%{http_code}' "$ADOPS_SMOKE_WEB_URL/api/v1/me")" = 401 ]; then
+              echo 'nginx and authenticated API entrypoint ready'
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'Timed out waiting for nginx and API' >&2
+          exit 1
+      - name: S2a enabled ownership and scope browser smoke
+        env:
+          ADOPS_S2A_SMOKE_SCREENSHOT: smoke-artifacts/s2a-terminal-390.png
+        run: python scripts/browser_smoke_s2a.py enabled
+      - name: Save synthetic S2a browser smoke screenshot
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: s2a-compose-browser-smoke
+          path: smoke-artifacts/s2a-terminal-390.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Compose logs on failure (fixture stack only)
         if: failure()
         run: |
@@ -148,4 +184,5 @@ jobs:
       - name: Remove isolated fixture stack and data
         if: always()
         run: docker compose down -v --remove-orphans
+
 
