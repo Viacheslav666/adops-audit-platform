@@ -50,8 +50,11 @@ class StagingDatabaseRolesPostgresTest {
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("15").load().migrate();owner=new JdbcTemplate(ownerSource);
         assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("16").load().migrate();
+        assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
+        Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("17").load().migrate();
         owner.update("INSERT INTO catalog_version(version,source_sha256,rule_count) VALUES('2026-12-23-v1',?,184)",HASH);
         owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','M-08',8,'AUTO','UNIMPLEMENTED','{\"id\":\"M-08\",\"mode\":\"AUTO\",\"readiness\":\"UNIMPLEMENTED\"}')");
+        for(String rule:List.of("A-16","M-05","M-06","M-33"))owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1',?,?,'AUTO','UNIMPLEMENTED',jsonb_build_object('id',?,'mode','AUTO','readiness','UNIMPLEMENTED'))",rule,100+List.of("A-16","M-05","M-06","M-33").indexOf(rule),rule);
         // Run exact grant script twice to confirm repeatable privilege reconciliation.
         execute(migratorSource,read("grants.sql"));execute(migratorSource,read("grants.sql"));runtime=new JdbcTemplate(runtimeSource);tx=new TransactionTemplate(new DataSourceTransactionManager(runtimeSource));
         principal=principal(ISSUER,SUB);provision(ws1,principal,"OWNER","Lab One");provision(ws2,principal,"VIEWER","Lab Two",true); // explicit owner creates second workspace, then viewer separately
@@ -72,7 +75,7 @@ class StagingDatabaseRolesPostgresTest {
         assertTrue(runtime.queryForObject("SELECT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication FROM pg_roles WHERE rolname=current_user",Boolean.class));
         assertFalse(runtime.queryForObject("SELECT pg_has_role(current_user,'adops_owner','MEMBER')",Boolean.class));assertFalse(runtime.queryForObject("SELECT has_schema_privilege(current_user,'public','CREATE') OR has_database_privilege(current_user,current_database(),'CREATE,TEMP')",Boolean.class));
         assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles r ON r.oid=c.relowner WHERE n.nspname='public' AND c.relkind='r' AND r.rolname<>'adops_owner'",Integer.class));
-        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[123]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(15,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
+        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(16,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
         for(String sql:List.of("CREATE TABLE public.forbidden(id int)","CREATE TEMP TABLE forbidden(id int)","CREATE SCHEMA forbidden","CREATE ROLE forbidden","SET ROLE adops_owner","ALTER TABLE s1_workspace DISABLE ROW LEVEL SECURITY","TRUNCATE s1_workspace","DELETE FROM catalog_rule","INSERT INTO catalog_version(version,source_sha256,rule_count) VALUES('bad','"+HASH+"',184)"))assertThrows(DataAccessException.class,()->runtime.execute(sql),sql);
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("INSERT INTO s1_member(workspace_id,principal,role) VALUES(?,?,'OWNER')",ws1,"oidc:"+HASH)));
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("UPDATE s1_member SET role='OWNER' WHERE principal=?",principal)));
@@ -105,6 +108,10 @@ class StagingDatabaseRolesPostgresTest {
         },java.time.Clock.systemUTC());
         var receipt=connector.importCompletedExisting(new ru.adops.app.connector.openseo.OpenSeoConnector.Request(ws1,project,b.connectorId(),queued.id(),"audit1"));
         assertTrue(repo.finish(claim,b,HASH,receipt));assertEquals("COMPLETED",repo.get(ws1,project,queued.id(),principal).orElseThrow().run().status());
+        var stored=new StoredImportRepository(runtime,new ObjectMapper().findAndRegisterModules(),manager);
+        var plan=stored.createPlan(ws1,project,principal,config,"2026-12-23-v1",List.of("M-05"),List.of(new StoredImportRepository.SourceSelection("OPENSEO",queued.id())),90,List.of());
+        assertEquals("AUDIT_COMPLETED",plan.sources().getFirst().ageBasis());assertNotNull(plan.sources().getFirst().observationAt());
+
         assertEquals(4,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3_openseo_intent WHERE import_id=?",Integer.class,queued.id())));
         assertEquals(4,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3_openseo_response WHERE import_id=?",Integer.class,queued.id())));
         assertEquals(1,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3_openseo_result WHERE import_id=?",Integer.class,queued.id())));
@@ -127,6 +134,10 @@ class StagingDatabaseRolesPostgresTest {
         },java.time.Clock.systemUTC());
         var receipt=connector.importExisting(new ru.adops.app.connector.elmo.ElmoConnector.Request(ws1,project,b.connectorId(),queued.id(),ru.adops.app.connector.elmo.ElmoWorkflowFixture.runId()));
         assertTrue(repo.finish(claim,b,HASH,receipt));assertEquals("COMPLETED",repo.get(ws1,project,queued.id(),principal).orElseThrow().run().status());
+        var stored=new StoredImportRepository(runtime,new ObjectMapper().findAndRegisterModules(),manager);
+        var plan=stored.createPlan(ws1,project,principal,config,"2026-12-23-v1",List.of("M-05"),List.of(new StoredImportRepository.SourceSelection("ELMO",queued.id())),90,List.of());
+        assertEquals("ELMO_RUN",plan.sources().getFirst().ageBasis());assertNotNull(plan.sources().getFirst().observationAt());
+
         assertEquals(4,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3_elmo_intent WHERE import_id=?",Integer.class,queued.id())));
         assertEquals(4,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3_elmo_response WHERE import_id=?",Integer.class,queued.id())));
         assertEquals(1,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3_elmo_result WHERE import_id=?",Integer.class,queued.id())));
@@ -134,6 +145,55 @@ class StagingDatabaseRolesPostgresTest {
         assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM s3_elmo_import",Integer.class));
         for(String sql:List.of("ALTER TABLE s3_elmo_import DISABLE ROW LEVEL SECURITY","TRUNCATE s3_elmo_result","DELETE FROM s3_elmo_import","UPDATE s3_elmo_import SET expected_domain='other.invalid'","UPDATE s3_elmo_intent SET sequence=2","UPDATE s3_elmo_response SET raw_response_bytes=0","UPDATE s3_elmo_result SET authorizes_metric_pass=true"))
             assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update(sql)),sql);
+    }
+    @Test void canonryV017PlanBindsOldestObservationFromCompletedReceipt(){
+        UUID project=UUID.randomUUID(),config=UUID.randomUUID();in(ws1,()->{runtime.update("INSERT INTO s1_project(workspace_id,id,name) VALUES(?,?,'Canonry Stored stage project')",ws1,project);runtime.update("INSERT INTO s1_config(workspace_id,project_id,id,version,payload) VALUES(?,?,?,1,'{\"siteUrl\":\"https://example.com/\"}')",ws1,project,config);runtime.update("UPDATE s1_project SET current_config_id=? WHERE workspace_id=? AND id=?",config,ws1,project);return true;});
+        var manager=new DataSourceTransactionManager(runtimeSource);var repo=new CanonryImportRepository(runtime,new ObjectMapper(),manager);
+        var b=new ru.adops.app.connector.canonry.CanonryConnector.Binding(ws1,project,UUID.randomUUID(),URI.create("https://canonry.internal:8443"),"lab-ref",ru.adops.app.connector.canonry.CanonryConnector.VERSION,"site1","provider-project","example.com");
+        var queued=repo.create(b,HASH,principal,"run1",UUID.randomUUID().toString(),config,b.providerProjectId(),b.providerProjectName(),b.expectedDomain(),HASH);var claim=repo.claim(b,HASH).orElseThrow();
+        var connector=new ru.adops.app.connector.canonry.CanonryConnector(b,request->{var intent=repo.reserveRead(claim,b,HASH,request);assertTrue(intent.allowed());var reply=ru.adops.app.connector.canonry.CanonryWorkflowFixture.response(request);assertTrue(repo.completeRead(claim,intent.intentId(),b,HASH,"COMPLETE",FixtureRegistry.sha(reply.body()),reply.body().length,java.time.Instant.now()));return reply;},java.time.Clock.systemUTC());
+        var receipt=connector.importExisting(new ru.adops.app.connector.canonry.CanonryConnector.Request(ws1,project,b.connectorId(),queued.id(),"run1"));assertTrue(repo.finish(claim,b,HASH,receipt));
+        var stored=new StoredImportRepository(runtime,new ObjectMapper().findAndRegisterModules(),manager);var plan=stored.createPlan(ws1,project,principal,config,"2026-12-23-v1",List.of("M-05"),List.of(new StoredImportRepository.SourceSelection("CANONRY",queued.id())),90,List.of());
+        assertEquals("CANONRY_SCORE",plan.sources().getFirst().ageBasis());assertEquals(java.time.Instant.parse("2026-12-23T10:00:00Z"),plan.sources().getFirst().observationAt());
+    }
+    @Test void storedV017AtomicRunReplayAndEvidenceUnderRestrictedRole(){
+        UUID project=UUID.randomUUID(),config=UUID.randomUUID();in(ws1,()->{runtime.update("INSERT INTO s1_project(workspace_id,id,name) VALUES(?,?,'Stored Stage project')",ws1,project);runtime.update("INSERT INTO s1_config(workspace_id,project_id,id,version,payload) VALUES(?,?,?,1,'{\"siteUrl\":\"https://example.com/\"}')",ws1,project,config);runtime.update("UPDATE s1_project SET current_config_id=? WHERE workspace_id=? AND id=?",config,ws1,project);return true;});
+        var manager=new DataSourceTransactionManager(runtimeSource);var mapper=new ObjectMapper().findAndRegisterModules();
+        var imports=new CrawlSeoImportRepository(runtime,mapper,manager);
+        var b=new CrawlSeoConnector.Binding(ws1,project,UUID.randomUUID(),URI.create("https://provider.example.com"),"lab-ref",CrawlSeoConnector.VERSION,"site1","example.com");
+        var queued=imports.create(b,HASH,principal,"crawl1",UUID.randomUUID().toString(),config,b.siteId(),b.expectedDomain(),HASH);
+        var claim=imports.claim(b,HASH).orElseThrow();var intent=imports.reserveRead(claim,b,HASH);assertTrue(intent.allowed());
+        var now=java.time.Instant.now().minusSeconds(1);var receipt=new CrawlSeoConnector.Receipt(ws1,project,b.connectorId(),queued.id(),CrawlSeoConnector.VERSION,CrawlSeoConnector.REVISION,b.siteId(),"crawl1",b.origin().resolve("/api/v1/sites/site1/crawls/crawl1/issues?limit=500"),java.time.Instant.now(),now.minusSeconds(10),now,1,1,80,1,Map.of(CrawlSeoConnector.Severity.CRITICAL,0L,CrawlSeoConnector.Severity.WARNING,1L,CrawlSeoConnector.Severity.INFO,0L),0,null,500,CrawlSeoConnector.Coverage.COMPLETE_VISIBLE_ISSUE_LIST,List.of(new CrawlSeoConnector.Issue(CrawlSeoConnector.Severity.WARNING,CrawlSeoConnector.IssueType.REDIRECT,HASH,true)),HASH,123);
+        assertTrue(imports.complete(claim,intent.intentId(),b,HASH,receipt));
+        var stored=new StoredImportRepository(runtime,mapper,manager);var selection=List.of(new StoredImportRepository.SourceSelection("CRAWLSEO",queued.id()));
+        var plan=stored.createPlan(ws1,project,principal,config,"2026-12-23-v1",List.of("M-05","M-08"),selection,1,List.of(HASH));assertEquals("FRESH",plan.sources().getFirst().freshness());assertEquals(List.of("M-05"),plan.supportedRuleIds());
+        var eval=(StoredImportRepository.Evaluator)(pl,data)->List.of(
+            new StoredImportRepository.Outcome("M-05","COMPLETED","PARTIAL",false,List.of("REDIRECT_HINT"),List.of("REDIRECT_CHAIN"),List.of(new StoredImportRepository.EvidenceRef("CRAWLSEO",queued.id(),"ISSUE",1)),1,0),
+            new StoredImportRepository.Outcome("M-08","SKIPPED","NO_DATA",false,List.of("UNSUPPORTED_RULE"),List.of(),List.of(),0,0));
+        String key=UUID.randomUUID().toString();var run=stored.launch(ws1,project,principal,plan.planId(),plan.planHash(),key,eval);
+        assertEquals("COMPLETED_PARTIAL",run.status());assertEquals(1,run.verdictCounts().get("PARTIAL"));assertEquals(0,run.verdictCounts().get("PASS"));
+        assertEquals(run,stored.launch(ws1,project,principal,plan.planId(),plan.planHash(),key,(a,d)->{throw new AssertionError("Replay must not reevaluate");}));
+        assertEquals(2,stored.rules(ws1,project,principal,run.runId()).size());assertEquals(1,stored.evidence(ws1,project,principal,run.runId()).size());assertEquals(plan,stored.getPlan(ws1,project,principal,plan.planId()));
+        assertEquals(1,stored.listRuns(ws1,project,principal).total());assertEquals(0,in(ws2,()->runtime.queryForObject("SELECT count(*)::int FROM s6_stored_plan",Integer.class)));
+        assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("UPDATE s6_stored_plan SET max_age_days=90")));
+        assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("INSERT INTO s6_stored_evidence(workspace_id,project_id,run_id,id,source,import_id,normalized_sha256,kind,ordinal) VALUES(?,?,?,?,?,?,?,?,?)",ws1,project,run.runId(),UUID.randomUUID(),"CRAWLSEO",queued.id(),plan.sources().getFirst().normalizedSha256(),"ISSUE",1)));
+        assertThrows(StoredImportRepository.Problem.class,()->stored.createPlan(ws2,project,principal,config,"2026-12-23-v1",List.of("M-05"),selection,1,List.of()));
+        var p2=stored.createPlan(ws1,project,principal,config,"2026-12-23-v1",List.of("M-05"),selection,1,List.of());assertThrows(DataAccessException.class,()->stored.launch(ws1,project,principal,p2.planId(),p2.planHash(),UUID.randomUUID().toString(),(a,d)->List.of(new StoredImportRepository.Outcome("M-05","COMPLETED","FAIL",false,List.of("REDIRECT_CHAIN_OR_LOOP"),List.of(),List.of(new StoredImportRepository.EvidenceRef("CRAWLSEO",queued.id(),"ISSUE",2)),1,0))));
+        assertEquals(1,stored.listRuns(ws1,project,principal).total());
+        // Exact stale explicit source: coverage rule can report stale, never a metric PASS.
+        var oldImport=imports.create(b,HASH,principal,"crawl2",UUID.randomUUID().toString(),config,b.siteId(),b.expectedDomain(),HASH);
+        var oldClaim=imports.claim(b,HASH).orElseThrow();var oldIntent=imports.reserveRead(oldClaim,b,HASH);
+        var oldAt=java.time.Instant.now().minus(java.time.Duration.ofDays(10));
+        var oldReceipt=new CrawlSeoConnector.Receipt(ws1,project,b.connectorId(),oldImport.id(),CrawlSeoConnector.VERSION,CrawlSeoConnector.REVISION,b.siteId(),"crawl2",b.origin().resolve("/api/v1/sites/site1/crawls/crawl2/issues?limit=500"),java.time.Instant.now(),oldAt.minusSeconds(10),oldAt,1,1,80,1,Map.of(CrawlSeoConnector.Severity.CRITICAL,0L,CrawlSeoConnector.Severity.WARNING,1L,CrawlSeoConnector.Severity.INFO,0L),0,null,500,CrawlSeoConnector.Coverage.COMPLETE_VISIBLE_ISSUE_LIST,List.of(new CrawlSeoConnector.Issue(CrawlSeoConnector.Severity.WARNING,CrawlSeoConnector.IssueType.REDIRECT,HASH,true)),HASH,123);
+        assertTrue(imports.complete(oldClaim,oldIntent.intentId(),b,HASH,oldReceipt));
+        var stalePlan=stored.createPlan(ws1,project,principal,config,"2026-12-23-v1",List.of("A-16"),List.of(new StoredImportRepository.SourceSelection("CRAWLSEO",oldImport.id())),1,List.of());assertEquals("STALE",stalePlan.sources().getFirst().freshness());
+        var staleRun=stored.launch(ws1,project,principal,stalePlan.planId(),stalePlan.planHash(),UUID.randomUUID().toString(),(a,d)->List.of(new StoredImportRepository.Outcome("A-16","COMPLETED","FAIL",false,List.of("SOURCE_STALE"),List.of("SITE_COVERAGE"),List.of(new StoredImportRepository.EvidenceRef("CRAWLSEO",oldImport.id(),"CRAWL",null)),1,0)));
+        assertEquals(1,staleRun.verdictCounts().get("FAIL"));assertEquals(2,stored.listRuns(ws1,project,principal).total());
+        // Replay remains historical after config changes; new plan launch cannot use old configuration.
+        UUID next=UUID.randomUUID();in(ws1,()->{runtime.update("INSERT INTO s1_config(workspace_id,project_id,id,version,payload) VALUES(?,?,?,2,'{\"siteUrl\":\"https://example.com/\"}')",ws1,project,next);runtime.update("UPDATE s1_project SET current_config_id=? WHERE workspace_id=? AND id=?",next,ws1,project);return true;});
+        assertEquals(run,stored.launch(ws1,project,principal,plan.planId(),plan.planHash(),key,(a,d)->{throw new AssertionError("Historical replay");}));
+        assertEquals("STORED_PLAN_STALE",assertThrows(StoredImportRepository.Problem.class,()->stored.launch(ws1,project,principal,p2.planId(),p2.planHash(),UUID.randomUUID().toString(),eval)).code());
+        assertEquals("SOURCE_IMPORT_UNAVAILABLE",assertThrows(StoredImportRepository.Problem.class,()->stored.createPlan(ws1,project,principal,next,"2026-12-23-v1",List.of("M-05"),selection,1,List.of())).code());
     }
     @Test void exactVersionAndOpenSeoColumnGrantDriftFailsStartup(){
         var guard=new StagingDatabaseRoleGuard(runtime);guard.verify();
