@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: AdOps Audit Platform
-  version: 0.7.0-s2e
+  version: 0.8.0-s3b
   description: Dev/test. PLAN_ONLY default; explicitly gated synthetic and controlled typed HTTP/indexing
-    audit, separate stored CrawlSEO import. No production deployment, external provider run creation or
-    paid operations.
+    audit, separate stored CrawlSEO and Canonry imports, read-only S4a dashboard. No production deployment,
+    external provider run creation or paid operations.
 servers:
 - url: /
 security:
@@ -1323,6 +1323,149 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/LiveV2PreviewRequest'
+  /api/v1/projects/{id}/canonry-connection:
+    get:
+      operationId: getCanonryConnection
+      summary: Read masked admin binding readiness, no provider request
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CanonryConnection'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/canonry-imports:
+    get:
+      operationId: listCanonryImports
+      summary: Read scoped latest 100 source imports and full total
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CanonryImportList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+    post:
+      operationId: createCanonryImport
+      summary: OWNER explicitly import one exact existing Canonry run; never start scan. Stale preview
+        409 IMPORT_PREVIEW_STALE
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CanonryImport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CanonryImportCreate'
+  /api/v1/projects/{id}/canonry-imports/{importId}:
+    get:
+      operationId: getCanonryImport
+      summary: Read scoped exact source receipt
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ImportId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CanonryImport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/canonry-imports/{importId}/cancel:
+    post:
+      operationId: cancelCanonryImport
+      summary: OWNER cancel; no retry or further read admission
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ImportId'
+      - $ref: '#/components/parameters/Csrf'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CanonryImport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyRequest'
 components:
   securitySchemes:
     sessionCookie:
@@ -4462,6 +4605,608 @@ components:
         DNS questions, 4 MiB aggregate body, 1 MiB per exchange, 120s per run, 30s per walk. Missing selected
         policies honest NO_DATA; M04 explicit empty pairs N/A if other acquisition root exists. Provider
         dependencies remain missing unless actual trusted evidence available; server computes policy completeness.
+    CanonryConnection:
+      type: object
+      additionalProperties: false
+      required:
+      - available
+      - connectorId
+      - configVersionId
+      - providerProjectId
+      - providerProjectName
+      - expectedDomain
+      - bindingRevision
+      - sourceVersion
+      - blockers
+      properties:
+        available:
+          type: boolean
+        connectorId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        configVersionId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        providerProjectId:
+          anyOf:
+          - type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          - type: 'null'
+        providerProjectName:
+          anyOf:
+          - type: string
+            pattern: ^[A-Za-z0-9_-]{1,128}$
+          - type: 'null'
+        expectedDomain:
+          anyOf:
+          - type: string
+            maxLength: 239
+          - type: 'null'
+        bindingRevision:
+          anyOf:
+          - type: string
+            pattern: ^[0-9a-f]{64}$
+          - type: 'null'
+        sourceVersion:
+          const: v7.200.0
+        blockers:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          minItems: 0
+          maxItems: 32
+          uniqueItems: true
+    CanonryImportCreate:
+      type: object
+      additionalProperties: false
+      required:
+      - connectorId
+      - configVersionId
+      - providerProjectId
+      - providerProjectName
+      - expectedDomain
+      - bindingRevision
+      - providerRunId
+      - confirmReadExisting
+      properties:
+        connectorId:
+          type: string
+          format: uuid
+        configVersionId:
+          type: string
+          format: uuid
+        providerProjectId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,128}$
+        providerProjectName:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,128}$
+        expectedDomain:
+          type: string
+          maxLength: 239
+        bindingRevision:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        providerRunId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,128}$
+          not:
+            pattern: ^[Ll][Aa][Tt][Ee][Ss][Tt]$
+        confirmReadExisting:
+          const: true
+    CanonryScore:
+      type: object
+      additionalProperties: false
+      required:
+      - hasData
+      - aggregateScore
+      - auditedAt
+      - pagesDiscovered
+      - pagesAudited
+      - pagesSkipped
+      - pagesErrored
+      - historicalDomainVerified
+      properties:
+        hasData:
+          type: boolean
+        aggregateScore:
+          anyOf:
+          - type: number
+            minimum: 0
+            maximum: 100
+          - type: 'null'
+        auditedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        pagesDiscovered:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        pagesAudited:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        pagesSkipped:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        pagesErrored:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        historicalDomainVerified:
+          type: boolean
+    CanonryCrawl:
+      type: object
+      additionalProperties: false
+      required:
+      - hasCrawlData
+      - complete
+      - termination
+      - detailsAvailable
+      - schemaVersion
+      - engineVersion
+      - pagesDiscovered
+      - pagesFetched
+      - pagesEligible
+      - findings
+      - inventoryTotal
+      properties:
+        hasCrawlData:
+          type: boolean
+        complete:
+          type: boolean
+        termination:
+          anyOf:
+          - type: string
+            pattern: ^[A-Za-z0-9._:+/-]+$
+            maxLength: 128
+          - type: 'null'
+        detailsAvailable:
+          type: boolean
+        schemaVersion:
+          anyOf:
+          - type: string
+            pattern: ^[A-Za-z0-9._:+/-]+$
+            maxLength: 128
+          - type: 'null'
+        engineVersion:
+          anyOf:
+          - type: string
+            pattern: ^[A-Za-z0-9._:+/-]+$
+            maxLength: 128
+          - type: 'null'
+        pagesDiscovered:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        pagesFetched:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        pagesEligible:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        findings:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        inventoryTotal:
+          anyOf:
+          - type: integer
+            minimum: 0
+            maximum: 2147483647
+          - type: 'null'
+    CanonryListCoverage:
+      type: object
+      additionalProperties: false
+      required:
+      - state
+      - total
+      - returned
+      properties:
+        state:
+          enum:
+          - COMPLETE_RETAINED
+          - PARTIAL_LIMIT
+          - UNAVAILABLE
+        total:
+          anyOf:
+          - type: integer
+            minimum: 0
+            maximum: 2147483647
+          - type: 'null'
+        returned:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+    CanonryPage:
+      type: object
+      additionalProperties: false
+      required:
+      - nodeKeySha256
+      - urlSha256
+      - sameDomain
+      - fetchState
+      - httpStatus
+      - indexabilityState
+      - auditState
+      - auditScore
+      - inventoryEligible
+      - healthState
+      - healthReason
+      - canonicalSameUrl
+      properties:
+        nodeKeySha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        urlSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        sameDomain:
+          type: boolean
+        fetchState:
+          type: string
+          pattern: ^[A-Za-z0-9._:+/-]+$
+          maxLength: 128
+        httpStatus:
+          anyOf:
+          - type: integer
+            minimum: 100
+            maximum: 599
+          - type: 'null'
+        indexabilityState:
+          type: string
+          pattern: ^[A-Za-z0-9._:+/-]+$
+          maxLength: 128
+        auditState:
+          type: string
+          pattern: ^[A-Za-z0-9._:+/-]+$
+          maxLength: 128
+        auditScore:
+          anyOf:
+          - type: number
+            minimum: 0
+            maximum: 100
+          - type: 'null'
+        inventoryEligible:
+          type: boolean
+        healthState:
+          type: string
+          pattern: ^[A-Za-z0-9._:+/-]+$
+          maxLength: 128
+        healthReason:
+          anyOf:
+          - type: string
+            pattern: ^[A-Za-z0-9._:+/-]+$
+            maxLength: 128
+          - type: 'null'
+        canonicalSameUrl:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+    CanonryIssue:
+      type: object
+      additionalProperties: false
+      required:
+      - idSha256
+      - stableIdentity
+      - code
+      - source
+      - severity
+      - factorId
+      - findingType
+      - disposition
+      - affectedPages
+      - exampleUrlSha256
+      - examplesTruncated
+      properties:
+        idSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        stableIdentity:
+          type: boolean
+        code:
+          type: string
+          maxLength: 256
+        source:
+          enum:
+          - PAGE_FINDING
+          - CROSS_PAGE
+          - CRITICAL_DEFECT
+        severity:
+          enum:
+          - null
+          - CRITICAL
+          - WARNING
+        factorId:
+          anyOf:
+          - type: string
+            maxLength: 256
+          - type: 'null'
+        findingType:
+          enum:
+          - FOUND
+          - MISSING
+          - INFO
+          - TIMEOUT
+          - UNREACHABLE
+        disposition:
+          enum:
+          - ACTIONABLE
+          - ADVISORY
+          - UNVERIFIED
+          - INFORMATIONAL
+        affectedPages:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        exampleUrlSha256:
+          type: array
+          items:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+          minItems: 0
+          maxItems: 3
+        examplesTruncated:
+          type: boolean
+    CanonryIssueCoverage:
+      type: object
+      additionalProperties: false
+      required:
+      - state
+      - pageFindings
+      - crossPage
+      - auditedPages
+      - pagesWithFindingEvidence
+      - pagesWithoutFindingEvidence
+      - omittedFindings
+      - attemptIdSha256
+      - observedAt
+      properties:
+        state:
+          enum:
+          - UNAVAILABLE
+          - PARTIAL
+          - AVAILABLE
+        pageFindings:
+          enum:
+          - AVAILABLE
+          - PARTIAL
+          - UNAVAILABLE
+        crossPage:
+          enum:
+          - AVAILABLE
+          - UNAVAILABLE
+        auditedPages:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        pagesWithFindingEvidence:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        pagesWithoutFindingEvidence:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        omittedFindings:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        attemptIdSha256:
+          anyOf:
+          - type: string
+            pattern: ^[0-9a-f]{64}$
+          - type: 'null'
+        observedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+    CanonrySourceEvidence:
+      type: object
+      additionalProperties: false
+      required:
+      - endpoint
+      - requestSha256
+      - rawResponseSha256
+      - rawResponseBytes
+      - fetchedAt
+      properties:
+        endpoint:
+          enum:
+          - PROJECT
+          - SCORE
+          - CRAWL
+          - PAGES
+          - ISSUES
+          - PROJECT_RECHECK
+        requestSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        rawResponseSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        rawResponseBytes:
+          type: integer
+          minimum: 1
+          maximum: 1048576
+        fetchedAt:
+          type: string
+          format: date-time
+    CanonryReceipt:
+      type: object
+      additionalProperties: false
+      required:
+      - fetchedAt
+      - runStatus
+      - score
+      - crawl
+      - pageCoverage
+      - pages
+      - issueListCoverage
+      - issueCoverage
+      - issues
+      - sources
+      - normalizerRevision
+      properties:
+        fetchedAt:
+          type: string
+          format: date-time
+        runStatus:
+          enum:
+          - COMPLETED
+          - PARTIAL
+        score:
+          $ref: '#/components/schemas/CanonryScore'
+        crawl:
+          $ref: '#/components/schemas/CanonryCrawl'
+        pageCoverage:
+          $ref: '#/components/schemas/CanonryListCoverage'
+        pages:
+          type: array
+          items:
+            $ref: '#/components/schemas/CanonryPage'
+          minItems: 0
+          maxItems: 500
+        issueListCoverage:
+          $ref: '#/components/schemas/CanonryListCoverage'
+        issueCoverage:
+          anyOf:
+          - $ref: '#/components/schemas/CanonryIssueCoverage'
+          - type: 'null'
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/CanonryIssue'
+          minItems: 0
+          maxItems: 125
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/CanonrySourceEvidence'
+          minItems: 4
+          maxItems: 14
+        normalizerRevision:
+          const: canonry-readiness-v1
+      description: Exact historical run; provider score and coverage are not local audit metrics. Source
+        order PROJECT, SCORE, CRAWL, optional PAGES(max5), optional ISSUES(max5), PROJECT_RECHECK; bounded
+        4 MiB total, ordered SHA256 source receipts, no raw URL/cursor/text or credential. No crawl data
+        yields no pages/issues and null issueCoverage; historical domain unverifiable suppresses score.
+        Complete retained lists do not imply complete crawl.
+    CanonryImport:
+      type: object
+      additionalProperties: false
+      required:
+      - importId
+      - projectId
+      - connectorId
+      - configVersionId
+      - providerProjectId
+      - providerProjectName
+      - expectedDomain
+      - bindingRevision
+      - providerRunId
+      - sourceVersion
+      - status
+      - createdAt
+      - startedAt
+      - finishedAt
+      - reason
+      - authorizesMetricPass
+      - result
+      properties:
+        importId:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        connectorId:
+          type: string
+          format: uuid
+        configVersionId:
+          type: string
+          format: uuid
+        providerProjectId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,128}$
+        providerProjectName:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,128}$
+        expectedDomain:
+          type: string
+          maxLength: 239
+        bindingRevision:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        providerRunId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,128}$
+          not:
+            pattern: ^[Ll][Aa][Tt][Ee][Ss][Tt]$
+        sourceVersion:
+          const: v7.200.0
+        status:
+          enum:
+          - QUEUED
+          - RUNNING
+          - COMPLETED
+          - FAILED
+          - CANCELLED
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        finishedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        reason:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+        authorizesMetricPass:
+          const: false
+        result:
+          anyOf:
+          - $ref: '#/components/schemas/CanonryReceipt'
+          - type: 'null'
+      description: Result present only COMPLETED; failure/cancellation never publish a partial local receipt.
+        OWNER only create/cancel; one active per project, 10/hour, 1000 history. Current masked connection/config
+        fields must match exactly for new key. Exact historical replay precedes gate; different fields
+        under same key conflict. Every GET is reserved and never retried on ambiguity.
+    CanonryImportList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CanonryImport'
+          minItems: 0
+          maxItems: 100
+        total:
+          type: integer
+          minimum: 0
   parameters:
     WorkspaceId:
       name: X-Workspace-Id
