@@ -270,6 +270,10 @@ jobs:
           ADOPS_SMOKE: fixture
           ADOPS_OWN_GRAPH_UI_MOCK: fixture
         run: python scripts/browser_smoke_s6h_own_graph.py
+      - name: S3k joint owner GSC upload through local API (synthetic CSV only)
+        env:
+          ADOPS_GSC_JOINT_UI_SMOKE: fixture
+        run: python scripts/browser_smoke_s3k_joint.py
       - name: S6f local stored GEO sample browser fixture (no provider traffic)
         env:
           ADOPS_GEO_SAMPLE_UI_MOCK: fixture
