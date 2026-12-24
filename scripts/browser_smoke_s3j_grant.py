@@ -1,4 +1,4 @@
-"""Actual default-off fixture grant metadata through localhost. No OAuth redirect, secrets, or provider traffic."""
+"""Actual default-off fixture grant and exact callback denial through localhost. Synthetic probes only."""
 import os,time,re
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright,expect
@@ -48,7 +48,16 @@ with sync_playwright() as pw:
         response=page.request.get(base+"/api/v1/projects/"+p+"/gsc-connection",headers={"Accept":"application/json","X-Workspace-Id":workspace},max_redirects=0,timeout=10000)
         assert response.status==200
         assert response.json()=={"available":False,"configVersionId":None,"scopeVersionId":None,"propertyType":None,"propertySha256":None,"bindingRevision":None,"grantId":None,"grantStatus":"NOT_CONNECTED","permissionLevel":None,"verifiedAt":None,"expiresAt":None,"blockers":["GSC_OAUTH_FIXTURE_DISABLED"],"sourceTrust":"FIXTURE_ONLY","productionEligible":False}
+        # Direct authenticated APIRequestContext probe (not browser OAuth navigation).
+        # Dev/test API denies the callback. A missing nginx route serves SPA 200,
+        # so this catches the exact forwarding regression while gate remains OFF.
+        callback=page.request.get(base+"/oauth/gsc/callback?state="+"s"*43+"&code=adops-gsc-callback-fixture-sentinel",max_redirects=0,timeout=10000)
+        assert callback.status==403
+        assert callback.headers.get("cache-control")=="no-store"
+        assert callback.headers.get("referrer-policy")=="no-referrer"
+        sibling=page.request.get(base+"/oauth/gsc/callback-extra",max_redirects=0,timeout=10000)
+        assert sibling.status==200 and "text/html" in sibling.headers.get("content-type","")
         assert not blocked
-        print("Browser S3j actual default-off masked grant PASS; no OAuth navigation or provider request")
+        print("Browser S3j default-off masked grant and exact nginx callback denial PASS; no OAuth navigation or provider request")
     finally:
         browser.close()
