@@ -26,7 +26,7 @@ export function normalizeOwnGraphPolicies(v:unknown,selected:string[]):OwnGraphP
 }
 function ref(v:unknown):GraphRef{const o=object(v,['kind','ordinal']),kind=o.kind;if(kind!=='PAGE'&&kind!=='EDGE'||typeof o.ordinal!=='number'||!Number.isSafeInteger(o.ordinal)||o.ordinal<1||o.ordinal>(kind==='PAGE'?500:1000))throw bad();return {kind,ordinal:o.ordinal}}
 export function parseOwnWitnessGroups(v:unknown,id:OwnGraphRuleId):OwnGraphWitness[]{
- const groups=arr(v,x=>{
+ const groups=arr<OwnGraphWitness>(v,x=>{
   if(id==='N-17'){const o=object(x,['targetUrlSha256','refs']),refs=arr(o.refs,ref,3,17);if(refs.length%2!==1||refs.some((r,i)=>r.kind!==(i%2===0?'PAGE':'EDGE')))throw bad();unique(refs.map(graphRefKey));return {targetUrlSha256:sha(o.targetUrlSha256),refs}}
   const o=object(x,['hubUrlSha256','childUrlSha256','refs']),hubUrlSha256=sha(o.hubUrlSha256),childUrlSha256=sha(o.childUrlSha256),refs=arr(o.refs,ref,4,4);if(hubUrlSha256===childUrlSha256||refs.some((r,i)=>r.kind!==(i%2===0?'PAGE':'EDGE')))throw bad();unique(refs.map(graphRefKey));return {hubUrlSha256,childUrlSha256,refs}
  },0,id==='N-17'?5:20);
