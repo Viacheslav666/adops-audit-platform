@@ -88,6 +88,8 @@ class StagingDatabaseRolesPostgresTest {
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("27").load().migrate();
         assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("28").load().migrate();
+        assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
+        Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("29").load().migrate();
         // Run exact grant script twice to confirm repeatable privilege reconciliation.
         execute(migratorSource,read("grants.sql"));execute(migratorSource,read("grants.sql"));runtime=new JdbcTemplate(runtimeSource);tx=new TransactionTemplate(new DataSourceTransactionManager(runtimeSource));
         principal=principal(ISSUER,SUB);provision(ws1,principal,"OWNER","Lab One");provision(ws2,principal,"VIEWER","Lab Two",true); // explicit owner creates second workspace, then viewer separately
@@ -145,7 +147,7 @@ class StagingDatabaseRolesPostgresTest {
         assertTrue(runtime.queryForObject("SELECT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication FROM pg_roles WHERE rolname=current_user",Boolean.class));
         assertFalse(runtime.queryForObject("SELECT pg_has_role(current_user,'adops_owner','MEMBER')",Boolean.class));assertFalse(runtime.queryForObject("SELECT has_schema_privilege(current_user,'public','CREATE') OR has_database_privilege(current_user,current_database(),'CREATE,TEMP')",Boolean.class));
         assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles r ON r.oid=c.relowner WHERE n.nspname='public' AND c.relkind='r' AND r.rolname<>'adops_owner'",Integer.class));
-        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(27,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
+        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(28,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
         for(String sql:List.of("CREATE TABLE public.forbidden(id int)","CREATE TEMP TABLE forbidden(id int)","CREATE SCHEMA forbidden","CREATE ROLE forbidden","SET ROLE adops_owner","ALTER TABLE s1_workspace DISABLE ROW LEVEL SECURITY","TRUNCATE s1_workspace","DELETE FROM catalog_rule","INSERT INTO catalog_version(version,source_sha256,rule_count) VALUES('bad','"+HASH+"',184)"))assertThrows(DataAccessException.class,()->runtime.execute(sql),sql);
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("INSERT INTO s1_member(workspace_id,principal,role) VALUES(?,?,'OWNER')",ws1,"oidc:"+HASH)));
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("UPDATE s1_member SET role='OWNER' WHERE principal=?",principal)));
@@ -658,6 +660,67 @@ class StagingDatabaseRolesPostgresTest {
         var stale=stored.createPlan(ws1,project,principal,config,"2026-12-23-v1",List.of("M-38"),selection,1,List.of(),List.of(policies.get(1)));assertEquals("STALE",stale.sources().getFirst().freshness());
         var staleRun=stored.launch(ws1,project,principal,stale.planId(),stale.planHash(),UUID.randomUUID().toString(),evaluate);assertEquals("NO_DATA",stored.rules(ws1,project,principal,staleRun.runId()).getFirst().verdict());assertTrue(stored.evidence(ws1,project,principal,staleRun.runId()).isEmpty());
         new StagingDatabaseRoleGuard(runtime).verify();for(String mutation:List.of("UPDATE s3_canonry_graph_import SET provider_site_key='foreign.invalid'","DELETE FROM s3_canonry_graph_intent","TRUNCATE s3_canonry_graph_result","UPDATE s3_canonry_graph_response SET http_status=201"))assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update(mutation)));
+    }
+    @Test void v029FixtureOAuthGrantLifecycleNonceFenceAndNoRefreshRead()throws Exception{
+        UUID project=UUID.randomUUID(),config=UUID.randomUUID(),proof=UUID.randomUUID();
+        in(ws1,()->{runtime.update("INSERT INTO s1_project(workspace_id,id,name) VALUES(?,?,'Fixture OAuth project')",ws1,project);runtime.update("INSERT INTO s1_config(workspace_id,project_id,id,version,payload) VALUES(?,?,?,1,'{\"siteUrl\":\"https://example.com/\"}')",ws1,project,config);runtime.update("UPDATE s1_project SET current_config_id=? WHERE workspace_id=? AND id=?",config,ws1,project);return true;});
+        var scopes=new DomainScopeRepository(runtime,new ObjectMapper());var claim=in(ws1,()->scopes.createClaim(ws1,project,principal,"example.com"));
+        in(ws1,()->{runtime.update("INSERT INTO s2_domain_proof(workspace_id,project_id,claim_id,id,valid_until,evidence_sha256) VALUES(?,?,?,?,clock_timestamp()+interval '1 hour',?)",ws1,project,claim.id(),proof,HASH);return true;});
+        in(ws1,()->scopes.createScope(ws1,project,principal,List.of(new DomainScopeRepository.Target("https://example.com/",claim.id(),null))));
+        UUID scope=in(ws1,()->runtime.queryForObject("SELECT id FROM s2_scope_version WHERE workspace_id=? AND project_id=?",UUID.class,ws1,project));
+        var repo=new GscOAuthGrantRepository(runtime,new DataSourceTransactionManager(runtimeSource));assertTrue(repo.current(ws1,project,principal,true).eligible());assertTrue(repo.status(ws1,project,principal).isEmpty());
+        byte[] key=new byte[32];new java.security.SecureRandom().nextBytes(key);String keyId="fixture-aead-key";
+        try{
+            var b=new ru.adops.app.connector.gsc.GscOAuthSafety.Binding(ws1,project,UUID.randomUUID(),config,scope,HASH,HASH);
+            var state=new ru.adops.app.connector.gsc.GscOAuthSafety.StateBinding(b,principal,HASH);
+            try(var issued=ru.adops.app.connector.gsc.GscOAuthSafety.issue(state,java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS))){
+                var verifier=ru.adops.app.connector.gsc.GscOAuthSafety.seal(new ru.adops.app.connector.gsc.GscOAuthSafety.SecretContext(b,ru.adops.app.connector.gsc.GscOAuthSafety.Purpose.ATTEMPT_PKCE,keyId,1),key,issued.verifier());
+                var pending=repo.issue(issued.pending(),keyId,verifier);
+                assertEquals(pending,repo.lookup(ws1,project,b.id(),principal).orElseThrow().pending());assertThrows(GscOAuthGrantRepository.Problem.class,()->repo.lookup(ws2,project,b.id(),principal));
+                try(var ex=java.util.concurrent.Executors.newFixedThreadPool(2)){
+                    var a=ex.submit(()->repo.reserve(pending,keyId));var z=ex.submit(()->repo.reserve(pending,keyId));assertEquals(1,(a.get().isPresent()?1:0)+(z.get().isPresent()?1:0));
+                }
+                assertTrue(repo.currentExchange(pending));assertTrue(repo.lookup(ws1,project,b.id(),principal).isEmpty());assertTrue(repo.reserve(pending,keyId).isEmpty());
+                UUID grant=UUID.randomUUID();var gb=new ru.adops.app.connector.gsc.GscOAuthSafety.Binding(ws1,project,grant,config,scope,HASH,HASH);
+                var tokenResponse=("{\"token_type\":\"Bearer\",\"scope\":\""+ru.adops.app.connector.gsc.GscOAuthSafety.SCOPE+"\",\"access_token\":\"fixture-access\",\"refresh_token\":\"fixture-refresh\",\"expires_in\":3600}").getBytes(StandardCharsets.UTF_8);
+                try(var tokens=ru.adops.app.connector.gsc.GscOAuthSafety.parseTokenResponse(tokenResponse,ru.adops.app.connector.gsc.GscOAuthSafety.Exchange.NEW_GRANT,java.time.Instant.now())){
+                    var refresh=ru.adops.app.connector.gsc.GscOAuthSafety.seal(new ru.adops.app.connector.gsc.GscOAuthSafety.SecretContext(gb,ru.adops.app.connector.gsc.GscOAuthSafety.Purpose.GRANT_REFRESH,keyId,1),key,tokens.refresh().orElseThrow());
+                    var now=java.time.Instant.now();var until=now.plus(java.time.Duration.ofDays(1));
+                    assertThrows(GscOAuthGrantRepository.Problem.class,()->repo.finish(pending,grant,"SITE_OWNER",now,until,keyId,verifier)); // same nonce across verifier and refresh
+                    assertTrue(repo.currentExchange(pending));assertTrue(repo.finish(pending,grant,"SITE_OWNER",java.time.Instant.now(),until,keyId,refresh));
+                }
+                var active=repo.status(ws1,project,principal,HASH).orElseThrow();assertEquals("ACTIVE",active.status());assertTrue(active.fixtureOnly());assertFalse(repo.currentExchange(pending));
+                assertTrue(in(ws1,()->runtime.queryForObject("SELECT ciphertext IS NULL FROM s3_gsc_grant_attempt WHERE id=?",Boolean.class,b.id())));
+                assertThrows(DataAccessException.class,()->in(ws1,()->runtime.queryForObject("SELECT ciphertext FROM s3_gsc_grant_secret WHERE grant_id=?",byte[].class,grant)));
+                assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("DELETE FROM s3_gsc_grant_secret WHERE grant_id=?",grant)));
+                var b2=new ru.adops.app.connector.gsc.GscOAuthSafety.Binding(ws1,project,UUID.randomUUID(),config,scope,HASH,HASH);
+                try(var next=ru.adops.app.connector.gsc.GscOAuthSafety.issue(new ru.adops.app.connector.gsc.GscOAuthSafety.StateBinding(b2,principal,HASH),java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS))){
+                    var ver2=ru.adops.app.connector.gsc.GscOAuthSafety.seal(new ru.adops.app.connector.gsc.GscOAuthSafety.SecretContext(b2,ru.adops.app.connector.gsc.GscOAuthSafety.Purpose.ATTEMPT_PKCE,keyId,1),key,next.verifier());
+                    var p2=repo.issue(next.pending(),keyId,ver2);assertTrue(repo.reserve(p2,keyId).isPresent());
+                    UUID grant2=UUID.randomUUID();var gb2=new ru.adops.app.connector.gsc.GscOAuthSafety.Binding(ws1,project,grant2,config,scope,HASH,HASH);
+                    java.time.Instant verified=java.time.Instant.now(),expiry=verified.plusSeconds(8);
+                    try(var tokens2=ru.adops.app.connector.gsc.GscOAuthSafety.parseTokenResponse(tokenResponse,ru.adops.app.connector.gsc.GscOAuthSafety.Exchange.NEW_GRANT,verified)){
+                        var refresh2=ru.adops.app.connector.gsc.GscOAuthSafety.seal(new ru.adops.app.connector.gsc.GscOAuthSafety.SecretContext(gb2,ru.adops.app.connector.gsc.GscOAuthSafety.Purpose.GRANT_REFRESH,keyId,1),key,tokens2.refresh().orElseThrow());
+                        assertTrue(repo.finish(p2,grant2,"SITE_OWNER",verified,expiry,keyId,refresh2));
+                    }
+                    assertEquals(0,in(ws1,()->runtime.queryForObject("SELECT count(grant_id)::int FROM s3_gsc_grant_secret WHERE grant_id=?",Integer.class,grant)));
+                    var b3=new ru.adops.app.connector.gsc.GscOAuthSafety.Binding(ws1,project,UUID.randomUUID(),config,scope,HASH,HASH);
+                    try(var third=ru.adops.app.connector.gsc.GscOAuthSafety.issue(new ru.adops.app.connector.gsc.GscOAuthSafety.StateBinding(b3,principal,HASH),java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS))){
+                        var ver3=ru.adops.app.connector.gsc.GscOAuthSafety.seal(new ru.adops.app.connector.gsc.GscOAuthSafety.SecretContext(b3,ru.adops.app.connector.gsc.GscOAuthSafety.Purpose.ATTEMPT_PKCE,keyId,1),key,third.verifier());
+                        var p3=repo.issue(third.pending(),keyId,ver3);assertTrue(repo.reserve(p3,keyId).isPresent());
+                        assertTrue(repo.disconnect(ws1,project,principal,grant));assertTrue(repo.currentExchange(p3)); // historical ID does not cancel latest reconnect
+                        long wait=Math.max(0,java.time.Duration.between(java.time.Instant.now(),expiry.plusMillis(100)).toMillis());Thread.sleep(wait);
+                        assertEquals("EXPIRED",repo.status(ws1,project,principal).orElseThrow().status());
+                        assertTrue(repo.disconnect(ws1,project,principal,grant2));assertFalse(repo.currentExchange(p3));assertTrue(repo.disconnect(ws1,project,principal,grant2));
+                        assertEquals("CANCELLED",in(ws1,()->runtime.queryForObject("SELECT status FROM s3_gsc_grant_attempt WHERE id=?",String.class,b3.id())));
+                    }
+                    assertEquals(0,in(ws1,()->runtime.queryForObject("SELECT count(grant_id)::int FROM s3_gsc_grant_secret WHERE grant_id=?",Integer.class,grant2)));
+                }
+                assertEquals("EXPIRED",repo.status(ws1,project,principal).orElseThrow().status());assertEquals(0,in(ws2,()->runtime.queryForObject("SELECT count(*)::int FROM s3_gsc_grant WHERE id=?",Integer.class,grant)));
+                new StagingDatabaseRoleGuard(runtime).verify();
+                owner.execute("GRANT SELECT(ciphertext) ON s3_gsc_grant_secret TO adops_runtime");try{assertThrows(IllegalStateException.class,()->new StagingDatabaseRoleGuard(runtime).verify());}finally{owner.execute("REVOKE SELECT(ciphertext) ON s3_gsc_grant_secret FROM adops_runtime");}
+            }
+        }finally{Arrays.fill(key,(byte)0);}
     }
     @Test void exactVersionAndOpenSeoColumnGrantDriftFailsStartup(){
         var guard=new StagingDatabaseRoleGuard(runtime);guard.verify();

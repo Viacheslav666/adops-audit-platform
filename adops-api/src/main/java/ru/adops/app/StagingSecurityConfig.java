@@ -58,8 +58,11 @@ class StagingSecurityConfig {
         var resolver=new DefaultOAuth2AuthorizationRequestResolver(clients,"/oauth2/authorization");
         resolver.setAuthorizationRequestCustomizer(OAuth2AuthorizationRequestCustomizers.withPkce());
         http.authorizeHttpRequests(auth->auth.requestMatchers("/login","/error","/oauth2/authorization/adops","/login/oauth2/code/adops","/actuator/health","/actuator/health/**").permitAll()
-            .requestMatchers("/api/v1/**").hasAnyRole("OWNER","VIEWER").anyRequest().denyAll())
-            .exceptionHandling(e->e.defaultAuthenticationEntryPointFor(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),new AntPathRequestMatcher("/api/**")))
+            .requestMatchers("/api/v1/**").hasAnyRole("OWNER","VIEWER")
+            .requestMatchers("/oauth/gsc/callback").access((authentication,ctx)->new org.springframework.security.authorization.AuthorizationDecision(mode.gscOAuthFixture()&&authentication.get().isAuthenticated()&&authentication.get().getPrincipal() instanceof StagingUser))
+            .anyRequest().denyAll())
+            .exceptionHandling(e->e.defaultAuthenticationEntryPointFor(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),new AntPathRequestMatcher("/api/**"))
+                .defaultAuthenticationEntryPointFor(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),new AntPathRequestMatcher("/oauth/gsc/callback")))
             .oauth2Login(o->o.loginPage("/login").authorizationEndpoint(a->a.authorizationRequestResolver(resolver))
                 .userInfoEndpoint(u->u.oidcUserService(stagingOidcUserService))
                 .authorizedClientRepository(new DiscardAuthorizedClientRepository())

@@ -4,7 +4,7 @@ info:
   version: 0.19.0-s6c
   description: Dev/test form-login and explicit staging-only OIDC. PLAN_ONLY default; explicit v3/v4/v5 static HTTP policy and typed first-hop evidence, no static PASS; synthetic pilots only in dev/test, and controlled live/provider execution only in dev/test or individually approved S5b staging pilot.
     Read-only S4c dashboard, local S6a/S6b/S6c stored import evaluation and owner-uploaded
-    unverified GSC PAGE CSV (explicit v2 offline evidence only) and separate QUERY CSV (property-level candidates only), plus separate owner-declared GA4 session landing CSV (no rule evaluation). Ordinary staging new provider/network disabled, local offline imports allowed; S5b requires separate exact expiring admin policy, current OWNER and per-feature concrete binding. Existing API DTO/routes unchanged. No
+    unverified GSC PAGE CSV (explicit v2 offline evidence only) and separate QUERY CSV (property-level candidates only), plus separate owner-declared GA4 session landing CSV (no rule evaluation). Ordinary staging new provider/network disabled, local offline imports allowed; S5b requires separate exact expiring admin policy, current OWNER and per-feature concrete binding. Adds S3j-A local fixture-only masked GSC grant control plane; no real OAuth, provider call or new evaluation path. No
     production deployment.
 servers:
 - url: /
@@ -2287,6 +2287,188 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/gsc-connection:
+    get:
+      operationId: getGscFixtureConnection
+      summary: Read masked fixture-only grant metadata; no Google request or state mutation
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Masked fixture-only metadata; read-only status computes effective expiry/staleness
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            Referrer-Policy:
+              schema:
+                type: string
+                const: no-referrer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GscFixtureConnection'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+  /api/v1/projects/{id}/gsc-grants/authorize:
+    post:
+      operationId: startGscFixtureGrant
+      summary: Explicit OWNER consent starts an isolated local fixture grant; real OAuth disabled
+      description: Native same-origin form, bound to staging OIDC local lab and current exact admin descriptor. No query parameters or caller-supplied redirect/provider URI. Must present session CSRF in form body; workspace selection is in the form, not a header. Does not read indexed pages or sitemaps.
+      parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/GscFixtureAuthorize'
+      responses:
+        '303':
+          description: Browser redirect to fixed HTTPS loopback mock issuer with ephemeral PKCE challenge and state; never expose or log redirect query
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            Referrer-Policy:
+              schema:
+                type: string
+                const: no-referrer
+            Location:
+              schema:
+                type: string
+                format: uri
+              description: Lab-only fixed authorization origin and route, exact configured callback; no provider URL supplied by browser.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '415':
+          description: Native URL-encoded form required
+  /oauth/gsc/callback:
+    get:
+      operationId: completeGscFixtureCallback
+      summary: Isolated local fixture callback; atomically reserve one state before mock exchange
+      description: Local staging OIDC session only. Exactly one code or error is required; state is required once, all other accepted scalar query values occur at most once. Optional scope must equal the exact read-only Search Console scope. Reject unexpected fields, malformed values or stale sessions. Never expose or log query contents. Result is a fixed inert marker, not a real grant or an audit result.
+      parameters:
+      - name: state
+        in: query
+        required: true
+        schema:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{43}$'
+      - name: code
+        in: query
+        schema: {type: string, minLength: 1, maxLength: 4096}
+      - name: error
+        in: query
+        schema: {type: string, minLength: 1, maxLength: 128}
+      - name: scope
+        in: query
+        schema:
+          type: string
+          const: https://www.googleapis.com/auth/webmasters.readonly
+      - name: authuser
+        in: query
+        schema: {type: string, minLength: 1, maxLength: 128}
+      - name: prompt
+        in: query
+        schema: {type: string, minLength: 1, maxLength: 128}
+      responses:
+        '303':
+          description: Fixed same-origin callback result marker; no token, provider detail or project selection
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            Referrer-Policy:
+              schema:
+                type: string
+                const: no-referrer
+            Location:
+              schema:
+                type: string
+                enum:
+                - '/?gsc=connected'
+                - '/?gsc=denied'
+                - '/?gsc=failed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/projects/{id}/gsc-grants/{grantId}/disconnect:
+    post:
+      operationId: disconnectGscFixtureGrant
+      summary: Explicit OWNER local disconnect (including cancellation of pending latest reconnect)
+      description: Local status/secret removal only; idempotent terminal grant mutation. Latest grant ID can cancel pending/exchanging reconnect; older history cannot cancel an unrelated new attempt. Exact JSON true required after owner authorization. Does not call Google revoke or any external provider.
+      parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/Csrf'
+      - name: grantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GscFixtureDisconnect'
+      responses:
+        '200':
+          description: Masked fixture-only metadata; read-only status computes effective expiry/staleness
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            Referrer-Policy:
+              schema:
+                type: string
+                const: no-referrer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GscFixtureConnection'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/PlanUnavailable'
+        '415':
+          description: JSON required
   /api/v1/projects/{id}/gsc-page-import-previews:
     post:
       operationId: createGscPagePreview
@@ -2769,6 +2951,120 @@ components:
     UploadTooLarge:
       description: CSV or JSON upload exceeds bounded route limit
   schemas:
+    GscFixtureConnection:
+      type: object
+      additionalProperties: false
+      required: [available, configVersionId, scopeVersionId, propertyType, propertySha256, bindingRevision, grantId, grantStatus, permissionLevel, verifiedAt, expiresAt, blockers, sourceTrust, productionEligible]
+      properties:
+        available:
+          type: boolean
+        configVersionId:
+          type: [string, 'null']
+          format: uuid
+        scopeVersionId:
+          type: [string, 'null']
+          format: uuid
+        propertyType:
+          enum: [DOMAIN, URL_PREFIX, null]
+        propertySha256:
+          type: [string, 'null']
+          pattern: '^[0-9a-f]{64}$'
+        bindingRevision:
+          type: [string, 'null']
+          pattern: '^[0-9a-f]{64}$'
+        grantId:
+          type: [string, 'null']
+          format: uuid
+        grantStatus:
+          type: string
+          enum: [NOT_CONNECTED, ACTIVE, EXPIRED, BLOCKED_STALE, REAUTH_REQUIRED, REVOKED]
+        permissionLevel:
+          enum: [SITE_OWNER, SITE_FULL_USER, SITE_RESTRICTED_USER, null]
+        verifiedAt:
+          type: [string, 'null']
+          format: date-time
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+        blockers:
+          type: array
+          maxItems: 16
+          uniqueItems: true
+          items:
+            type: string
+            pattern: '^GSC_OAUTH_[A-Z0-9_]{1,80}$'
+        sourceTrust:
+          type: string
+          const: FIXTURE_ONLY
+        productionEligible:
+          type: boolean
+          const: false
+      allOf:
+      - if:
+          properties:
+            available:
+              const: true
+        then:
+          properties:
+            configVersionId: {type: string}
+            scopeVersionId: {type: string}
+            propertyType: {type: string}
+            propertySha256: {type: string}
+            bindingRevision: {type: string}
+            blockers: {maxItems: 0}
+        else:
+          properties:
+            bindingRevision: {type: 'null'}
+            blockers: {minItems: 1}
+      - if:
+          properties:
+            grantStatus:
+              const: NOT_CONNECTED
+        then:
+          properties:
+            grantId: {type: 'null'}
+            permissionLevel: {type: 'null'}
+            verifiedAt: {type: 'null'}
+            expiresAt: {type: 'null'}
+        else:
+          properties:
+            grantId: {type: string}
+            permissionLevel: {type: string}
+            verifiedAt: {type: string}
+            expiresAt: {type: string}
+      - if:
+          properties:
+            grantStatus:
+              const: ACTIVE
+        then:
+          properties:
+            available: {const: true}
+    GscFixtureAuthorize:
+      type: object
+      additionalProperties: false
+      required: [workspaceId, configVersionId, scopeVersionId, propertySha256, bindingRevision, confirmReadOnlyGrant, _csrf]
+      properties:
+        workspaceId: {type: string, format: uuid}
+        configVersionId: {type: string, format: uuid}
+        scopeVersionId: {type: string, format: uuid}
+        propertySha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        bindingRevision:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        confirmReadOnlyGrant:
+          type: string
+          const: 'true'
+        _csrf: {type: string, minLength: 1, maxLength: 4096}
+    GscFixtureDisconnect:
+      type: object
+      additionalProperties: false
+      required: [confirmLocalDisconnect]
+      properties:
+        confirmLocalDisconnect:
+          type: boolean
+          const: true
     CurrentUser:
       type: object
       additionalProperties: false

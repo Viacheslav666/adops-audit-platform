@@ -12,7 +12,7 @@ final class AdopsRuntimeMode {
         "ADOPS_FIXTURE_ENABLED","ADOPS_SCOPE_SETUP_ENABLED","ADOPS_REAL_PROOF_ENABLED","ADOPS_LIVE_HTTP_ENABLED","ADOPS_LIVE_V3_ENABLED","ADOPS_LIVE_V4_ENABLED","ADOPS_LIVE_V5_ENABLED",
         "ADOPS_LIVE_HTTP_WORKER_ENABLED","ADOPS_LIVE_EGRESS_APPROVED","ADOPS_CRAWLSEO_ENABLED","ADOPS_CRAWLSEO_WORKER_ENABLED",
         "ADOPS_CRAWLSEO_EGRESS_APPROVED","ADOPS_CANONRY_ENABLED","ADOPS_CANONRY_WORKER_ENABLED","ADOPS_CANONRY_EGRESS_APPROVED","ADOPS_CANONRY_GRAPH_ENABLED","ADOPS_CANONRY_GRAPH_WORKER_ENABLED","ADOPS_CANONRY_GRAPH_EGRESS_APPROVED","ADOPS_OPENSEO_ENABLED","ADOPS_OPENSEO_WORKER_ENABLED","ADOPS_OPENSEO_EGRESS_APPROVED","ADOPS_ELMO_ENABLED","ADOPS_ELMO_WORKER_ENABLED","ADOPS_ELMO_EGRESS_APPROVED");
-    private final boolean staging,lab,planWorkerEnabled,pilot;
+    private final boolean staging,lab,planWorkerEnabled,pilot,gscOAuthFixture;
     private final PilotPolicy policy;
     private final List<UUID> workspaces;
     private final String issuer,clientId,clientSecret,publicBase;
@@ -20,6 +20,10 @@ final class AdopsRuntimeMode {
         var profiles=Set.copyOf(Arrays.asList(env.getActiveProfiles()));
         if(profiles.isEmpty())throw bad("Explicit dev/test or staging profile required");
         staging=profiles.contains("staging");lab=profiles.contains("oidc-local-lab");pilot=profiles.contains("pilot-egress");
+        if(env.getProperty("ADOPS_GSC_OAUTH_ENABLED",Boolean.class,false)||env.getProperty("ADOPS_GSC_OAUTH_EGRESS_APPROVED",Boolean.class,false))throw bad("Real GSC OAuth is not implemented");
+        gscOAuthFixture=env.getProperty("ADOPS_GSC_OAUTH_FIXTURE_ENABLED",Boolean.class,false);
+        if(gscOAuthFixture&&(!staging||!lab||pilot))throw bad("GSC OAuth fixture requires isolated staging OIDC local lab");
+        if(gscOAuthFixture&&(env.getProperty("server.tomcat.accesslog.enabled",Boolean.class,false)||env.getProperty("spring.mvc.log-request-details",Boolean.class,false)))throw bad("OAuth fixture request logging forbidden");
         boolean pilotFlag=env.getProperty("ADOPS_PILOT_EGRESS_ENABLED",Boolean.class,false);
         String policyFile=env.getProperty("ADOPS_PILOT_POLICY_FILE","");
         if(pilot!=pilotFlag||pilot!=!policyFile.isBlank()||pilot&&!staging)throw bad("Explicit pilot profile, flag and read-only policy required together");
@@ -51,6 +55,7 @@ final class AdopsRuntimeMode {
             workspaces=List.of();policy=null;issuer=null;clientId=null;clientSecret=null;publicBase=null;
         }
     }
+    boolean gscOAuthFixture(){return gscOAuthFixture;}String gscOAuthCallback(){if(!gscOAuthFixture)throw bad("GSC OAuth fixture unavailable");return publicBase+"/oauth/gsc/callback";}
     boolean staging(){return staging;}boolean pilot(){return pilot;}PilotPolicy policy(){return policy;}boolean lab(){return lab;}boolean planWorkerEnabled(){return planWorkerEnabled;}List<UUID> workspaces(){return workspaces;}
     boolean allows(UUID id){return !staging||workspaces.contains(id);}
     String issuer(){return issuer;}String clientId(){return clientId;}String clientSecret(){return clientSecret;}
