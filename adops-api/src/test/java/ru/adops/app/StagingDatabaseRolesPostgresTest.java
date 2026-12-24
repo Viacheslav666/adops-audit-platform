@@ -92,6 +92,8 @@ class StagingDatabaseRolesPostgresTest {
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("29").load().migrate();
         assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("30").load().migrate();
+        assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
+        Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("31").load().migrate();
         // Run exact grant script twice to confirm repeatable privilege reconciliation.
         execute(migratorSource,read("grants.sql"));execute(migratorSource,read("grants.sql"));runtime=new JdbcTemplate(runtimeSource);tx=new TransactionTemplate(new DataSourceTransactionManager(runtimeSource));
         principal=principal(ISSUER,SUB);provision(ws1,principal,"OWNER","Lab One");provision(ws2,principal,"VIEWER","Lab Two",true); // explicit owner creates second workspace, then viewer separately
@@ -804,6 +806,16 @@ class StagingDatabaseRolesPostgresTest {
     private static String v030Records(String... records){
         try{var d=MessageDigest.getInstance("SHA-256");for(String x:records){byte[] b=x.getBytes(StandardCharsets.UTF_8);d.update(ByteBuffer.allocate(4).putInt(b.length).array());d.update(b);}return HexFormat.of().formatHex(d.digest());}
         catch(java.security.NoSuchAlgorithmException e){throw new AssertionError();}
+    }
+    @Test void v031GeoRoleAclDriftRejected(){
+        var guard=new StagingDatabaseRoleGuard(runtime);guard.verify();
+        owner.execute("GRANT SELECT ON s6_geo_sample TO adops_gsc_fixture_worker");
+        try{assertThrows(IllegalStateException.class,guard::verify);}finally{owner.execute("REVOKE SELECT ON s6_geo_sample FROM adops_gsc_fixture_worker");}
+        owner.execute("GRANT EXECUTE ON FUNCTION s6_geo_sha(text) TO adops_gsc_fixture_worker");
+        try{assertThrows(IllegalStateException.class,guard::verify);}finally{owner.execute("REVOKE EXECUTE ON FUNCTION s6_geo_sha(text) FROM adops_gsc_fixture_worker");}
+        owner.execute("GRANT UPDATE(workspace_id) ON s6_geo_sample_ref TO adops_runtime");
+        try{assertThrows(IllegalStateException.class,guard::verify);}finally{owner.execute("REVOKE UPDATE(workspace_id) ON s6_geo_sample_ref FROM adops_runtime");}
+        guard.verify();
     }
     @Test void exactVersionAndOpenSeoColumnGrantDriftFailsStartup(){
         var guard=new StagingDatabaseRoleGuard(runtime);guard.verify();

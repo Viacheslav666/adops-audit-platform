@@ -38,6 +38,25 @@ class CatalogController {
             new LiveHttpPaths(LiveV5Policy.REVISION,live,true),
             new StoredImportPaths(StoredImportEvaluator.REVISION_V5,stored,true),false);
     }
+    // V2 is a separate capability projection; historical v1 clients keep their strict shape and counts.
+    static final String EVALUATION_PATHS_V2="evaluation-paths-v2";
+    record StoredGeoSamplePaths(String revision,List<String> ruleIds,boolean requiresStoredEvidence,boolean authorizesMetricPass){}
+    record EvaluationPathsV2(String contractRevision,String catalogVersionId,int totalRules,List<String> supportedEvaluationPaths,
+                             int supportedEvaluationPathCount,LiveHttpPaths liveHttp,StoredImportPaths storedImport,
+                             StoredGeoSamplePaths storedGeoSample,boolean fullRuleCompletionAssumed){}
+    @GetMapping("/api/v1/catalog/versions/current/evaluation-paths/v2")
+    EvaluationPathsV2 evaluationPathsV2() {
+        return evaluationPathsV2(store.readCurrent(),LiveV5Policy.SUPPORTED,StoredImportRepository.SUPPORTED_V5.stream().sorted().toList());
+    }
+    static EvaluationPathsV2 evaluationPathsV2(CatalogSnapshot catalog,List<String> liveRuleIds,List<String> storedRuleIds) {
+        var v1=evaluationPaths(catalog,liveRuleIds,storedRuleIds);
+        var geo=List.of("M-V1");
+        if(!catalog.rules().stream().map(r->r.id()).collect(Collectors.toSet()).containsAll(geo))
+            throw new IllegalStateException("GEO evaluation paths outside current catalog");
+        var union=new TreeSet<String>(v1.supportedEvaluationPaths());union.addAll(geo);
+        return new EvaluationPathsV2(EVALUATION_PATHS_V2,v1.catalogVersionId(),v1.totalRules(),List.copyOf(union),union.size(),
+            v1.liveHttp(),v1.storedImport(),new StoredGeoSamplePaths(ElmoLocalGeoSample.REVISION,geo,true,false),false);
+    }
     @GetMapping("/api/v1/me")
     Map<String,Object> me(Authentication auth) {
         if(mode.staging())return Map.of("username",auth.getName(),"roles",projects.workspaces(auth.getName()).items().stream().map(PlanOnlyModels.Workspace::role).distinct().sorted().toList());

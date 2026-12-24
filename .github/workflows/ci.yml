@@ -261,6 +261,10 @@ jobs:
         env:
           ADOPS_GRAPH_EVAL_UI_MOCK: fixture
         run: python scripts/browser_smoke_s6e_graph_fixture.py
+      - name: S6f local stored GEO sample browser fixture (no provider traffic)
+        env:
+          ADOPS_GEO_SAMPLE_UI_MOCK: fixture
+        run: python scripts/browser_smoke_s6f_geo_sample.py
       - name: S5a dev session logout and expiry browser smoke
         run: python scripts/browser_smoke_s5a_session.py
       - name: Compose logs on failure (fixture stack only)
