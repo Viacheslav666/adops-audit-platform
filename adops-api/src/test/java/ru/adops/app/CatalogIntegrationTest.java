@@ -43,20 +43,20 @@ class CatalogIntegrationTest {
         var response=mvc.perform(get(endpoint).session(session)).andExpect(status().isOk())
             .andExpect(jsonPath("$.catalogVersionId").value(before.version()))
             .andExpect(jsonPath("$.totalRules").value(184))
-            .andExpect(jsonPath("$.supportedEvaluationPathCount").value(59))
-            .andExpect(jsonPath("$.supportedEvaluationPaths.length()").value(59))
+            .andExpect(jsonPath("$.supportedEvaluationPathCount").value(62))
+            .andExpect(jsonPath("$.supportedEvaluationPaths.length()").value(62))
             .andExpect(jsonPath("$.liveHttp.revision").value(LiveV5Policy.REVISION))
             .andExpect(jsonPath("$.liveHttp.ruleIds.length()").value(35))
             .andExpect(jsonPath("$.liveHttp.requiresExplicitEnablement").value(true))
-            .andExpect(jsonPath("$.storedImport.revision").value(StoredImportEvaluator.REVISION_V4))
-            .andExpect(jsonPath("$.storedImport.ruleIds.length()").value(24))
+            .andExpect(jsonPath("$.storedImport.revision").value(StoredImportEvaluator.REVISION_V5))
+            .andExpect(jsonPath("$.storedImport.ruleIds.length()").value(27))
             .andExpect(jsonPath("$.storedImport.requiresStoredEvidence").value(true))
             .andExpect(jsonPath("$.fullRuleCompletionAssumed").value(false)).andReturn().getResponse();
         var node=json.readTree(response.getContentAsString());
         var live=LiveV5Policy.SUPPORTED.stream().distinct().sorted().toList();
-        var stored=StoredImportRepository.SUPPORTED.stream().sorted().toList();
+        var stored=StoredImportRepository.SUPPORTED_V5.stream().sorted().toList();
         var union=new java.util.TreeSet<String>(live);union.addAll(stored);
-        assertEquals(59,union.size());assertTrue(java.util.Collections.disjoint(live,stored));
+        assertEquals(62,union.size());assertTrue(java.util.Collections.disjoint(live,stored));
         assertEquals(json.valueToTree(live),node.get("liveHttp").get("ruleIds"));
         assertEquals(json.valueToTree(stored),node.get("storedImport").get("ruleIds"));
         assertEquals(json.valueToTree(union),node.get("supportedEvaluationPaths"));

@@ -243,6 +243,10 @@ jobs:
         env:
           ADOPS_GRAPH_UI_MOCK: fixture
         run: python scripts/browser_smoke_s3i_graph_fixture.py
+      - name: S6e stored graph evaluation positive UI fixture (synthetic read-only responses)
+        env:
+          ADOPS_GRAPH_EVAL_UI_MOCK: fixture
+        run: python scripts/browser_smoke_s6e_graph_fixture.py
       - name: S5a dev session logout and expiry browser smoke
         run: python scripts/browser_smoke_s5a_session.py
       - name: Compose logs on failure (fixture stack only)

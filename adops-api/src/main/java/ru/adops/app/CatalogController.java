@@ -25,7 +25,7 @@ class CatalogController {
                            boolean fullRuleCompletionAssumed){}
     @GetMapping("/api/v1/catalog/versions/current/evaluation-paths")
     EvaluationPaths evaluationPaths() {
-        return evaluationPaths(store.readCurrent(),LiveV5Policy.SUPPORTED,StoredImportRepository.SUPPORTED.stream().sorted().toList());
+        return evaluationPaths(store.readCurrent(),LiveV5Policy.SUPPORTED,StoredImportRepository.SUPPORTED_V5.stream().sorted().toList());
     }
     static EvaluationPaths evaluationPaths(CatalogSnapshot catalog,List<String> liveRuleIds,List<String> storedRuleIds) {
         var catalogIds=catalog.rules().stream().map(r->r.id()).collect(Collectors.toSet());
@@ -36,7 +36,7 @@ class CatalogController {
         if(!catalogIds.containsAll(union))throw new IllegalStateException("Evaluation paths outside current catalog");
         return new EvaluationPaths(catalog.version(),catalog.rules().size(),List.copyOf(union),union.size(),
             new LiveHttpPaths(LiveV5Policy.REVISION,live,true),
-            new StoredImportPaths(StoredImportEvaluator.REVISION_V4,stored,true),false);
+            new StoredImportPaths(StoredImportEvaluator.REVISION_V5,stored,true),false);
     }
     @GetMapping("/api/v1/me")
     Map<String,Object> me(Authentication auth) {
