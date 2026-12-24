@@ -8,7 +8,7 @@ import static ru.adops.app.StoredImportRepository.*;
 /** Versioned, local-only evaluation of explicitly bound immutable provider receipts.
  * No acquisition, no provider clients, no arbitrary request JSON. Does not authorize PASS. */
 final class StoredImportEvaluator {
-    static final String REVISION="stored-import-evaluator-v1",REVISION_V2="stored-import-evaluator-v2",REVISION_V3="stored-import-evaluator-v3",REVISION_V4="stored-import-evaluator-v4",REVISION_V5="stored-import-evaluator-v5",REVISION_V6="stored-import-evaluator-v6";
+    static final String REVISION="stored-import-evaluator-v1",REVISION_V2="stored-import-evaluator-v2",REVISION_V3="stored-import-evaluator-v3",REVISION_V4="stored-import-evaluator-v4",REVISION_V5="stored-import-evaluator-v5",REVISION_V6="stored-import-evaluator-v6",REVISION_V7="stored-import-evaluator-v7";
     static final Set<String> SUPPORTED=Set.of("M-05","M-06","M-33","M-34","M-35","M-41","M-77","A-16","N-47","M-V2");
     private static final Set<Integer> REDIRECTS=Set.of(301,302,307,308);
     private static final Set<String> CRAWL=Set.of("CRAWLSEO","OPENSEO","CANONRY");
@@ -40,6 +40,8 @@ final class StoredImportEvaluator {
 
     List<Outcome> evaluate(Plan plan,List<SourceData> receipts){
         Objects.requireNonNull(plan);Objects.requireNonNull(receipts);
+        if(REVISION_V7.equals(plan.evaluatorRevision()))return evaluateV7(plan,receipts);
+        if(plan.jointPolicies()!=null||plan.sources().stream().anyMatch(x->GscJointStoredEvaluator.SOURCE.equals(x.source()))||receipts.stream().anyMatch(x->x.joint()!=null||GscJointStoredEvaluator.SOURCE.equals(x.source().source())))throw invalid();
         if(REVISION_V6.equals(plan.evaluatorRevision()))return evaluateV6(plan,receipts);
         if(REVISION_V5.equals(plan.evaluatorRevision()))return evaluateV5(plan,receipts);
         if(REVISION_V4.equals(plan.evaluatorRevision()))return evaluateV4(plan,receipts);
@@ -222,6 +224,58 @@ final class StoredImportEvaluator {
         default->throw invalid();};}
     static Set<String> v6PlanSupported(List<String> selected,List<SourceSnapshot> sources){
         var out=new HashSet<>(legacySupported(effectiveLegacyRevision(selected,sources)));out.addAll(CanonryWitnessEvaluator.SUPPORTED);return Set.copyOf(out);
+    }
+    /** V7 strips joint source/rules before the first legacy selection; V6 then derives its own residual V1–5. */
+    static String v7LegacyRevision(List<String> selected,List<SourceSnapshot> sources){
+        var old=selected.stream().filter(id->!GscJointStoredEvaluator.SUPPORTED.contains(id)).toList();
+        var legacy=sources.stream().filter(x->!GscJointStoredEvaluator.SOURCE.equals(x.source())).toList();
+        return old.stream().anyMatch(CanonryWitnessEvaluator.SUPPORTED::contains)?REVISION_V6:effectiveLegacyRevision(old,legacy);
+    }
+    static Set<String> v7PlanSupported(List<String> selected,List<SourceSnapshot> sources){
+        var old=selected.stream().filter(id->!GscJointStoredEvaluator.SUPPORTED.contains(id)).toList();
+        var legacy=sources.stream().filter(x->!GscJointStoredEvaluator.SOURCE.equals(x.source())).toList();
+        String revision=v7LegacyRevision(selected,sources);
+        var admitted=new HashSet<>(REVISION_V6.equals(revision)?v6PlanSupported(old,legacy):legacySupported(revision));
+        admitted.addAll(GscJointStoredEvaluator.SUPPORTED);return Set.copyOf(admitted);
+    }
+    private List<Outcome> evaluateV7(Plan plan,List<SourceData> receipts){
+        if(plan.sources().size()!=receipts.size()||receipts.size()>10||plan.jointPolicies()==null||
+            plan.ruleIds().stream().noneMatch(GscJointStoredEvaluator.SUPPORTED::contains))throw invalid();
+        var names=new HashSet<String>();var legacyData=new ArrayList<SourceData>();GscJointStoredEvaluator.Verified joint=null;
+        for(var d:receipts){
+            var ss=d.source();if(!plan.sources().contains(ss)||!names.add(ss.source())||!plan.configVersionId().equals(ss.configVersionId()))throw invalid();
+            if(GscJointStoredEvaluator.SOURCE.equals(ss.source())){
+                joint=d.joint();if(joint==null||d.receipt()!=null||d.workspaceId()==null||!jointSnapshot(joint.snapshot()).equals(ss))throw invalid();
+                var expected=new GscJointStoredEvaluator.Context(d.workspaceId(),plan.projectId(),plan.configVersionId(),plan.catalogVersionId(),ss.expectedDomain(),plan.createdAt(),plan.maxAgeDays(),ss.importId());
+                if(!expected.equals(joint.context()))throw invalid();
+            }else{
+                if(d.joint()!=null)throw invalid();legacyData.add(d);
+            }
+        }
+        var policies=new TreeMap<String,GscJointStoredEvaluator.Policy>();
+        for(var policy:GscJointStoredEvaluator.canonicalPolicies(plan.ruleIds(),plan.jointPolicies(),joint))policies.put(policy.ruleId(),policy);
+        var legacyRules=plan.ruleIds().stream().filter(id->!GscJointStoredEvaluator.SUPPORTED.contains(id)).toList();
+        var legacySources=plan.sources().stream().filter(x->!GscJointStoredEvaluator.SOURCE.equals(x.source())).toList();
+        String legacy=v7LegacyRevision(plan.ruleIds(),plan.sources());
+        Set<String> admitted=REVISION_V6.equals(legacy)?v6PlanSupported(legacyRules,legacySources):legacySupported(legacy);
+        var original=new HashMap<String,Outcome>();
+        if(!legacyRules.isEmpty()){
+            var oldPlan=new Plan(plan.planId(),plan.projectId(),plan.configVersionId(),plan.catalogVersionId(),plan.planHash(),plan.createdAt(),plan.expiresAt(),
+                legacyRules,legacySources,plan.maxAgeDays(),plan.importantUrlSha256(),legacyRules.stream().filter(admitted::contains).toList(),
+                legacyRules.stream().filter(id->!admitted.contains(id)).toList(),legacy,plan.graphPolicies(),plan.witnessPolicies());
+            evaluate(oldPlan,List.copyOf(legacyData)).forEach(o->original.put(o.ruleId(),o));
+        }
+        var result=new ArrayList<Outcome>();
+        for(String id:plan.ruleIds()){
+            if(!GscJointStoredEvaluator.SUPPORTED.contains(id)){result.add(Objects.requireNonNull(original.get(id)));continue;}
+            var outcome=GscJointStoredEvaluator.evaluate(id,policies.get(id),joint);
+            var refs=new ArrayList<EvidenceRef>();
+            for(var ref:outcome.evidence()){
+                if(joint==null)throw invalid();refs.add(new EvidenceRef(GscJointStoredEvaluator.SOURCE,joint.snapshot().importId(),ref.kind(),ref.ordinal()));
+            }
+            result.add(new Outcome(id,"COMPLETED",outcome.verdict(),false,outcome.reasonCodes(),outcome.missingSources(),refs,outcome.matchedEvidenceCount(),0,null,outcome.jointWitnessGroups()));
+        }
+        return List.copyOf(result);
     }
     private List<Outcome> evaluateV6(Plan plan,List<SourceData> receipts){
         if(plan.sources().size()!=receipts.size()||receipts.size()>9||plan.ruleIds().stream().noneMatch(CanonryWitnessEvaluator.SUPPORTED::contains))throw invalid();
