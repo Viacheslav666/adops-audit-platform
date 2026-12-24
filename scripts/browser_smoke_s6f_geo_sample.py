@@ -105,7 +105,7 @@ with sync_playwright() as pw:
         panel.get_by_label("Начало окна UTC (включительно)",exact=True).fill(start.strftime("%Y-%m-%dT%H:%M"));panel.get_by_label("Конец окна UTC (исключительно)",exact=True).fill(end.strftime("%Y-%m-%dT%H:%M"));panel.get_by_label("Заявленный язык (необязательно)",exact=True).select_option(value="en")
         panel.get_by_label("Страна",exact=True).select_option(value="US");panel.get_by_label("Количество ожидаемых владельцем",exact=True).fill("5");panel.get_by_role("button",name="Добавить группу",exact=True).click()
         panel.get_by_label("Страна",exact=True).select_option(value="");panel.get_by_label("Количество ожидаемых владельцем",exact=True).fill("1");panel.get_by_role("button",name="Добавить группу",exact=True).click()
-        panel.get_by_role("radio",name=re.compile(r"chatgpt / openai-api / US /")).check()
+        panel.get_by_role("radio",name="chatgpt / openai-api / US / веб-поиск выключен · выбрано 0/5",exact=True).check()
         for c in selected[:2]:panel.get_by_role("checkbox",name="Выбрать импорт "+c["importId"],exact=True).check()
         panel.get_by_role("button",name="Следующая страница",exact=True).click()
         panel.get_by_role("checkbox",name="Выбрать импорт "+selected[2]["importId"],exact=True).check()
