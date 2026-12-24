@@ -621,15 +621,16 @@ class StagingDatabaseRolesPostgresTest {
         assertEquals(queued,repo.replay(ws1,project,principal,b.connectorId(),"run1",key,config,b.providerProjectId(),b.providerProjectName(),b.expectedDomain(),b.providerSiteKey(),HASH).orElseThrow());
         var claim=repo.claim(b,HASH).orElseThrow();assertTrue(repo.current(claim,b,HASH));
         var request=new ru.adops.app.connector.canonry.CanonryGraphConnector.Request(ws1,project,b.connectorId(),queued.id(),"run1");
+        // Freeze one selected-run timestamp for all six responses; fixture derives the UTC date from it.
+        var observedAt=java.time.Instant.now().minus(java.time.Duration.ofDays(2)).truncatedTo(java.time.temporal.ChronoUnit.DAYS);
         var graph=new ru.adops.app.connector.canonry.CanonryGraphConnector(b,get->{
             assertTrue(repo.current(claim,b,HASH));var intent=repo.reserveRead(claim,b,HASH,get);assertTrue(intent.allowed());assertTrue(intent.newlyIssued());assertTrue(repo.current(claim,b,HASH));
             var prior=repo.reserveRead(claim,b,HASH,get);assertFalse(prior.allowed());assertFalse(prior.newlyIssued());
-            var original=ru.adops.app.connector.canonry.CanonryGraphWorkflowFixture.response(b,request,get);
-            byte[] updated=new String(original.body(),StandardCharsets.UTF_8).replace("2026-01-01T04:05:06Z",java.time.Instant.now().minus(java.time.Duration.ofDays(2)).truncatedTo(java.time.temporal.ChronoUnit.DAYS).toString()).getBytes(StandardCharsets.UTF_8);
-            var reply=new ru.adops.app.connector.canonry.CanonryGraphConnector.Reply(original.status(),original.mediaType(),original.contentEncoding(),updated,original.fetchedAt());
+            var reply=ru.adops.app.connector.canonry.CanonryGraphWorkflowFixture.response(b,request,get,observedAt);
             assertTrue(repo.completeRead(claim,intent.intentId(),b,HASH,"COMPLETE",FixtureRegistry.sha(reply.body()),reply.body().length,reply.fetchedAt()));return reply;
         },java.time.Clock.systemUTC());
         var receipt=graph.importExisting(request);assertEquals(6,receipt.sources().size());assertEquals(2,receipt.pages().size());assertEquals(1,receipt.edges().size());assertFalse(receipt.authorizesMetricPass());
+        assertEquals(observedAt,receipt.observedAt());
         assertTrue(repo.finish(claim,b,HASH,receipt));assertFalse(repo.current(claim,b,HASH));var saved=repo.get(ws1,project,queued.id(),principal).orElseThrow();assertEquals("COMPLETED",saved.run().status());assertEquals(receipt,saved.result().receipt());assertFalse(saved.result().authorizesMetricPass());
         assertEquals(6,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3_canonry_graph_intent WHERE import_id=?",Integer.class,queued.id())));assertEquals(6,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3_canonry_graph_response WHERE import_id=? AND http_status=200",Integer.class,queued.id())));assertEquals(0,in(ws2,()->runtime.queryForObject("SELECT count(*)::int FROM s3_canonry_graph_result WHERE import_id=?",Integer.class,queued.id())));
         assertEquals(saved.run(),repo.replay(ws1,project,principal,b.connectorId(),"run1",key,config,b.providerProjectId(),b.providerProjectName(),b.expectedDomain(),b.providerSiteKey(),HASH).orElseThrow());

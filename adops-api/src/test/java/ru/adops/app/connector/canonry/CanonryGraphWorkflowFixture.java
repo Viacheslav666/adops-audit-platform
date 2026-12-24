@@ -7,6 +7,7 @@ import ru.adops.domain.http.transport.PublicAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.*;
 
 import static ru.adops.app.connector.canonry.CanonryGraphConnector.*;
@@ -22,10 +23,12 @@ public final class CanonryGraphWorkflowFixture {
         return ORDER.stream().map(endpoint->body(b,providerRunId,endpoint).toString()).toList();
     }
     public static Reply response(Binding b,Request request,Get get){return response(b,request.providerRunId(),get);}
-    public static Reply response(Binding b,String providerRunId,Get get){
+    public static Reply response(Binding b,String providerRunId,Get get){return response(b,providerRunId,get,Instant.parse("2026-01-01T04:05:06Z"));}
+    public static Reply response(Binding b,Request request,Get get,Instant observedAt){return response(b,request.providerRunId(),get,observedAt);}
+    private static Reply response(Binding b,String providerRunId,Get get,Instant observedAt){
         if(!b.workspaceId().equals(get.workspaceId())||!b.projectId().equals(get.projectId())||!b.connectorId().equals(get.connectorId())||
             !b.credentialRef().equals(get.credentialRef())||!exactUri(b,providerRunId,get.endpoint(),null).equals(get.uri()))throw new Failure(Reason.SCOPE_MISMATCH);
-        byte[] raw=body(b,providerRunId,get.endpoint()).toString().getBytes(StandardCharsets.UTF_8);
+        byte[] raw=body(b,providerRunId,get.endpoint(),observedAt).toString().getBytes(StandardCharsets.UTF_8);
         if(raw.length>get.maxBytes())throw new Failure(Reason.BODY_LIMIT);return new Reply(200,"application/json",null,raw,Instant.now());
     }
     public static ReadOnlyTransport transport(Binding b,String providerRunId,CanonryGraphWorkflowTlsLab lab,Runnable beforeDial){
@@ -38,10 +41,10 @@ public final class CanonryGraphWorkflowFixture {
         var v=obj().put("scope","selected-snapshot").put("total",2).put("eligible",2).put("excluded",0).put("urlVersions",0).put("urlVersionsNotFetched",3);
         v.putArray("excludedReasons");return v;
     }
-    private static ObjectNode common(Binding b,String run){
+    private static ObjectNode common(Binding b,String run,Instant observedAt){
         var v=obj().put("project",b.providerProjectName()).put("hasCrawlData",true).put("runId",run).put("complete",true).put("termination","complete");
-        var selection=obj().put("reason","explicit-run").put("date","2026-01-01").put("sameDateRunCount",1).put("ambiguousDate",false).put("candidatesTruncated",false);
-        selection.putArray("candidates").add(obj().put("runId",run).put("createdAt","2026-01-01T04:05:06Z").put("complete",true).put("pages",2));v.set("runSelection",selection);return v;
+        var selection=obj().put("reason","explicit-run").put("date",observedAt.atZone(ZoneOffset.UTC).toLocalDate().toString()).put("sameDateRunCount",1).put("ambiguousDate",false).put("candidatesTruncated",false);
+        selection.putArray("candidates").add(obj().put("runId",run).put("createdAt",observedAt.toString()).put("complete",true).put("pages",2));v.set("runSelection",selection);return v;
     }
     private static ObjectNode page(Binding b,boolean root,String rootUrl,String childUrl){
         var v=obj().put("nodeKey",root?"fixture-root":"fixture-item").put("url",root?rootUrl:childUrl).put("site",b.providerSiteKey())
@@ -50,11 +53,12 @@ public final class CanonryGraphWorkflowFixture {
             .put("inboundUniqueEdges",root?0:1).put("outboundUniqueEdges",root?1:0).put("inboundOccurrences",root?0:2).put("outboundOccurrences",root?2:0);
         v.put("finalUrl",root?rootUrl:childUrl).putNull("canonicalUrl").putNull("urlVersionOf");return v;
     }
-    public static ObjectNode body(Binding b,String providerRunId,Endpoint endpoint){
+    public static ObjectNode body(Binding b,String providerRunId,Endpoint endpoint){return body(b,providerRunId,endpoint,Instant.parse("2026-01-01T04:05:06Z"));}
+    private static ObjectNode body(Binding b,String providerRunId,Endpoint endpoint,Instant observedAt){
         String root="https://"+b.expectedDomain()+"/",child=root+"catalog/item?private=query";
         if(endpoint==Endpoint.PROJECT||endpoint==Endpoint.PROJECT_RECHECK)
             return obj().put("id",b.providerProjectId()).put("name",b.providerProjectName()).put("canonicalDomain",b.expectedDomain()).put("configRevision",3);
-        ObjectNode v=common(b,providerRunId);
+        ObjectNode v=common(b,providerRunId,observedAt);
         if(endpoint==Endpoint.CRAWL||endpoint==Endpoint.CRAWL_RECHECK){
             v.put("legacyAuditAvailable",false).put("runStatus","completed").put("requestedRootUrl",root).put("rootUrl",root).put("detailsAvailable",true)
                 .put("crawlSchemaVersion","fixture-schema").put("engineVersion","fixture-engine").put("normalizationVersion","fixture-normalization")

@@ -111,8 +111,11 @@ with sync_playwright() as pw:
         expect(result_panel.get_by_text("Завершено частично (COMPLETED_PARTIAL)",exact=True)).to_be_visible(timeout=20000)
         expect(result_panel.locator("dt").filter(has_text=re.compile(r"^Охват выбранных правил$")).locator("xpath=following-sibling::dd[1]")).to_have_text("0/3 · 0%")
         expect(result_panel.locator("dt").filter(has_text=re.compile(r"^Качество среди информативных$")).locator("xpath=following-sibling::dd[1]")).to_have_text("Нет данных")
-        path_row=result_panel.locator("ul.run-rules > li").filter(has=result_panel.locator("strong").filter(has_text=re.compile(r"^M-38 ·")))
-        path_row.get_by_text("Положительные сохранённые наблюдения (1)",exact=True).click()
+        path_row=result_panel.locator("ul.run-rules > li").filter(has=page.locator("strong").filter(has_text=re.compile(r"^M-38 ·")))
+        expect(path_row).to_have_count(1)
+        summary=path_row.locator("details > summary").filter(has_text=re.compile(r"^Положительные сохранённые наблюдения \(1\)$"))
+        expect(summary).to_be_visible()
+        summary.click()
         witness=path_row.locator("details > ol > li > ol > li > a")
         expect(witness).to_have_text(["PAGE №1","EDGE №1","PAGE №2","EDGE №2","PAGE №3"])
         assert mutations==["plan","run"] and len(graph_detail_reads)==1 and not blocked
