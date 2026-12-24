@@ -73,7 +73,29 @@ final class StagingDatabaseRoleGuard {
                 AND privilege_type IN ('UPDATE','REFERENCES') AND NOT(table_name IN ('s3_openseo_import','s3_elmo_import','s3_canonry_graph_import') AND privilege_type='UPDATE' AND column_name IN ('status','reason')))
             """);
         require("""
-            SELECT (SELECT array_agg(CAST(version AS int) ORDER BY CAST(version AS int)) FROM flyway_schema_history WHERE success AND version IS NOT NULL) = ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,27,28]
+            SELECT bool_and(has_table_privilege(current_user,t,'SELECT') AND has_table_privilege(current_user,t,'INSERT')
+                  AND NOT has_table_privilege(current_user,t,'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
+              FROM unnest(ARRAY['s3_gsc_grant_attempt','s3_gsc_grant','s3_gsc_grant_event']) t
+            """);
+        require("""
+            SELECT has_table_privilege(current_user,'s3_gsc_grant_nonce','INSERT')
+              AND NOT has_table_privilege(current_user,'s3_gsc_grant_nonce','SELECT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+              AND has_table_privilege(current_user,'s3_gsc_grant_secret','INSERT') AND has_table_privilege(current_user,'s3_gsc_grant_secret','DELETE')
+              AND NOT has_table_privilege(current_user,'s3_gsc_grant_secret','SELECT,UPDATE,TRUNCATE,REFERENCES,TRIGGER')
+              AND NOT has_column_privilege(current_user,'s3_gsc_grant_secret','ciphertext','SELECT')
+              AND has_column_privilege(current_user,'s3_gsc_grant_secret','workspace_id','SELECT') AND has_column_privilege(current_user,'s3_gsc_grant_secret','project_id','SELECT') AND has_column_privilege(current_user,'s3_gsc_grant_secret','key_id','SELECT')
+              AND has_column_privilege(current_user,'s3_gsc_grant_secret','nonce','SELECT')
+              AND has_column_privilege(current_user,'s3_gsc_grant_secret','grant_id','SELECT')
+              AND has_column_privilege(current_user,'s3_gsc_grant_attempt','status','UPDATE')
+              AND has_column_privilege(current_user,'s3_gsc_grant_attempt','reason','UPDATE')
+              AND has_column_privilege(current_user,'s3_gsc_grant','status','UPDATE')
+              AND NOT EXISTS(SELECT 1 FROM information_schema.column_privileges WHERE grantee=current_user AND table_schema='public'
+                 AND table_name IN ('s3_gsc_grant_attempt','s3_gsc_grant','s3_gsc_grant_event','s3_gsc_grant_secret','s3_gsc_grant_nonce')
+                 AND (privilege_type IN ('UPDATE','REFERENCES') AND NOT(privilege_type='UPDATE' AND (table_name='s3_gsc_grant_attempt' AND column_name IN ('status','reason') OR table_name='s3_gsc_grant' AND column_name='status'))
+                 OR privilege_type='SELECT' AND (table_name='s3_gsc_grant_nonce' OR table_name='s3_gsc_grant_secret' AND column_name NOT IN ('workspace_id','project_id','grant_id','key_id','nonce'))))
+            """);
+        require("""
+            SELECT (SELECT array_agg(CAST(version AS int) ORDER BY CAST(version AS int)) FROM flyway_schema_history WHERE success AND version IS NOT NULL) = ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29]
                AND NOT EXISTS(SELECT 1 FROM flyway_schema_history WHERE NOT success)
             """);
     }
