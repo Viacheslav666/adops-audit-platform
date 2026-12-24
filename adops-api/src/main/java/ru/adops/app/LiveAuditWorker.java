@@ -283,7 +283,7 @@ class LiveAuditWorker {
                 if(v6&&state.firstDial!=null&&aiPlan.byUrl().containsKey(root.rootUrl())&&!result.hops().isEmpty()
                     &&withinRun(claim,start)&&available.getAsBoolean()){
                     try{
-                        Hop hop=result.hops().getFirst();var first=state.firstDial;var receipt=first.receipt();
+                        GuardedHttpWalk.Hop hop=result.hops().getFirst();var first=state.firstDial;var receipt=first.receipt();
                         byte[] bodyBytes=hop.body();
                         if(!URI.create(root.rootUrl()).equals(hop.request())||hop.status()!=receipt.status()||hop.completeBody()!=receipt.completeBody()
                             ||hop.tlsVerified()!=receipt.tlsVerified()||hop.tlsVerified()!=hop.request().getScheme().equals("https")
