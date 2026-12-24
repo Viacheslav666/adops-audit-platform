@@ -65,8 +65,15 @@ with sync_playwright() as pw:
                     assert req.method=="POST" and mutations[-1:]==["plan"] and (req.headers.get("x-csrf-token") or req.headers.get("x-xsrf-token"))
                     assert req.post_data_json=={"planId":fixture["plan"]["planId"],"planSha256":fixture["plan"]["planSha256"],"confirmReadExistingFixture":True}
                     k=req.headers.get("idempotency-key");assert k and re.fullmatch(r"[A-Za-z0-9._:-]{16,128}",k) and k not in keys
-                    keys.append(k);mutations.append("register");j=job(fixture["plan"]);fixture["jobs"].insert(0,j)
-                    if len(keys)==2:
+                    keys.append(k);mutations.append("register")
+                    if len(keys)==1:
+                        # Server rejected after locked idempotency lookup and before INSERT.
+                        # The same rejected plan/key must not strand future previews.
+                        fixture["stalePlanId"]=fixture["plan"]["planId"]
+                        route.fulfill(status=409,content_type="application/problem+json",json={"type":"about:blank","title":"Conflict","status":409,"detail":"GSC read fixture request unavailable or rejected","code":"GSC_READ_PLAN_STALE"});return
+                    assert fixture["plan"]["planId"]!=fixture["stalePlanId"]
+                    j=job(fixture["plan"]);fixture["jobs"].insert(0,j)
+                    if len(keys)==3:
                         # Simulate lost registration response: only exact history may
                         # resolve pending attempt after F5, no repeat or new key.
                         j.update(status="UNKNOWN_OUTCOME",reason="REFRESH_UNKNOWN_OUTCOME",startedAt=j["createdAt"],finishedAt=iso(),refreshReservedCount=1,refreshDispatchCount=1,refreshUnknownCount=1)
@@ -153,6 +160,16 @@ with sync_playwright() as pw:
             expect(launch).to_be_disabled()
             panel.get_by_role("checkbox",name=re.compile(r"^Подтверждаю только этот неизменяемый план")).check();launch.click()
         freeze()
+        expect(panel.get_by_text(re.compile(r"^Сервер отклонил регистрацию до создания задания для этого ключа"))).to_be_visible(timeout=20000)
+        expect(panel.get_by_text("Регистрация не проверена",exact=True)).to_have_count(0)
+        expect(panel.get_by_role("button",name="Сформировать точный тестовый план чтения",exact=True)).to_have_count(0)
+        assert mutations==["plan","register"] and len(fixture["jobs"])==1
+        # F5 retains no pending key after a definitive pre-insert rejection. A new
+        # masked plan requires explicit scope read and confirmation, not auto retry.
+        page.reload(wait_until="domcontentloaded");reselect()
+        expect(panel.get_by_text("Регистрация не проверена",exact=True)).to_have_count(0)
+        assert mutations==["plan","register"]
+        freeze()
         expect(panel.get_by_text(re.compile(r"^Получен точный ответ регистрации"))).to_be_visible(timeout=20000)
         expect(panel.get_by_role("button",name="Обновить статус выбранного задания GSC",exact=True)).to_be_enabled(timeout=20000)
         panel.get_by_role("button",name="Обновить статус выбранного задания GSC",exact=True).click()
@@ -163,7 +180,7 @@ with sync_playwright() as pw:
         expect(panel.get_by_role("button",name="Прочитать возможность тестового чтения",exact=True)).to_be_enabled(timeout=20000)
         freeze()
         expect(panel.get_by_text("Регистрация не проверена",exact=True)).to_be_visible(timeout=20000)
-        assert mutations==["plan","register","cancel","plan","register"]
+        assert mutations==["plan","register","plan","register","cancel","plan","register"]
         page.reload(wait_until="domcontentloaded");reselect()
         expect(panel.get_by_text("Регистрация не проверена",exact=True)).to_be_visible(timeout=20000)
         panel.get_by_role("button",name="Обновить историю тестового чтения",exact=True).click()
@@ -178,6 +195,6 @@ with sync_playwright() as pw:
         result_panel.locator("details > summary").filter(has_text=re.compile(r"^Наблюдения инспекции \(1\)$")).click()
         expect(result_panel.get_by_text("PASS",exact=True)).to_be_visible()
         expect(result_panel.get_by_text("Метка тестового ответа (не результат аудита)",exact=True)).to_be_visible()
-        assert len(keys)==2 and len(scope_reads)==3 and not blocked and mutations==["plan","register","cancel","plan","register"] and real_get("/gsc-read-jobs")=={"items":[],"total":0}
-        print("Browser S3j B actual default-off + synthetic OWNER masked plan/register/cancel/F5/history PASS; no actual grant/read job or provider traffic")
+        assert len(keys)==3 and len(scope_reads)==4 and not blocked and mutations==["plan","register","plan","register","cancel","plan","register"] and real_get("/gsc-read-jobs")=={"items":[],"total":0}
+        print("Browser S3j B actual default-off + synthetic OWNER stale-plan rejection/F5/fresh plan + masked register/cancel/ambiguous-F5/history PASS; no actual grant/read job or provider traffic")
     finally:browser.close()

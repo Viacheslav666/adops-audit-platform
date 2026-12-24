@@ -63,8 +63,8 @@ class GscReadQuotaPostgresTest {
     @Test void exactHundredthReservationIsSharedAndNeverRefunded()throws Exception{
         Project a=provision("adops_gsc_fixture_worker","b".repeat(64),"c".repeat(64),20);
         Project b=provision("adops_gsc_fixture_worker_test2","e".repeat(64),"f".repeat(64),1);
-        assertEquals(0,b.workerTx.execute(t->{b.workerDb.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,a.ws.toString());return b.workerDb.queryForObject("SELECT count(*)::int FROM s1_project",Integer.class);}));
-        assertEquals(0,a.workerTx.execute(t->{a.workerDb.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,a.ws.toString());return a.workerDb.queryForObject("SELECT count(*)::int FROM s3_gsc_fixture_inspection_quota_slot",Integer.class);}));
+        assertEquals(0,b.workerTx.<Integer>execute(t->{b.workerDb.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,a.ws.toString());return b.workerDb.queryForObject("SELECT count(*)::int FROM s1_project",Integer.class);}).intValue());
+        assertEquals(0,a.workerTx.<Integer>execute(t->{a.workerDb.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,a.ws.toString());return a.workerDb.queryForObject("SELECT count(*)::int FROM s3_gsc_fixture_inspection_quota_slot",Integer.class);}).intValue());
         assertThrows(DataAccessException.class,()->runtime.queryForObject("SELECT count(*) FROM s3_gsc_fixture_inspection_quota_slot",Long.class));
         // Reserve 99 exact inspection calls over five deliberate owner jobs, with one pre-dial marker each.
         for(int batch=0;batch<4;batch++){

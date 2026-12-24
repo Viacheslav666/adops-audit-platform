@@ -16,7 +16,7 @@ BEGIN
  IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='adops_runtime' AND (NOT rolcanlogin OR rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolinherit OR rolreplication)) OR EXISTS(SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.member WHERE r.rolname='adops_runtime') THEN RAISE EXCEPTION 'Unsafe runtime role flags/membership'; END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='adops_gsc_fixture_worker' AND NOT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolinherit AND NOT rolreplication)
  OR EXISTS(SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.member WHERE r.rolname='adops_gsc_fixture_worker') THEN RAISE EXCEPTION 'Unsafe fixture worker role; provision NOLOGIN separately';END IF;
-END $;
+END $$;
 -- SELECT FOR UPDATE OF workspace is required by controlled verification workspace rate cap;
 -- give exactly one lockable column, but reject all actual runtime workspace mutations.
 CREATE OR REPLACE FUNCTION s5_staging_workspace_lock_only() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
@@ -234,12 +234,12 @@ GRANT UPDATE(nonce,ciphertext,secret_version,refresh_valid_until) ON s3_gsc_gran
 GRANT DELETE ON s3_gsc_grant_secret TO adops_gsc_fixture_worker;
 GRANT UPDATE(status,reason) ON s3_gsc_read_job TO adops_gsc_fixture_worker;
 GRANT INSERT ON s3_gsc_grant_nonce,s3_gsc_grant_event,s3_gsc_read_event,s3_gsc_read_intent,s3_gsc_read_dispatch,s3_gsc_read_completion,s3_gsc_read_result,s3_gsc_fixture_inspection_quota_slot TO adops_gsc_fixture_worker;
-DO $ DECLARE f record;BEGIN
+DO $$ DECLARE f record;BEGIN
  FOR f IN SELECT n.nspname,p.proname,pg_get_function_identity_arguments(p.oid) AS args FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
  WHERE n.nspname='public' AND (p.proname LIKE 's3j_read_%' OR p.proname IN ('s2_lock_project','s2_require_current_fixture_scope','s2_immutable','s3j_current_scope','s3j_grant_guard','s3j_secret_guard','s3j_nonce_guard','s3j_nonce_register','s3j_event_guard','s3j_status_event')) LOOP
   EXECUTE format('GRANT EXECUTE ON FUNCTION %I.%I(%s) TO adops_gsc_fixture_worker',f.nspname,f.proname,f.args);
  END LOOP;
-END $;
+END $$;
 -- Every application function is invoker-only and narrowly version-pinned above.
 -- Trigger functions are also granted so invoker helper calls and trigger paths work;
 -- none can be called as a trigger outside a trigger or bypass RLS/ACL.

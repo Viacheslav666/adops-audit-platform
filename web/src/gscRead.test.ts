@@ -1,5 +1,5 @@
 import {afterEach,describe,it,expect,vi} from 'vitest';
-import {parseCapability,planBody,parsePlan,planCurrent,parseJob,parseHistory,parseDetail,readPending,savePending,clearPending,getReadCapability,getReadHistory,previewRead,registerRead,cancelRead} from './gscRead';
+import {parseCapability,planBody,parsePlan,planCurrent,parseJob,parseHistory,parseDetail,readPending,savePending,clearPending,getReadCapability,getReadHistory,previewRead,registerRead,cancelRead,definitelyRejectedRegistration,settleRegistrationFailure} from './gscRead';
 import {parseReceipt,decimal} from './gscReadReceipt';
 import {bindApprovedLabels,getApprovedLabels} from './gscReadLabels';
 import type {ScopeVersion} from './setup';
@@ -90,5 +90,46 @@ describe('existing authorized local scope labels, never provider/raw mutation fi
  it('capability labels are read-only and scope mismatch cannot be silently ignored',async()=>{
   const c=await labelCap();const mock=vi.fn(async()=>response({items:[scope],total:1}));vi.stubGlobal('fetch',mock);
   const labels=await getApprovedLabels(wid,pid,c,new AbortController().signal);expect(labels.map(x=>x.label)).toEqual(urls);expect(mock).toHaveBeenCalledTimes(1);expect(mock).toHaveBeenCalledWith('/api/v1/projects/'+pid+'/scope-versions',expect.objectContaining({credentials:'same-origin',redirect:'error'}));
+ });
+});
+
+describe('definitive pre-registration rejection vs uncertain outcome',()=>{
+ const path='/api/v1/projects/'+pid+'/gsc-read-jobs';
+ const problem=(status:number,code:string,bodyStatus:unknown=status)=>new Response(JSON.stringify({type:'about:blank',title:'Conflict',status:bodyStatus,detail:'GSC read fixture request unavailable or rejected',code}),{status,headers:{'content-type':'application/problem+json'}});
+ const storage=()=>{const m=new Map<string,string>();return {getItem:(k:string)=>m.get(k)??null,setItem:(k:string,v:string)=>{m.set(k,v)},removeItem:(k:string)=>{m.delete(k)}} as Storage};
+ const setup=()=>{const store=storage(),p=savePending(store,wid,pid,actor,planParsed(),'fixture-key-0001');return {store,p}};
+ async function failure(p:{planId:string;planSha256:string;key:string},reply:()=>Promise<Response>|Response,csrfReply?:()=>Response){
+  const calls:string[]=[];vi.stubGlobal('fetch',vi.fn(async (url:string)=>{calls.push(url);return url.endsWith('/csrf')?(csrfReply?csrfReply():response({token:'fixture',headerName:'X-CSRF-Token',parameterName:'_csrf'})):reply()}));
+  try{await registerRead(wid,pid,true,actor,p,true,new AbortController().signal)}catch(e){return {error:e,calls}}
+  throw new Error('test expected rejection');
+ }
+ it('exact stale POST 409 clears only the pending key; F5 can form a fresh plan, no extra request',async()=>{
+  const {store,p}=setup(),{error,calls}=await failure(p,()=>problem(409,'GSC_READ_PLAN_STALE'));
+  expect(calls).toEqual(['/api/v1/csrf',path]);expect(definitelyRejectedRegistration(error,pid)).toBe(true);
+  expect(settleRegistrationFailure(()=>store,wid,pid,actor,p,error)).toBe('REJECTED_CLEARED');
+  expect(readPending(store,wid,pid,actor)).toBeNull(); // same sessionStorage after F5
+  const fresh=savePending(store,wid,pid,actor,{...planParsed(),planId:cid,planSha256:hash('6')},'fixture-key-0002');
+  expect(fresh.planId).not.toBe(p.planId);expect(readPending(store,wid,pid,actor)).toEqual(fresh);expect(calls).toHaveLength(2);
+ });
+ it('only exact guarded repository rejections with matching HTTP and ProblemDetail status clear',async()=>{
+  for(const [status,code] of [[409,'GSC_READ_FIXTURE_UNAVAILABLE'],[409,'GSC_READ_JOB_ACTIVE'],[409,'GSC_READ_JOB_LIMIT'],[429,'GSC_READ_JOB_RATE_LIMIT']] as const){
+   const {store,p}=setup(),{error}=await failure(p,()=>problem(status,code));
+   expect(settleRegistrationFailure(()=>store,wid,pid,actor,p,error)).toBe('REJECTED_CLEARED');expect(readPending(store,wid,pid,actor)).toBeNull();
+  }
+ });
+ it('ambiguous errors, wrong status, missing body status, conflicting key or CSRF GET preserve exact attempt',async()=>{
+  const ambiguous=[()=>problem(503,'GSC_READ_FIXTURE_UNAVAILABLE'),()=>problem(400,'GSC_READ_PLAN_STALE'),()=>problem(409,'GSC_READ_PLAN_STALE',503),()=>new Response(JSON.stringify({code:'GSC_READ_PLAN_STALE'}),{status:409,headers:{'content-type':'application/json'}}),()=>problem(409,'GSC_READ_IDEMPOTENCY_CONFLICT'),()=>problem(401,'GSC_READ_AUTH_REQUIRED'),()=>problem(403,'GSC_READ_OWNER_REQUIRED'),()=>problem(409,'INTERNAL_ERROR'),()=>new Response('not json',{status:409}),()=>Promise.reject(new TypeError('network')),()=>response({...queued,planId:cid})];
+  for(const reply of ambiguous){const {store,p}=setup(),{error}=await failure(p,reply);expect(definitelyRejectedRegistration(error,pid)).toBe(false);expect(settleRegistrationFailure(()=>store,wid,pid,actor,p,error)).toBe('AMBIGUOUS');expect(readPending(store,wid,pid,actor)).toEqual(p);}
+  const {store,p}=setup(),{error,calls}=await failure(p,()=>problem(409,'GSC_READ_PLAN_STALE'),()=>problem(409,'GSC_READ_PLAN_STALE'));
+  expect(calls).toEqual(['/api/v1/csrf']);expect(settleRegistrationFailure(()=>store,wid,pid,actor,p,error)).toBe('AMBIGUOUS');expect(readPending(store,wid,pid,actor)).toEqual(p);
+  vi.useFakeTimers();vi.setSystemTime(new Date(timestamp));vi.stubGlobal('fetch',vi.fn(async (url:string)=>url.endsWith('/csrf')?response({token:'fixture',headerName:'X-CSRF-Token',parameterName:'_csrf'}):problem(409,'GSC_READ_PLAN_STALE')));
+  let previewError:unknown;try{await previewRead(wid,pid,cap(),true,actor,cid,selection,new AbortController().signal)}catch(e){previewError=e}
+  expect(previewError).toBeDefined();expect(settleRegistrationFailure(()=>store,wid,pid,actor,p,previewError)).toBe('AMBIGUOUS');expect(readPending(store,wid,pid,actor)).toEqual(p);
+
+ });
+ it('stale rejection cannot erase different or unavailable storage record',async()=>{
+  const {store,p}=setup(),{error}=await failure(p,()=>problem(409,'GSC_READ_PLAN_STALE'));
+  expect(settleRegistrationFailure(()=>store,wid,pid,actor,{...p,key:'fixture-key-0002'},error)).toBe('REJECTED_STORAGE_FAULT');expect(readPending(store,wid,pid,actor)).toEqual(p);
+  expect(settleRegistrationFailure(()=>{throw Error('storage unavailable')},wid,pid,actor,p,error)).toBe('REJECTED_STORAGE_FAULT');
  });
 });

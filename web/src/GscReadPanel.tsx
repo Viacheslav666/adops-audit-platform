@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {errorMessage} from './api';
-import {authorized,canPlan,planCurrent,isActive,getReadCapability,getReadHistory,getReadDetail,previewRead,registerRead,cancelRead,readPending,savePending,clearPending,type Capability,type Selection,type Plan,type History,type Job,type JobDetail,type Pending} from './gscRead';
+import {authorized,canPlan,planCurrent,isActive,getReadCapability,getReadHistory,getReadDetail,previewRead,registerRead,cancelRead,settleRegistrationFailure,readPending,savePending,clearPending,type Capability,type Selection,type Plan,type History,type Job,type JobDetail,type Pending} from './gscRead';
 import type {InspectionRow,SitemapRow} from './gscReadReceipt';
 import {getApprovedLabels,type ApprovedLabel} from './gscReadLabels';
 import type {Project,Workspace} from './s1';
@@ -74,7 +74,16 @@ export function GscReadPanel({workspace,project,actor,locked,onBusy}:{workspace:
  async function launch(saved:Pending,signal:AbortSignal){
   let j:Job;
   try{j=await registerRead(workspace.id,project.id,owner,actor,saved,true,signal)}
-  catch(e){if(!signal.aborted){setNotice('Регистрация не подтверждена. Сначала проверьте историю. Повтор с новым ключом или автоматический повтор запрещён.');setHistory(null);setRetryConfirmed(false)}throw e;}
+  catch(e){if(!signal.aborted){
+   const outcome=settleRegistrationFailure(()=>sessionStorage,workspace.id,project.id,actor,saved,e);
+   if(outcome!=='AMBIGUOUS'){
+    // Exact registration POST returned a proven pre-insert rejection. Clear
+    // only this saved key/plan; a new action requires a fresh scope and plan.
+    if(outcome==='REJECTED_CLEARED'){setPending(null);setNotice('Сервер отклонил регистрацию до создания задания для этого ключа. Обновите возможность чтения и при необходимости сформируйте новый план.')}
+    else{setStorageFault(true);setNotice('Регистрация для этого ключа отклонена, но запись попытки не удалось очистить. Новая регистрация заблокирована.')}
+    setCap(null);setLabels(null);invalidate(emptySelection);setConfirmed(false);setRetryConfirmed(false);setCancelConfirmed(false);setHistory(null);setCurrentId(null);setDetail(null);
+   }else{setNotice('Регистрация не подтверждена. Сначала проверьте историю. Повтор с новым ключом или автоматический повтор запрещён.');setHistory(null);setRetryConfirmed(false)}
+  }throw e;}
   if(signal.aborted)return;
   try{clearPending(sessionStorage,workspace.id,project.id,actor,saved);setPending(null)}catch{setStorageFault(true)}
   setConfirmed(false);setRetryConfirmed(false);setCap(null);setLabels(null);invalidate(emptySelection);setCurrentId(j.jobId);setDetail(null);

@@ -1,4 +1,4 @@
-import {fetchJson,postJson} from './api';
+import {ApiError,fetchJson,postJson} from './api';
 import {bad,record,one,bool,integer,bounded,nullable,uuid,sha,utc,distinct,permission,propertyType,endpoint,parseReceipt,type Endpoint,type Permission,type PropertyType,type Receipt} from './gscReadReceipt';
 import type {GrantStatus} from './gscGrant';
 
@@ -129,6 +129,20 @@ export function savePending(storage:Storage,w:string,p:string,actor:string,plan:
  storage.setItem(pendingId(w,p,actor),JSON.stringify(pending));return pending;
 }
 export function clearPending(storage:Storage,w:string,p:string,actor:string,pending:Pending){const stored=readPending(storage,w,p,actor);if(stored===null||stored.planId!==pending.planId||stored.planSha256!==pending.planSha256||stored.key!==pending.key)return bad();storage.removeItem(pendingId(w,p,actor))}
+// Exact GscReadRepository.register rejects after the locked idempotency lookup
+// found no prior key, and before INSERT. Do not treat other errors (including
+// 503 with the same code, auth, idempotency conflict, malformed success, lost
+// response or a CSRF GET) as proof that no registration committed.
+export function definitelyRejectedRegistration(error:unknown,p:string):boolean{
+ if(!(error instanceof ApiError)||!error.problemStatusMatches||error.request?.method!=='POST'||error.request.path!==base(p)+'/gsc-read-jobs')return false;
+ return error.status===409&&['GSC_READ_PLAN_STALE','GSC_READ_FIXTURE_UNAVAILABLE','GSC_READ_JOB_ACTIVE','GSC_READ_JOB_LIMIT'].includes(error.problemCode??'')
+   ||error.status===429&&error.problemCode==='GSC_READ_JOB_RATE_LIMIT';
+}
+export function settleRegistrationFailure(storage:()=>Storage,w:string,p:string,actor:string,saved:Pending,error:unknown):'AMBIGUOUS'|'REJECTED_CLEARED'|'REJECTED_STORAGE_FAULT'{
+ if(!definitelyRejectedRegistration(error,p))return 'AMBIGUOUS';
+ try{clearPending(storage(),w,p,actor,saved);return 'REJECTED_CLEARED'}
+ catch{return 'REJECTED_STORAGE_FAULT'}
+}
 export async function registerRead(w:string,p:string,owner:boolean,actor:string,pending:Pending,confirmed:boolean,signal:AbortSignal){
  if(!authorized(owner,actor)||!confirmed)return bad();const body={planId:uuid(pending.planId),planSha256:sha(pending.planSha256),confirmReadExistingFixture:true};const job=parseJob(await postJson(base(p)+'/gsc-read-jobs',body,signal,key(pending.key),uuid(w)));if(job.planId!==pending.planId||job.planSha256!==pending.planSha256)return bad();return job;
 }

@@ -769,8 +769,8 @@ class StagingDatabaseRolesPostgresTest {
             try{
                 var workerSource=source(stageUrl,"adops_gsc_fixture_worker",PASSWORD);var workerDb=new JdbcTemplate(workerSource);
                 var wtx=new TransactionTemplate(new DataSourceTransactionManager(workerSource));
-                assertEquals(0,wtx.execute(t->{workerDb.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws1.toString());return workerDb.queryForObject("SELECT count(*)::int FROM s3_gsc_grant_secret",Integer.class);}));
-                assertEquals(0,wtx.execute(t->{workerDb.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws2.toString());return workerDb.queryForObject("SELECT count(*)::int FROM s1_project",Integer.class);}));
+                assertEquals(0,wtx.<Integer>execute(t->{workerDb.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws1.toString());return workerDb.queryForObject("SELECT count(*)::int FROM s3_gsc_grant_secret",Integer.class);}).intValue());
+                assertEquals(0,wtx.<Integer>execute(t->{workerDb.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws2.toString());return workerDb.queryForObject("SELECT count(*)::int FROM s1_project",Integer.class);}).intValue());
                 assertThrows(DataAccessException.class,()->workerDb.queryForObject("SELECT count(*) FROM s3_gsc_grant_attempt",Long.class));
                 assertThrows(DataAccessException.class,()->wtx.execute(t->{workerDb.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws1.toString());workerDb.queryForObject("SELECT set_config('adops.gsc_oauth_actor',?,true)",String.class,principal);
                     return workerDb.update("UPDATE s3_gsc_grant SET status='REVOKED' WHERE id=?",grant);}));
