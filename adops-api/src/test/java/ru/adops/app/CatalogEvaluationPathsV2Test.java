@@ -16,12 +16,12 @@ class CatalogEvaluationPathsV2Test {
         var json=new ObjectMapper();
         var catalog=CatalogBootstrap.baseline(json,Path.of("..","catalog","rules.json").toAbsolutePath().normalize().toString()).snapshot();
         var v1=CatalogController.evaluationPaths(catalog,LiveV5Policy.SUPPORTED,StoredImportRepository.SUPPORTED_V5.stream().sorted().toList());
-        var v2=CatalogController.evaluationPathsV2(catalog,LiveV6Policy.SUPPORTED,StoredImportRepository.SUPPORTED_V5.stream().sorted().toList());
+        var v2=CatalogController.evaluationPathsV2(catalog,LiveV6Policy.SUPPORTED,StoredImportRepository.SUPPORTED_V6.stream().sorted().toList());
         assertEquals(184,v1.totalRules());assertEquals(62,v1.supportedEvaluationPathCount());assertFalse(v1.supportedEvaluationPaths().contains("M-V1"));
         assertEquals(LiveV5Policy.REVISION,v1.liveHttp().revision());assertEquals(LiveV6Policy.REVISION,v2.liveHttp().revision());
-        var liveUnion=new TreeSet<>(v1.liveHttp().ruleIds());liveUnion.addAll(LiveV6Policy.NEW);assertEquals(List.copyOf(liveUnion),v2.liveHttp().ruleIds());assertEquals(v1.storedImport(),v2.storedImport());assertFalse(v2.storedImport().ruleIds().contains("M-V1"));
+        var liveUnion=new TreeSet<>(v1.liveHttp().ruleIds());liveUnion.addAll(LiveV6Policy.NEW);assertEquals(List.copyOf(liveUnion),v2.liveHttp().ruleIds());assertEquals(StoredImportEvaluator.REVISION_V5,v1.storedImport().revision());assertEquals(StoredImportEvaluator.REVISION_V6,v2.storedImport().revision());var storedUnion=new TreeSet<>(v1.storedImport().ruleIds());storedUnion.addAll(CanonryWitnessEvaluator.SUPPORTED);assertEquals(List.copyOf(storedUnion),v2.storedImport().ruleIds());assertFalse(v2.storedImport().ruleIds().contains("M-V1"));
         assertFalse(v2.liveHttp().ruleIds().contains("M-V1"));assertEquals(v1.catalogVersionId(),v2.catalogVersionId());assertEquals(184,v2.totalRules());
-        var union=new TreeSet<>(v1.supportedEvaluationPaths());union.addAll(LiveV6Policy.NEW);union.add("M-V1");assertEquals(List.copyOf(union),v2.supportedEvaluationPaths());assertEquals(66,v2.supportedEvaluationPathCount());
+        var union=new TreeSet<>(v1.supportedEvaluationPaths());union.addAll(LiveV6Policy.NEW);union.addAll(CanonryWitnessEvaluator.SUPPORTED);union.add("M-V1");assertEquals(List.copyOf(union),v2.supportedEvaluationPaths());assertEquals(68,v2.supportedEvaluationPathCount());
         assertEquals("evaluation-paths-v2",v2.contractRevision());assertEquals("elmo-local-observed-sample-v1",v2.storedGeoSample().revision());
         assertEquals(List.of("M-V1"),v2.storedGeoSample().ruleIds());assertTrue(v2.storedGeoSample().requiresStoredEvidence());assertFalse(v2.storedGeoSample().authorizesMetricPass());
         assertFalse(v1.fullRuleCompletionAssumed());assertFalse(v2.fullRuleCompletionAssumed());
