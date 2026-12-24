@@ -250,10 +250,12 @@ class StoredOwnGraphPostgresTest {
                 ((ObjectNode)fixture.get("sites").get(0)).put("pages",n).put("pagesEligible",n).put("pagesAudited",n);
             }
             if(req.endpoint()==CanonryGraphConnector.Endpoint.PAGES){
+                // Connector requires raw URL byte order, not numeric depth order.
+                for(int i=1;i<n;i++)assertTrue(url(i-1).compareTo(url(i))<0,"Fixture URL order");
                 var template=(ObjectNode)fixture.get("pages").get(0);fixture.put("total",n);var list=fixture.putArray("pages");
                 for(int i=0;i<n;i++){
                     int out=0,in=0;for(int[] e:edges){if(e[0]==i)out++;if(e[1]==i)in++;}
-                    String url=url(i);list.add(template.deepCopy().put("nodeKey",node(i)).put("url",url).put("path",i==0?"/":"/fixture-"+i).put("parentPath","/")
+                    String url=url(i);list.add(template.deepCopy().put("nodeKey",node(i)).put("url",url).put("path",path(i)).put("parentPath","/")
                         .put("finalUrl",url).put("discoverySource",i==0?"root":"link").put("depth",i).put("inboundUniqueEdges",in).put("outboundUniqueEdges",out).put("inboundOccurrences",2*in).put("outboundOccurrences",2*out));
                 }
             }
@@ -268,7 +270,8 @@ class StoredOwnGraphPostgresTest {
         assertTrue(imports.finish(claim,binding,HASH,receipt));assertEquals(n,receipt.pages().size());assertEquals(edges.size(),receipt.edges().size());return new Imported(queued.id(),receipt);
     }
     private static String node(int i){return String.format(Locale.ROOT,"fixture-node-%03d",i);}
-    private static String url(int i){return "https://example.com/"+(i==0?"":"fixture-"+i);}
+    private static String path(int i){return i==0?"/":String.format(Locale.ROOT,"/fixture-%03d",i);}
+    private static String url(int i){return "https://example.com"+path(i);}
     private <T>T scoped(UUID w,Supplier<T> action){return tx.execute(t->{db.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,w.toString());return action.get();});}
     private int count(UUID w,String table){return scoped(w,()->db.queryForObject("SELECT count(*)::int FROM "+table,Integer.class));}
     private void provision(UUID workspace,String actor,String role)throws Exception{var pre=read("preprovision.sql").replace(" :'workspace_id'"," '"+workspace+"'").replace(" :'principal'"," '"+actor+"'").replace(" :'role'"," '"+role+"'").replace(" :'workspace_name'"," 'Own graph fixture'").replace("\\gset",";");execute(migrator,pre);}
