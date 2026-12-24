@@ -125,7 +125,20 @@ final class StagingDatabaseRoleGuard {
               AND privilege_type IN ('UPDATE','REFERENCES') AND NOT(table_name='s3_gsc_read_job' AND privilege_type='UPDATE' AND column_name IN ('status','reason')))
             """);
         require("""
-            SELECT (SELECT array_agg(CAST(version AS int) ORDER BY CAST(version AS int)) FROM flyway_schema_history WHERE success AND version IS NOT NULL) = ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30]
+            SELECT bool_and(has_table_privilege(current_user,t,'SELECT') AND has_table_privilege(current_user,t,'INSERT')
+              AND NOT has_table_privilege(current_user,t,'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+              AND NOT has_any_column_privilege(current_user,t,'UPDATE,REFERENCES')
+              AND NOT has_table_privilege('adops_gsc_fixture_worker',t,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+              AND NOT has_any_column_privilege('adops_gsc_fixture_worker',t,'SELECT,INSERT,UPDATE,REFERENCES'))
+            FROM unnest(ARRAY['s6_geo_sample_plan','s6_geo_sample_selection','s6_geo_sample','s6_geo_sample_cell','s6_geo_sample_ref']) t
+            """);
+        require("""
+            SELECT NOT EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+              WHERE n.nspname='public' AND p.proname LIKE 's6_geo_%'
+              AND has_function_privilege('adops_gsc_fixture_worker',p.oid,'EXECUTE'))
+            """);
+        require("""
+            SELECT (SELECT array_agg(CAST(version AS int) ORDER BY CAST(version AS int)) FROM flyway_schema_history WHERE success AND version IS NOT NULL) = ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31]
                AND NOT EXISTS(SELECT 1 FROM flyway_schema_history WHERE NOT success)
             """);
     }

@@ -346,6 +346,20 @@ OWNER выбирает точный завершённый импорт Canonry 
 
 После успешной интеграционной проверки S6e добавляет ровно 3 неполных пути: 62/184, остальные 122. До этой проверки текущий подтверждённый счёт остаётся 59. См. [S6e specification](docs/S6E-CANONRY-GRAPH-EVALUATION.md).
 
+## Локальная GEO-выборка сохранённых наблюдений (S6f, V031)
+
+Отдельный путь `elmo-local-observed-sample-v1` использует только существующие завершённые V016 Elmo v0.8.2 импорты; никаких запросов к Elmo, запуска моделей, запросов к сайту или покупки. OWNER явно открывает кандидатов текущей admin binding, выбирает 1..120 уникальных сохранённых импортов/исходных run ID и до 8 групп model/provider/country/web search. Исторический prompt hash/язык/словарь бренда — необязательные заявления OWNER, не подтверждённая история провайдера.
+
+- `GET /api/v1/projects/{id}/geo-sample-candidates?limit=50&afterId=...` — OWNER, локальная keyset-пагинация (1..100, no-store); при отсутствии привязки пустой список и blocker.
+- `POST /api/v1/projects/{id}/geo-sample-plans` — OWNER + CSRF, строгий выбор окна UTC [start,end), максимум 90 дней, законченного до preview, ожидаемых слотов (1..60 на группу, суммарно ≤120). Превью заморожено 15 минут; `GET /geo-sample-plans/{planId}` перечитывает прежний точный план его владельцем.
+- `POST /api/v1/projects/{id}/geo-samples` — OWNER + CSRF, точные planId, planSha256, confirmStoredGeoSample=true и один Idempotency-Key. Exact same-actor replay до gates актуальной конфигурации/привязки/TTL. История и детали `GET /geo-samples`, `GET /geo-samples/{sampleId}` доступны текущему члену проекта, без повторного запуска. До 20 plans/ч и 10 registrations/ч, до 1000 каждого на проект. История возвращает до 100 последних.
+
+Отдельно отображаются expected/selected/eligible, no extracted text и незаполненные ожидаемые слоты. Например, 5 заявленных, 3 выбранных, 2 с извлечённым текстом: coverage 3/5 относится только к плану OWNER; отметка провайдера 1/2 и retained own-domain citation 1/2 — два отдельных наблюдаемых отношения, а не visibility score или SOV. Null country — UNKNOWN, не рынок по умолчанию; его observed rates null. Нет текста — не отрицательная отметка и не отказ модели. Неполные группы не объединяются.
+
+`M-V1`: только PARTIAL при ≥2 разных eligible run в одной известной стране с точным model/provider/mode, иначе NO_DATA. Ссылки включают все eligible источники qualifying cells, в том числе отрицательные отметки. `sourceTrust=STORED_GEO_SAMPLE_ONLY`, `authorizesMetricPass=false`, `complete=false`; нет причинных выводов, проверенного historical language/prompt/model version, статистической репрезентативности или PASS/FAIL. GSC read fixture и прежние evaluator paths не изменяются. В API `/api/v1/catalog/versions/current/evaluation-paths/v2` добавляется отдельный storedGeoSample путь; **после зелёного интеграционного CI** счёт 63/184 (35 live + 27 stored-import + 1 GEO), не полнота аудита. v1 остаётся совместимым 62/184.
+
+Пять append-only FORCE RLS таблиц и DB independent recomputation фиксируют source revision/hash, точные выбранные run ID и numerator/denominator. Без нового worker, HTTP транспорта, полномочий провайдера или credentials. Browser smoke содержит actual пустую историю/disabled binding и synthetic positive selection/F5 reconciliation, не внешние запросы. Hosted PG/API/browser CI — обязательный gate. [Спецификация S6f](docs/S6F-ELMO-LOCAL-GEO-SAMPLE.md).
+
 ## Backlog полной методологии (184 правила)
 
 После S6e (при точном зелёном CI) есть путь оценки у 62 разных ID (35 HTTP/indexing/static + 27 stored-import; 3 графовых неполных пути, 26 статических, M-X7, N-07, N-11 и 11 новых S6d только неполные пути); остальные 122 требуют evaluator и/или новых источников. Это не процент успешных проверок. См. [проверенный backlog 184 правил](docs/ADOPS-184-RULE-BACKLOG.md) с точным разбиением и критериями. Приоритет: сначала GSC/GA4/индекс (20) и полноценный HTTP/inventory/render (33), далее AI-боты/логи (8), GEO-выборка (21), SERP/семантика/backlinks (23), локальный SEO (7), ручные/операционные проверки (10). До полного аудита нужны данные/полномочия и отдельный контроль реального окружения.
