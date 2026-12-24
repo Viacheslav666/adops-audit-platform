@@ -111,6 +111,10 @@ jobs:
             echo "Callback probe unexpectedly present in web logs" >&2
             exit 1
           fi
+      - name: S3j-B GSC read fixture default-off API and synthetic UI contract (no provider traffic)
+        env:
+          ADOPS_GSC_READ_UI_MOCK: fixture
+        run: python scripts/browser_smoke_s3j_read_fixture.py
       - name: Save synthetic browser smoke screenshot
         if: success()
         uses: actions/upload-artifact@v4

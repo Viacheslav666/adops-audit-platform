@@ -8,8 +8,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @Component
 @Profile("staging")
 final class StagingDatabaseRoleGuard {
-    private final JdbcTemplate db;
-    StagingDatabaseRoleGuard(JdbcTemplate db){this.db=db;}
+    private final JdbcTemplate db;private final boolean readFixture;
+    StagingDatabaseRoleGuard(JdbcTemplate db){this.db=db;this.readFixture=false;}
+    @org.springframework.beans.factory.annotation.Autowired StagingDatabaseRoleGuard(JdbcTemplate db,AdopsRuntimeMode mode){this.db=db;this.readFixture=mode.gscReadFixture();}
     void verify(){
         require("""
             SELECT session_user='adops_runtime' AND current_user='adops_runtime' AND current_database()='adops_staging'
@@ -92,10 +93,39 @@ final class StagingDatabaseRoleGuard {
               AND NOT EXISTS(SELECT 1 FROM information_schema.column_privileges WHERE grantee=current_user AND table_schema='public'
                  AND table_name IN ('s3_gsc_grant_attempt','s3_gsc_grant','s3_gsc_grant_event','s3_gsc_grant_secret','s3_gsc_grant_nonce')
                  AND (privilege_type IN ('UPDATE','REFERENCES') AND NOT(privilege_type='UPDATE' AND (table_name='s3_gsc_grant_attempt' AND column_name IN ('status','reason') OR table_name='s3_gsc_grant' AND column_name='status'))
-                 OR privilege_type='SELECT' AND (table_name='s3_gsc_grant_nonce' OR table_name='s3_gsc_grant_secret' AND column_name NOT IN ('workspace_id','project_id','grant_id','key_id','nonce'))))
+                 OR privilege_type='SELECT' AND (table_name='s3_gsc_grant_nonce' OR table_name='s3_gsc_grant_secret' AND column_name NOT IN ('workspace_id','project_id','grant_id','key_id','nonce','secret_version','refresh_valid_until'))))
             """);
         require("""
-            SELECT (SELECT array_agg(CAST(version AS int) ORDER BY CAST(version AS int)) FROM flyway_schema_history WHERE success AND version IS NOT NULL) = ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29]
+            SELECT EXISTS(SELECT 1 FROM pg_roles r WHERE rolname='adops_gsc_fixture_worker' AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolinherit AND NOT rolreplication
+                  AND NOT EXISTS(SELECT 1 FROM pg_auth_members m WHERE m.member=r.oid))
+             AND NOT pg_has_role(current_user,'adops_gsc_fixture_worker','MEMBER')
+             AND NOT has_table_privilege(current_user,'s3_gsc_fixture_worker_binding','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+             AND NOT has_any_column_privilege(current_user,'s3_gsc_fixture_worker_binding','SELECT,INSERT,UPDATE,REFERENCES')
+             AND NOT has_table_privilege(current_user,'s3_gsc_fixture_inspection_quota_slot','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+             AND NOT has_any_column_privilege(current_user,'s3_gsc_fixture_inspection_quota_slot','SELECT,INSERT,UPDATE,REFERENCES')
+             AND has_column_privilege(current_user,'s3_gsc_grant_secret','refresh_valid_until','SELECT')
+             AND has_column_privilege(current_user,'s3_gsc_grant_secret','secret_version','SELECT')
+             AND NOT has_any_column_privilege(current_user,'s3_gsc_grant_secret','UPDATE')
+            """);
+        if(!readFixture)require("SELECT NOT rolcanlogin FROM pg_roles WHERE rolname='adops_gsc_fixture_worker'");
+        require("""
+            SELECT bool_and(has_table_privilege(current_user,t,'SELECT') AND NOT has_table_privilege(current_user,t,'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
+             FROM unnest(ARRAY['s3_gsc_read_plan','s3_gsc_read_job','s3_gsc_read_event','s3_gsc_read_intent','s3_gsc_read_dispatch','s3_gsc_read_completion','s3_gsc_read_result']) t
+            """);
+        require("""
+            SELECT bool_and(NOT has_table_privilege(current_user,t,'INSERT') AND NOT has_any_column_privilege(current_user,t,'INSERT,UPDATE,REFERENCES'))
+             FROM unnest(ARRAY['s3_gsc_read_intent','s3_gsc_read_dispatch','s3_gsc_read_completion','s3_gsc_read_result']) t
+            """);
+        require("""
+            SELECT has_table_privilege(current_user,'s3_gsc_read_plan','INSERT') AND has_table_privilege(current_user,'s3_gsc_read_job','INSERT')
+            AND has_table_privilege(current_user,'s3_gsc_read_event','INSERT')
+            AND has_column_privilege(current_user,'s3_gsc_read_job','status','UPDATE') AND has_column_privilege(current_user,'s3_gsc_read_job','reason','UPDATE')
+            AND NOT EXISTS(SELECT 1 FROM information_schema.column_privileges WHERE grantee=current_user AND table_schema='public'
+              AND table_name IN ('s3_gsc_read_plan','s3_gsc_read_job','s3_gsc_read_event')
+              AND privilege_type IN ('UPDATE','REFERENCES') AND NOT(table_name='s3_gsc_read_job' AND privilege_type='UPDATE' AND column_name IN ('status','reason')))
+            """);
+        require("""
+            SELECT (SELECT array_agg(CAST(version AS int) ORDER BY CAST(version AS int)) FROM flyway_schema_history WHERE success AND version IS NOT NULL) = ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30]
                AND NOT EXISTS(SELECT 1 FROM flyway_schema_history WHERE NOT success)
             """);
     }

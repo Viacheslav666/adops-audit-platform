@@ -2,6 +2,9 @@ package ru.adops.app.connector.gsc;
 
 import com.sun.net.httpserver.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import ru.adops.app.GscIndexSitemapsFixtureProvider;
+import ru.adops.app.connector.gsc.GscIndexSitemapsConnector.Binding;
+import ru.adops.app.connector.gsc.GscIndexSitemapsConnector.Request;
 import javax.net.ssl.*;
 import java.io.*;
 import java.net.*;
@@ -26,6 +29,7 @@ public final class GscOAuthIssuerLab implements AutoCloseable {
     private final HttpsServer server;
     private final ExecutorService exec=Executors.newVirtualThreadPerTaskExecutor();
     private final SSLContext trust;
+    private final String trustSha256;
     private final URI callback;
     private final String propertyId,propertyPath;
     private final Clock clock;
@@ -36,8 +40,15 @@ public final class GscOAuthIssuerLab implements AutoCloseable {
     private volatile Consent consent=Consent.ALLOW;
     private volatile TokenMode tokenMode=TokenMode.NORMAL;
     private volatile PropertyMode propertyMode=PropertyMode.NORMAL;
+    private List<Request> gscReadPlan=List.of();
+    private int gscReadIndex;
+    private final AtomicInteger gscReadCalls=new AtomicInteger();
+    private final Map<Integer,ReadFault> gscReadFaults=new HashMap<>();
+    /** Only explicit local test setup can arm these fixture routes. */
+    public enum ReadFault { WRONG_PROPERTY, PERMISSION_CHANGED, UNVERIFIED, UNAUTHORIZED, FORBIDDEN, QUOTA,
+        REDIRECT, ERROR, INVALID_JSON, WRONG_MEDIA, NON_IDENTITY, OVERSIZED, LARGE_VALID, SLOW_BODY, DROP_BODY }
     public enum Consent { ALLOW,DENY }
-    public enum TokenMode { NORMAL,BROAD_SCOPE,MISSING_SCOPE,MISSING_REFRESH,EXPIRED,INVALID_GRANT,REDIRECT,ROTATE_REFRESH }
+    public enum TokenMode { NORMAL,BROAD_SCOPE,MISSING_SCOPE,MISSING_REFRESH,EXPIRED,INVALID_GRANT,REDIRECT,ROTATE_REFRESH,REFRESH_OVERSIZED,ROTATE_DROP_BODY }
     public enum PropertyMode { NORMAL,WRONG_PROPERTY,DENIED,UNVERIFIED,REDIRECT }
     private record Pending(String challenge,Instant expiresAt) {}
     public GscOAuthIssuerLab(Path temp,URI callback,String propertyId,Clock clock)throws Exception{
@@ -56,6 +67,7 @@ public final class GscOAuthIssuerLab implements AutoCloseable {
         var km=KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());km.init(keys,PASSWORD);
         var srv=SSLContext.getInstance("TLS","SunJSSE");srv.init(km.getKeyManagers(),null,null);
         var ts=KeyStore.getInstance("PKCS12");ts.load(null,null);ts.setCertificateEntry("fixture",keys.getCertificate("fixture"));
+        trustSha256=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(keys.getCertificate("fixture").getEncoded()));
         var tm=TrustManagerFactory.getInstance("PKIX","SunJSSE");tm.init(ts);
         trust=SSLContext.getInstance("TLS","SunJSSE");trust.init(new KeyManager[0],tm.getTrustManagers(),null);
         server=HttpsServer.create(new InetSocketAddress(InetAddress.getByAddress(LOOP),0),8);
@@ -70,6 +82,18 @@ public final class GscOAuthIssuerLab implements AutoCloseable {
     public String clientId(){return CLIENT_ID;}
     public String clientSecret(){return CLIENT_SECRET;}
     public SSLContext trust(){return trust;}
+    public URI gscOrigin(){return URI.create(origin());}
+    public String trustSha256(){return trustSha256;}
+    public Instant fixtureNow(){return clock.instant();}
+    public int gscReadCalls(){return gscReadCalls.get();}
+    public synchronized void configureGscReads(Binding binding){
+        if(binding==null||!propertyId.equals(binding.propertyId()))throw new IllegalArgumentException("Invalid fixture read binding");
+        gscReadPlan=GscIndexSitemapsFixtureProvider.exactPlan(binding);gscReadIndex=0;gscReadFaults.clear();
+    }
+    public synchronized void gscReadFault(int ordinal,ReadFault fault){
+        if(ordinal<1||ordinal>gscReadPlan.size()||fault==null)throw new IllegalArgumentException("Invalid fixture fault");
+        gscReadFaults.put(ordinal,fault);
+    }
     public int authCalls(){return authCalls.get();}
     public int tokenCalls(){return tokenCalls.get();}
     public int propertyCalls(){return propertyCalls.get();}
@@ -112,6 +136,7 @@ public final class GscOAuthIssuerLab implements AutoCloseable {
             if(AUTH.equals(path)&&"GET".equals(ex.getRequestMethod())){authCalls.incrementAndGet();authorize(ex);}
             else if(TOKEN.equals(path)&&"POST".equals(ex.getRequestMethod())&&ex.getRequestURI().getRawQuery()==null){tokenCalls.incrementAndGet();exchange(ex);}
             else if(propertyPath.equals(path)&&"GET".equals(ex.getRequestMethod())&&ex.getRequestURI().getRawQuery()==null){propertyCalls.incrementAndGet();property(ex);}
+            else if(path.startsWith("/fixture/gsc/")){gscReadCalls.incrementAndGet();gscRead(ex);}
             else error(ex,404,"invalid_request");
         }catch(IllegalArgumentException e){error(ex,400,"invalid_request");}
         finally{ex.close();}
@@ -155,16 +180,18 @@ public final class GscOAuthIssuerLab implements AutoCloseable {
         }
         TokenMode mode=tokenMode;
         if(mode==TokenMode.INVALID_GRANT){error(ex,400,"invalid_grant");return;}
+        if(isRefresh&&mode==TokenMode.REFRESH_OVERSIZED){rawJson(ex,new byte[16_385]);return;}
         if(mode==TokenMode.REDIRECT){ex.getResponseHeaders().set("Location",tokenEndpoint().toASCIIString());ex.sendResponseHeaders(302,-1);return;}
         if(accessTokens.size()>=100||refreshTokens.size()>=100)throw new IllegalArgumentException();
         String access="fixture-access-"+random();accessTokens.put(access,clock.instant().plusSeconds(3600));
         Map<String,Object> body=new LinkedHashMap<>();
         body.put("access_token",access);body.put("token_type","Bearer");body.put("expires_in",mode==TokenMode.EXPIRED?0:3600);
         if(mode!=TokenMode.MISSING_SCOPE)body.put("scope",mode==TokenMode.BROAD_SCOPE?SCOPE+" openid":SCOPE);
-        if(mode!=TokenMode.MISSING_REFRESH&&(!isRefresh||mode==TokenMode.ROTATE_REFRESH)){
+        if(mode!=TokenMode.MISSING_REFRESH&&(!isRefresh||mode==TokenMode.ROTATE_REFRESH||mode==TokenMode.ROTATE_DROP_BODY)){
             if(oldRefresh!=null)refreshTokens.remove(oldRefresh);
             String next="fixture-refresh-"+random();refreshTokens.add(next);body.put("refresh_token",next);
         }
+        if(isRefresh&&mode==TokenMode.ROTATE_DROP_BODY){ex.getResponseHeaders().set("Content-Type","application/json");ex.sendResponseHeaders(200,100);ex.getResponseBody().write(123);return;}
         json(ex,200,body);
     }
     private synchronized void property(HttpExchange ex)throws IOException{
@@ -175,6 +202,64 @@ public final class GscOAuthIssuerLab implements AutoCloseable {
         if(propertyMode==PropertyMode.REDIRECT){ex.getResponseHeaders().set("Location",propertyEndpoint().toASCIIString());ex.sendResponseHeaders(302,-1);return;}
         json(ex,200,Map.of("siteUrl",propertyMode==PropertyMode.WRONG_PROPERTY?"sc-domain:wrong.example":propertyId,
             "permissionLevel",propertyMode==PropertyMode.UNVERIFIED?"siteUnverifiedUser":"siteOwner"));
+    }
+    /** Separate V030 test-only routes. No forwarding, no serving discovered URLs or request-controlled property. */
+    private void gscRead(HttpExchange ex)throws IOException{
+        Request expected;
+        ReadFault fault;
+        synchronized(this){
+            String auth=ex.getRequestHeaders().getFirst("Authorization");
+            Instant expires=auth!=null&&auth.startsWith("Bearer ")?accessTokens.get(auth.substring(7)):null;
+            if(expires==null||!clock.instant().isBefore(expires)){error(ex,401,"invalid_token");return;}
+            if(gscReadIndex>=gscReadPlan.size()){error(ex,409,"unexpected_read");return;}
+            expected=gscReadPlan.get(gscReadIndex);
+            String exact="/fixture/gsc"+expected.uri().getRawPath();
+            byte[] expectedBody=expected.body();
+            byte[] body=ex.getRequestBody().readNBytes(expectedBody.length+1);
+            if(ex.getRequestURI().getRawQuery()!=null||!exact.equals(ex.getRequestURI().getRawPath())
+                ||!expected.method().name().equals(ex.getRequestMethod())||!Arrays.equals(body,expectedBody)
+                ||expectedBody.length>0&&!"application/json".equals(ex.getRequestHeaders().getFirst("Content-Type"))){
+                error(ex,400,"invalid_read_request");return;
+            }
+            fault=gscReadFaults.get(++gscReadIndex);
+        }
+        if(fault!=null){
+            switch(fault){
+                case UNAUTHORIZED->{error(ex,401,"invalid_token");return;}
+                case FORBIDDEN->{error(ex,403,"forbidden");return;}
+                case QUOTA->{error(ex,429,"quota");return;}
+                case ERROR->{error(ex,500,"fixture_error");return;}
+                case REDIRECT->{ex.getResponseHeaders().set("Location",origin()+"/fixture/unexpected-redirect");ex.sendResponseHeaders(302,-1);return;}
+                case INVALID_JSON->{rawJson(ex,"{".getBytes(StandardCharsets.UTF_8));return;}
+                case WRONG_MEDIA->{ex.getResponseHeaders().set("Content-Type","text/plain");raw(ex,200,new byte[]{65});return;}
+                case NON_IDENTITY->{ex.getResponseHeaders().set("Content-Type","application/json");ex.getResponseHeaders().set("Content-Encoding","gzip");raw(ex,200,new byte[]{65});return;}
+                case OVERSIZED->{rawJson(ex,new byte[1_048_577]);return;}
+                case LARGE_VALID->{byte[] fixture=new byte[1_048_576];Arrays.fill(fixture,(byte)32);fixture[0]=123;fixture[1]=125;rawJson(ex,fixture);return;}
+                case SLOW_BODY->{ex.getResponseHeaders().set("Content-Type","application/json");ex.sendResponseHeaders(200,2);
+                    try{Thread.sleep(3500);}catch(InterruptedException e){Thread.currentThread().interrupt();return;}
+                    ex.getResponseBody().write(new byte[]{123,125});return;}
+                case DROP_BODY->{ex.getResponseHeaders().set("Content-Type","application/json");ex.sendResponseHeaders(200,100);ex.getResponseBody().write(123);return;}
+                default->{}
+            }
+        }
+        switch(expected.endpoint()){
+            case PROPERTY,PROPERTY_RECHECK -> json(ex,200,Map.of(
+                "siteUrl",fault==ReadFault.WRONG_PROPERTY?"sc-domain:wrong.example":propertyId,
+                "permissionLevel",fault==ReadFault.PERMISSION_CHANGED?"siteFullUser":fault==ReadFault.UNVERIFIED?"siteUnverifiedUser":"siteOwner"));
+            case INSPECT -> json(ex,200,Map.of("inspectionResult",Map.of("indexStatusResult",Map.of("verdict","PASS"))));
+            case SITEMAPS_LIST -> json(ex,200,Map.of("sitemap",List.of()));
+            case SITEMAP_GET -> {
+                String path=expected.uri().getRawPath();
+                String selected=URLDecoder.decode(path.substring(path.lastIndexOf('/')+1),StandardCharsets.UTF_8);
+                json(ex,200,Map.of("path",selected,"type","sitemap","errors","0","warnings","0"));
+            }
+        }
+    }
+    private static void rawJson(HttpExchange ex,byte[] body)throws IOException{
+        ex.getResponseHeaders().set("Content-Type","application/json");raw(ex,200,body);
+    }
+    private static void raw(HttpExchange ex,int status,byte[] body)throws IOException{
+        ex.sendResponseHeaders(status,body.length);ex.getResponseBody().write(body);
     }
     private static void error(HttpExchange ex,int status,String code)throws IOException{json(ex,status,Map.of("error",code));}
     private static void json(HttpExchange ex,int status,Map<String,?> body)throws IOException{
@@ -211,5 +296,5 @@ public final class GscOAuthIssuerLab implements AutoCloseable {
         try{return Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII)));}
         catch(GeneralSecurityException e){throw new IllegalStateException("Fixture digest failure");}
     }
-    @Override public void close(){server.stop(0);exec.shutdownNow();synchronized(this){codes.clear();accessTokens.clear();refreshTokens.clear();}}
+    @Override public void close(){server.stop(0);exec.shutdownNow();synchronized(this){codes.clear();accessTokens.clear();refreshTokens.clear();gscReadPlan=List.of();gscReadFaults.clear();}}
 }
