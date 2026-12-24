@@ -126,7 +126,7 @@ class ElmoGeoSampleRepository {
         var b=p.binding();var ids=p.cells().stream().flatMap(c->c.selectedImportIds().stream()).toList();
         if(ids.isEmpty()||ids.size()>120)throw bad(400,"INVALID_SELECTION");
         var args=new ArrayList<Object>(List.of(b.workspaceId(),b.projectId()));args.addAll(ids);args.add(utc(p.plannedAt()));
-        var all=db.query("SELECT "+SOURCE_COLUMNS+SOURCE_JOIN+" AND r.id IN ("+String.join(",",Collections.nCopies(ids.size(),"?"))+") AND r.finished_at<=?",this::mapSource,args.toArray());
+        var all=db.query("SELECT "+SOURCE_COLUMNS+" "+SOURCE_JOIN+" AND r.id IN ("+String.join(",",Collections.nCopies(ids.size(),"?"))+") AND r.finished_at<=?",this::mapSource,args.toArray());
         if(all.size()!=ids.size())throw bad(409,"SOURCE_STALE");return all;
     }
     private StoredSource mapSource(ResultSet r,int n)throws SQLException{
