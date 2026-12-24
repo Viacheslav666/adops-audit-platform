@@ -253,7 +253,7 @@ BEGIN
  IF NEW.status='COMPLETED' THEN
   IF NOT worker OR s3j_read_active(OLD.workspace_id,OLD.project_id,OLD.id,OLD.lease_id) IS NOT TRUE OR s3j_read_context_job() IS DISTINCT FROM OLD.id OR s3j_read_context_lease() IS DISTINCT FROM OLD.lease_id
   OR NOT EXISTS(SELECT 1 FROM s3_gsc_read_result r WHERE (r.workspace_id,r.project_id,r.job_id)=(OLD.workspace_id,OLD.project_id,OLD.id)) THEN RAISE EXCEPTION 'S3j completed job missing result';END IF;
- ELSIF g.status<>'ACTIVE' AND NEW.status='CANCELLED' AND NEW.reason=CASE g.status WHEN 'REVOKED' THEN 'GRANT_REVOKED' WHEN 'EXPIRED' THEN 'GRANT_EXPIRED' WHEN 'REAUTH_REQUIRED' THEN 'GRANT_REAUTH_REQUIRED' ELSE 'GRANT_STALE' END THEN
+ ELSIF g.status<>'ACTIVE' AND NEW.status='CANCELLED' AND NEW.reason=(CASE g.status WHEN 'REVOKED' THEN 'GRANT_REVOKED' WHEN 'EXPIRED' THEN 'GRANT_EXPIRED' WHEN 'REAUTH_REQUIRED' THEN 'GRANT_REAUTH_REQUIRED' ELSE 'GRANT_STALE' END) THEN
   NULL; -- exact terminal grant trigger; same project lock, no network/reauth.
  ELSIF worker THEN
   IF NOT s3j_read_pair(OLD.workspace_id,OLD.project_id) OR s3j_read_context_job() IS DISTINCT FROM OLD.id OR (OLD.status='RUNNING' AND s3j_read_context_lease() IS DISTINCT FROM OLD.lease_id) THEN RAISE EXCEPTION 'S3j stale worker lease';END IF;
