@@ -43,15 +43,17 @@ final class StoredImportService {
         for(var s:input){exact(s,"source","importId");String source=str(s,"source",32);
             if(!SOURCES.contains(source)||!seen.add(source))throw bad();
             UUID id=uuid(s,"importId");if(source.startsWith("GA4_")&&!ga4Ids.add(id))throw bad();sources.add(new SourceSelection(source,id));}
+        boolean v6=rules.stream().anyMatch(CanonryWitnessEvaluator.SUPPORTED::contains);
         boolean v5=seen.contains("CANONRY_GRAPH")||rules.stream().anyMatch(CanonryGraphEvaluator.SUPPORTED::contains);
-        if(!v5&&(hasGraphPolicies||sources.size()>8))throw bad();
-        List<CanonryGraphEvaluator.Policy> graphPolicies=hasGraphPolicies?graphPolicies(raw,rules):List.of();
+        if(!v5&&!v6&&(hasGraphPolicies||sources.size()>8))throw bad();
+        GraphPolicies parsed=v6&&hasGraphPolicies?graphPoliciesV6(raw,rules):new GraphPolicies(hasGraphPolicies?graphPolicies(raw,rules):List.of(),List.of());
+        List<CanonryGraphEvaluator.Policy> graphPolicies=parsed.previous();
         var age=raw.get("maxAgeDays");if(!age.isIntegralNumber()||!age.canConvertToInt()||age.intValue()<1||age.intValue()>90)throw bad();
         List<String> hashes=strings(raw,"importantUrlSha256",100,64);
         if(hashes.stream().anyMatch(x->!x.matches("[a-f0-9]{64}"))||new HashSet<>(hashes).size()!=hashes.size())throw bad();
         var orderedSources=sources.stream().sorted(Comparator.comparing(SourceSelection::source)).toList();
         var orderedHashes=hashes.stream().sorted().toList();
-        return plan(v5?repo.createPlan(ws,project,actor,config,catalog,rules,orderedSources,age.intValue(),orderedHashes,graphPolicies):
+        return plan(v6?repo.createPlan(ws,project,actor,config,catalog,rules,orderedSources,age.intValue(),orderedHashes,graphPolicies,parsed.added()):v5?repo.createPlan(ws,project,actor,config,catalog,rules,orderedSources,age.intValue(),orderedHashes,graphPolicies):
             repo.createPlan(ws,project,actor,config,catalog,rules,orderedSources,age.intValue(),orderedHashes));
     }
     PlanView getPlan(UUID ws,UUID project,String actor,UUID id){
@@ -71,10 +73,40 @@ final class StoredImportService {
     ScopeModels.Items<RuleView> rules(UUID ws,UUID project,String actor,UUID runId){var list=repo.rules(ws,project,actor,runId);return new ScopeModels.Items<>(list,list.size());}
     ScopeModels.Items<EvidenceView> evidence(UUID ws,UUID project,String actor,UUID runId){var list=repo.evidence(ws,project,actor,runId);return new ScopeModels.Items<>(list.stream().map(x->new EvidenceView(x.evidenceId(),x.source(),x.importId(),x.normalizedSha256(),x.kind(),x.ordinal(),manual(x.source())?"OWNER_UPLOADED_UNVERIFIED":null,x.analyticsRow(),x.graphRow())).toList(),list.size());}
     private static PlanView plan(Plan p){return new PlanView(p.planId(),p.planHash(),p.projectId(),p.configVersionId(),p.catalogVersionId(),p.createdAt(),p.expiresAt(),MODE,
-        p.ruleIds(),p.sources().stream().map(StoredImportService::source).toList(),p.maxAgeDays(),p.importantUrlSha256(),p.supportedRuleIds(),p.unsupportedRuleIds(),revision(p.evaluatorRevision()),StoredImportEvaluator.REVISION_V5.equals(p.evaluatorRevision())?p.graphPolicies().stream().map(StoredImportService::graphPolicyView).toList():null);}
+        p.ruleIds(),p.sources().stream().map(StoredImportService::source).toList(),p.maxAgeDays(),p.importantUrlSha256(),p.supportedRuleIds(),p.unsupportedRuleIds(),revision(p.evaluatorRevision()),StoredImportEvaluator.REVISION_V6.equals(p.evaluatorRevision())?graphPolicyViewsV6(p):StoredImportEvaluator.REVISION_V5.equals(p.evaluatorRevision())?p.graphPolicies().stream().map(StoredImportService::graphPolicyView).toList():null);}
     private static RunView run(Run r){
         return new RunView(r.runId(),r.projectId(),r.planId(),MODE,r.status(),r.configVersionId(),r.catalogVersionId(),r.createdAt(),r.finishedAt(),
             r.selected(),r.executionCounts(),r.verdictCounts(),new Coverage(0,r.selected(),0),0,null,revision(r.evaluatorRevision()));
+    }
+    private record GraphPolicies(List<CanonryGraphEvaluator.Policy> previous,List<CanonryWitnessEvaluator.Policy> added){}
+    private static GraphPolicies graphPoliciesV6(JsonNode raw,List<String> rules){
+        var prior=com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        var legacy=prior.putArray("graphPolicies");var added=new TreeMap<String,CanonryWitnessEvaluator.Policy>();var seen=new HashSet<String>();
+        for(JsonNode p:array(raw,"graphPolicies",5)){
+            String rule=str(p,"ruleId",64);
+            if(!rules.contains(rule)||!seen.add(rule))throw bad();
+            if(CanonryGraphEvaluator.SUPPORTED.contains(rule)){legacy.add(p);continue;}
+            if(!CanonryWitnessEvaluator.SUPPORTED.contains(rule))throw bad();
+            try{
+                CanonryWitnessEvaluator.Policy policy=switch(rule){
+                    case "N-17"->{exact(p,"ruleId","ownTargetUrlSha256");yield new CanonryWitnessEvaluator.Policy(rule,strings(p,"ownTargetUrlSha256",5,64),null);}
+                    case "F-07"->{exact(p,"ruleId","pairs");var pairs=new ArrayList<CanonryWitnessEvaluator.ReciprocalPair>();
+                        for(var pair:array(p,"pairs",20)){exact(pair,"hubUrlSha256","childUrlSha256");pairs.add(new CanonryWitnessEvaluator.ReciprocalPair(str(pair,"hubUrlSha256",64),str(pair,"childUrlSha256",64)));}
+                        yield new CanonryWitnessEvaluator.Policy(rule,null,pairs);}
+                    default->throw bad();
+                };added.put(rule,policy);
+            }catch(IllegalArgumentException ex){throw bad();}
+        }
+        return new GraphPolicies(graphPolicies(prior,rules),List.copyOf(added.values()));
+    }
+    private static List<Map<String,Object>> graphPolicyViewsV6(Plan p){
+        var rows=new ArrayList<Map<String,Object>>();p.graphPolicies().forEach(x->rows.add(graphPolicyView(x)));
+        for(var x:p.witnessPolicies())rows.add(switch(x.ruleId()){
+            case "N-17"->Map.of("ruleId",x.ruleId(),"ownTargetUrlSha256",x.ownTargetUrlSha256());
+            case "F-07"->Map.of("ruleId",x.ruleId(),"pairs",x.pairs());
+            default->throw new IllegalStateException("Unknown stored witness policy");
+        });
+        return rows.stream().sorted(Comparator.comparing(x->(String)x.get("ruleId"))).toList();
     }
     private static List<CanonryGraphEvaluator.Policy> graphPolicies(JsonNode raw,List<String> rules){
         var result=new TreeMap<String,CanonryGraphEvaluator.Policy>();
@@ -111,7 +143,7 @@ final class StoredImportService {
             default->throw new IllegalStateException("Unknown stored graph policy");
         };
     }
-    private static String revision(String r){return StoredImportEvaluator.REVISION_V2.equals(r)||StoredImportEvaluator.REVISION_V3.equals(r)||StoredImportEvaluator.REVISION_V4.equals(r)||StoredImportEvaluator.REVISION_V5.equals(r)?r:null;}
+    private static String revision(String r){return StoredImportEvaluator.REVISION_V2.equals(r)||StoredImportEvaluator.REVISION_V3.equals(r)||StoredImportEvaluator.REVISION_V4.equals(r)||StoredImportEvaluator.REVISION_V5.equals(r)||StoredImportEvaluator.REVISION_V6.equals(r)?r:null;}
     private static SourceView source(SourceSnapshot s){return new SourceView(s.source(),s.importId(),s.configVersionId(),s.sourceVersion(),s.normalizerRevision(),s.bindingRevision(),s.normalizedSha256(),s.importedAt(),s.observationAt(),s.ageBasis(),s.freshness(),s.sourceTrust(),s.propertySha256(),s.expectedDomain(),s.searchType(),s.scope(),s.startDate(),s.endDate(),s.ownerDeclaredFinal(),s.propertyKind(),queryField(s,s.country()),queryField(s,s.device()),s.attribution(),s.propertyIdSha256(),s.originSha256(),s.expectedOrigin(),s.propertyTimezone(),s.sessionSource(),s.sessionMedium(),s.confirmSingleWebHostname(),s.confirmOnlyDeclaredFilters(),s.thresholding(),s.sampling());}
     private static boolean manual(String s){return s.equals("GSC_PAGE_CSV")||s.equals("GSC_QUERY_CSV")||s.equals("GA4_LANDING_CURRENT_CSV")||s.equals("GA4_LANDING_BASELINE_CSV");}
     private static JsonNode queryField(SourceSnapshot s,String value){return !s.source().equals("GSC_QUERY_CSV")?null:value==null?com.fasterxml.jackson.databind.node.NullNode.getInstance():com.fasterxml.jackson.databind.node.TextNode.valueOf(value);}

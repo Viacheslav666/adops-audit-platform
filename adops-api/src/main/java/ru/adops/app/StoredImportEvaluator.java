@@ -8,7 +8,7 @@ import static ru.adops.app.StoredImportRepository.*;
 /** Versioned, local-only evaluation of explicitly bound immutable provider receipts.
  * No acquisition, no provider clients, no arbitrary request JSON. Does not authorize PASS. */
 final class StoredImportEvaluator {
-    static final String REVISION="stored-import-evaluator-v1",REVISION_V2="stored-import-evaluator-v2",REVISION_V3="stored-import-evaluator-v3",REVISION_V4="stored-import-evaluator-v4",REVISION_V5="stored-import-evaluator-v5";
+    static final String REVISION="stored-import-evaluator-v1",REVISION_V2="stored-import-evaluator-v2",REVISION_V3="stored-import-evaluator-v3",REVISION_V4="stored-import-evaluator-v4",REVISION_V5="stored-import-evaluator-v5",REVISION_V6="stored-import-evaluator-v6";
     static final Set<String> SUPPORTED=Set.of("M-05","M-06","M-33","M-34","M-35","M-41","M-77","A-16","N-47","M-V2");
     private static final Set<Integer> REDIRECTS=Set.of(301,302,307,308);
     private static final Set<String> CRAWL=Set.of("CRAWLSEO","OPENSEO","CANONRY");
@@ -40,6 +40,7 @@ final class StoredImportEvaluator {
 
     List<Outcome> evaluate(Plan plan,List<SourceData> receipts){
         Objects.requireNonNull(plan);Objects.requireNonNull(receipts);
+        if(REVISION_V6.equals(plan.evaluatorRevision()))return evaluateV6(plan,receipts);
         if(REVISION_V5.equals(plan.evaluatorRevision()))return evaluateV5(plan,receipts);
         if(REVISION_V4.equals(plan.evaluatorRevision()))return evaluateV4(plan,receipts);
         if(REVISION_V3.equals(plan.evaluatorRevision()))return evaluateV3(plan,receipts);
@@ -204,6 +205,74 @@ final class StoredImportEvaluator {
     private static final String GRAPH_SOURCE="CANONRY_GRAPH";
     private static final com.fasterxml.jackson.databind.ObjectMapper GRAPH_JSON=new com.fasterxml.jackson.databind.ObjectMapper()
         .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
+    /** Shared V6 per-plan legacy projection. Build capability remains the full family, never a promise for an unselected source. */
+    static String effectiveLegacyRevision(List<String> selected,List<SourceSnapshot> sources){
+        var old=selected.stream().filter(id->!CanonryWitnessEvaluator.SUPPORTED.contains(id)).toList();
+        var names=sources.stream().map(SourceSnapshot::source).collect(java.util.stream.Collectors.toSet());
+        return names.contains(GRAPH_SOURCE)||old.stream().anyMatch(CanonryGraphEvaluator.SUPPORTED::contains)?REVISION_V5:
+            old.stream().anyMatch(NEW_RULES::contains)?REVISION_V4:
+            names.stream().anyMatch(NEW_SOURCES::contains)?REVISION_V3:names.contains("GSC_PAGE_CSV")?REVISION_V2:REVISION;
+    }
+    static Set<String> legacySupported(String revision){return switch(revision){
+        case REVISION_V5->StoredImportRepository.SUPPORTED_V5;
+        case REVISION_V4->StoredImportRepository.SUPPORTED;
+        case REVISION_V3->StoredImportRepository.SUPPORTED_V3;
+        case REVISION_V2->StoredImportRepository.SUPPORTED_V2;
+        case REVISION->StoredImportRepository.SUPPORTED_V1;
+        default->throw invalid();};}
+    static Set<String> v6PlanSupported(List<String> selected,List<SourceSnapshot> sources){
+        var out=new HashSet<>(legacySupported(effectiveLegacyRevision(selected,sources)));out.addAll(CanonryWitnessEvaluator.SUPPORTED);return Set.copyOf(out);
+    }
+    private List<Outcome> evaluateV6(Plan plan,List<SourceData> receipts){
+        if(plan.sources().size()!=receipts.size()||receipts.size()>9||plan.ruleIds().stream().noneMatch(CanonryWitnessEvaluator.SUPPORTED::contains))throw invalid();
+        var names=new HashSet<String>();SourceData graph=null;
+        for(var d:receipts){
+            var ss=d.source();if(!plan.sources().contains(ss)||!names.add(ss.source())||!plan.configVersionId().equals(ss.configVersionId()))throw invalid();
+            if(GRAPH_SOURCE.equals(ss.source()))graph=d;
+        }
+        var policies=new TreeMap<String,CanonryWitnessEvaluator.Policy>();
+        for(var p:plan.witnessPolicies())if(p==null||!plan.ruleIds().contains(p.ruleId())||policies.put(p.ruleId(),p)!=null)throw invalid();
+        // Preserve the exact old evaluator for the old subset, including V5's special missing-source behavior
+        // only if that subset independently selected V5 (explicit graph source or old graph rule).
+        var legacyRules=plan.ruleIds().stream().filter(id->!CanonryWitnessEvaluator.SUPPORTED.contains(id)).toList();
+        var original=new HashMap<String,Outcome>();
+        if(!legacyRules.isEmpty()){
+
+            String revision=effectiveLegacyRevision(legacyRules,plan.sources());
+            Set<String> admitted=legacySupported(revision);
+            var legacyPlan=new Plan(plan.planId(),plan.projectId(),plan.configVersionId(),plan.catalogVersionId(),plan.planHash(),plan.createdAt(),plan.expiresAt(),
+                legacyRules,plan.sources(),plan.maxAgeDays(),plan.importantUrlSha256(),legacyRules.stream().filter(admitted::contains).toList(),
+                legacyRules.stream().filter(x->!admitted.contains(x)).toList(),revision,plan.graphPolicies());
+            evaluate(legacyPlan,receipts).forEach(o->original.put(o.ruleId(),o));
+        }
+        // Only the real immutable S3i source row supplied by the repository can become a positive witness.
+        // Null eligibility represents absent/stale/incompatible/unverified source, not a negative site fact.
+        ru.adops.app.connector.canonry.CanonryGraphConnector.Receipt receipt=null;CanonryGraphEvaluator.Selection selection=null;
+        if(graph!=null){
+            var ss=graph.source();
+            if(ss.sourceTrust()==null&&graph.workspaceId()!=null&&"FRESH".equals(ss.freshness())&&"SELECTED_RUN_CREATED_AT".equals(ss.ageBasis())&&ss.observationAt()!=null&&
+                "v7.200.0".equals(ss.sourceVersion())&&"canonry-stored-graph-v1".equals(ss.normalizerRevision())&&ss.bindingRevision()!=null&&ss.bindingRevision().matches("[0-9a-f]{64}")&&
+                ss.normalizedSha256()!=null&&ss.normalizedSha256().matches("[0-9a-f]{64}")){
+                try{
+                    var decoded=GRAPH_JSON.treeToValue(graph.receipt(),ru.adops.app.connector.canonry.CanonryGraphConnector.Receipt.class);
+                    if(decoded!=null&&Objects.equals(ss.observationAt(),decoded.observedAt())&&ss.importedAt()!=null&&decoded.fetchedAt()!=null&&
+                        !decoded.fetchedAt().isAfter(ss.importedAt())&&!ss.importedAt().isAfter(plan.createdAt())){
+                        selection=new CanonryGraphEvaluator.Selection(graph.workspaceId(),plan.projectId(),plan.configVersionId(),ss.importId(),ss.normalizedSha256(),plan.createdAt(),plan.maxAgeDays());receipt=decoded;
+                    }
+                }catch(com.fasterxml.jackson.core.JsonProcessingException|IllegalArgumentException incompatible){/* no observation */}
+            }
+        }
+        var result=new ArrayList<Outcome>();
+        for(String id:plan.ruleIds()){
+            if(!CanonryWitnessEvaluator.SUPPORTED.contains(id)){result.add(Objects.requireNonNull(original.get(id)));continue;}
+            var o=CanonryWitnessEvaluator.evaluate(id,policies.get(id),selection,receipt);var refs=new ArrayList<EvidenceRef>();
+            for(var ref:o.evidence()){
+                if(graph==null)throw invalid();refs.add(new EvidenceRef(GRAPH_SOURCE,graph.source().importId(),ref.kind(),ref.ordinal()));
+            }
+            result.add(new Outcome(id,"COMPLETED",o.verdict(),false,o.reasonCodes(),o.missingSources(),refs,o.matchedEvidenceCount(),0,o.witnessGroups()));
+        }
+        return List.copyOf(result);
+    }
     private List<Outcome> evaluateV5(Plan plan,List<SourceData> receipts){
         if(plan.sources().size()!=receipts.size()||receipts.size()>9||plan.graphPolicies()==null)throw invalid();
         var names=new HashSet<String>();SourceData graph=null;var legacyData=new ArrayList<SourceData>();

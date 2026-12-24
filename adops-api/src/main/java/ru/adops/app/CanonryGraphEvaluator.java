@@ -98,7 +98,7 @@ final class CanonryGraphEvaluator {
         if(refs.size()>100)throw new IllegalStateException("Graph witness accounting violated");
         return new Outcome(ruleId,"PARTIAL",false,List.copyOf(reasons),MISSING.get(ruleId),List.copyOf(refs),refs.size(),0);
     }
-    private static boolean compatible(Selection s,Receipt r){
+    static boolean compatible(Selection s,Receipt r){
         return s!=null&&r!=null&&s.workspaceId().equals(r.workspaceId())&&s.projectId().equals(r.projectId())
             &&s.configVersionId().equals(r.configVersionId())&&s.importId().equals(r.runId())
             &&CanonryGraphConnector.VERSION.equals(r.sourceVersion())&&CanonryGraphConnector.REVISION.equals(r.revision())
@@ -111,9 +111,9 @@ final class CanonryGraphEvaluator {
         var missing=new TreeSet<>(MISSING.get(id));if("FRESH_COMPATIBLE_GRAPH_REQUIRED".equals(reason))missing.add("FRESH_COMPATIBLE_IMPORT");
         return new Outcome(id,"NO_DATA",false,List.of(reason),List.copyOf(missing),List.of(),0,0);
     }
-    private record Link(Page from,Page to,Edge edge){}
+    record Link(Page from,Page to,Edge edge){}
     private record Visit(String node,int depth){}
-    private static final class Graph {
+    static final class Graph {
         final Map<String,Page> byUrl;
         final Map<String,List<Link>> outgoing;
         final Map<String,Link> inbound;

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AdOps Audit Platform
-  version: 0.22.0-s2i
+  version: 0.23.0-s6h
   description: Dev/test form-login and explicit staging-only OIDC. PLAN_ONLY default; explicit v3/v4/v5 static HTTP policy and typed first-hop evidence, no static PASS; synthetic pilots only in dev/test, and controlled live/provider execution only in dev/test or individually approved S5b staging pilot.
     Read-only S4c dashboard, local S6a/S6b/S6c stored import evaluation and owner-uploaded
     unverified GSC PAGE CSV (explicit v2 offline evidence only) and separate QUERY CSV (property-level candidates only), plus separate owner-declared GA4 session landing CSV (no rule evaluation). Ordinary staging new provider/network disabled, local offline imports allowed; S5b requires separate exact expiring admin policy, current OWNER and per-feature concrete binding. Adds S3j-A local fixture-only masked GSC grant control plane and S3j-B bounded local mock indexed inspection/sitemaps workflow; no real OAuth or provider call. Adds S6f immutable local GEO selection and S2i explicit owner AI robots comparison on unchanged v5 acquisition. Separate capability v2. No
@@ -2133,6 +2133,7 @@ paths:
   /api/v1/projects/{id}/stored-import-plans:
     post:
       operationId: createStoredImportPlan
+      description: Strict JSON request body <=131072 bytes enforced before full read; oversized, duplicate, unexpected, or trailing fields INVALID_REQUEST 400. Existing authorization and CSRF unchanged.
       summary: OWNER freeze explicit existing import sources and rule policies, no provider call
       parameters:
       - $ref: '#/components/parameters/WorkspaceId'
@@ -2948,7 +2949,7 @@ paths:
     post: {"operationId":"cancelGscReadFixtureJob","summary":"Explicit OWNER local idempotent cancellation of exact fixture job","description":"Signed staging OIDC current OWNER, strict JSON ≤1024 bytes, no query. Cancels only exact QUEUED/RUNNING job under project lock or returns current terminal summary. If current grant has dispatched refresh without valid committed proof, local grant becomes REAUTH_REQUIRED and refresh envelope erased; no external Google revoke, no silent reconnect.","parameters":[{"$ref":"#/components/parameters/WorkspaceId"},{"$ref":"#/components/parameters/ProjectId"},{"$ref":"#/components/parameters/GscReadJobId"},{"$ref":"#/components/parameters/Csrf"}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/GscReadFixtureCancel"}}}},"responses":{"200":{"description":"Current or terminal masked job summary after local idempotent cancel.","headers":{"Cache-Control":{"schema":{"type":"string","const":"no-store"}},"Referrer-Policy":{"schema":{"type":"string","const":"no-referrer"}}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/GscReadFixtureJob"}}}},"400":{"description":"INVALID_GSC_READ_REQUEST: invalid workspace/id, query present, duplicate/unknown fields, malformed or oversized JSON, inconsistent exact scalar/ordinal/digest.","headers":{"Cache-Control":{"schema":{"type":"string","const":"no-store"}},"Referrer-Policy":{"schema":{"type":"string","const":"no-referrer"}}},"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}}},"401":{"$ref":"#/components/responses/Unauthorized"},"403":{"description":"GSC_READ_OWNER_REQUIRED, OWNER_REQUIRED or GSC_READ_FIXTURE_UNAVAILABLE; current authenticated role or exact fixture gate does not allow this action.","headers":{"Cache-Control":{"schema":{"type":"string","const":"no-store"}},"Referrer-Policy":{"schema":{"type":"string","const":"no-referrer"}}},"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}}},"404":{"description":"PROJECT_NOT_FOUND or exact plan/job inaccessible; unrelated workspace is never disclosed.","headers":{"Cache-Control":{"schema":{"type":"string","const":"no-store"}},"Referrer-Policy":{"schema":{"type":"string","const":"no-referrer"}}},"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}}},"409":{"description":"Current binding/grant/plan stale, plan already used, idempotency conflict, active job or history limit; no automatically retried mutation.","headers":{"Cache-Control":{"schema":{"type":"string","const":"no-store"}},"Referrer-Policy":{"schema":{"type":"string","const":"no-referrer"}}},"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}}},"415":{"description":"application/json request body required for explicit mutation."},"429":{"description":"Bounded project-local registration or preview rate limit exceeded.","headers":{"Cache-Control":{"schema":{"type":"string","const":"no-store"}},"Referrer-Policy":{"schema":{"type":"string","const":"no-referrer"}}},"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}}},"503":{"description":"GSC_READ_FIXTURE_UNAVAILABLE; storage/runtime unavailable or inconsistent.","headers":{"Cache-Control":{"schema":{"type":"string","const":"no-store"}},"Referrer-Policy":{"schema":{"type":"string","const":"no-referrer"}}},"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}}}}}
 
   /api/v1/catalog/versions/current/evaluation-paths/v2:
-    get: {"operationId":"listCurrentEvaluationPathsV2","summary":"Current evaluator capability union including separate stored GEO and AI robots paths","description":"Authenticated build capability, 66 distinct IDs after integration; v1 unchanged at 62. No provider dispatch or audit completion claim.","responses":{"200":{"description":"Separate v2 compiler/evaluator capability union","content":{"application/json":{"schema":{"$ref":"#/components/schemas/EvaluationPathsV2"}}}},"401":{"$ref":"#/components/responses/Unauthorized"},"403":{"$ref":"#/components/responses/Forbidden"},"503":{"$ref":"#/components/responses/Unavailable"}}}
+    get: {"operationId":"listCurrentEvaluationPathsV2","summary":"Current evaluator capability union including separate stored GEO and AI robots paths","description":"Authenticated build capability, 68 distinct IDs after integration; v1 unchanged at 62. No provider dispatch or audit completion claim.","responses":{"200":{"description":"Separate v2 compiler/evaluator capability union","content":{"application/json":{"schema":{"$ref":"#/components/schemas/EvaluationPathsV2"}}}},"401":{"$ref":"#/components/responses/Unauthorized"},"403":{"$ref":"#/components/responses/Forbidden"},"503":{"$ref":"#/components/responses/Unavailable"}}}
   /api/v1/projects/{id}/geo-sample-candidates:
     get: {"operationId":"listGeoSampleCandidates","summary":"Read current local GEO candidates (OWNER)","description":"Only current exact completed V016 import binding; no provider requests. Single keyset cursor and limit; absent binding returns masked unavailable.","parameters":[{"$ref":"#/components/parameters/ProjectId"},{"$ref":"#/components/parameters/WorkspaceId"},{"name":"afterId","in":"query","required":false,"description":"Exclusive immutable import UUID cursor","schema":{"type":"string","format":"uuid","pattern":"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"}},{"name":"limit","in":"query","required":false,"description":"Page size 1..100; default 50","schema":{"type":"integer","minimum":1,"maximum":100,"default":50}}],"responses":{"200":{"description":"Read current local GEO candidates (OWNER)","headers":{"Cache-Control":{"schema":{"const":"no-store"}},"Referrer-Policy":{"schema":{"const":"no-referrer"}}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/GeoSampleCandidates"}}}},"400":{"description":"INVALID_GEO_SAMPLE_REQUEST or invalid selection/confirmation; strict JSON, no duplicate keys or unsupported query.","headers":{"Cache-Control":{"schema":{"const":"no-store"}},"Referrer-Policy":{"schema":{"const":"no-referrer"}}},"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}}},"401":{"$ref":"#/components/responses/Unauthorized"},"403":{"$ref":"#/components/responses/Forbidden"},"404":{"description":"PROJECT_NOT_FOUND, PLAN_NOT_FOUND or SAMPLE_NOT_FOUND; no cross-tenant disclosure.","headers":{"Cache-Control":{"schema":{"const":"no-store"}},"Referrer-Policy":{"schema":{"const":"no-referrer"}}},"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}}},"409":{"description":"Current binding unavailable, stale plan/source, expired/already registered plan, idempotency conflict or bounded history limit.","headers":{"Cache-Control":{"schema":{"const":"no-store"}},"Referrer-Policy":{"schema":{"const":"no-referrer"}}},"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}}},"429":{"description":"Rate limit exceeded; no provider call.","headers":{"Cache-Control":{"schema":{"const":"no-store"}},"Referrer-Policy":{"schema":{"const":"no-referrer"}}},"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}}},"503":{"$ref":"#/components/responses/Unavailable"}}}
   /api/v1/projects/{id}/geo-sample-plans:
@@ -7890,14 +7891,19 @@ components:
           maxItems: 100
           uniqueItems: true
         graphPolicies:
-          $ref: '#/components/schemas/StoredGraphPolicies'
+          $ref: '#/components/schemas/StoredGraphPoliciesV6'
       allOf:
+      - if: {"properties":{"ruleIds":{"contains":{"enum":["F-07","N-17"]}}}}
+        else:
+          properties:
+            graphPolicies:
+              $ref: '#/components/schemas/StoredGraphPolicies'
       - if:
           anyOf:
           - properties:
               ruleIds:
                 contains:
-                  enum: [M-31, M-38, M-46]
+                  enum: [M-31, M-38, M-46, N-17, F-07]
           - properties:
               sourceImports:
                 contains:
@@ -7910,7 +7916,7 @@ components:
             graphPolicies: false
             sourceImports:
               maxItems: 8
-      description: Explicit OWNER selection; max9 only v5, graphPolicies optional only for v5; max one completed import per source, exact current project
+      description: Explicit OWNER selection; max9 only v5/v6, graphPolicies optional only for v5/v6; max one completed import per source, exact current project
         config/domain, no auto latest or provider call. Important URL SHA entries are exact owner-reviewed
         existing source URL hashes, never targets for network fetch.
     StoredImportPlan:
@@ -8011,8 +8017,10 @@ components:
             - M-31
             - M-38
             - M-46
+            - N-17
+            - F-07
           minItems: 0
-          maxItems: 27
+          maxItems: 29
           uniqueItems: true
         unsupportedRuleIds:
           type: array
@@ -8023,97 +8031,114 @@ components:
           maxItems: 184
           uniqueItems: true
         evaluatorRevision:
-          enum: [stored-import-evaluator-v2, stored-import-evaluator-v3, stored-import-evaluator-v4, stored-import-evaluator-v5]
+          enum: [stored-import-evaluator-v2, stored-import-evaluator-v3, stored-import-evaluator-v4, stored-import-evaluator-v5, stored-import-evaluator-v6]
         graphPolicies:
-          $ref: '#/components/schemas/StoredGraphPolicies'
+          $ref: '#/components/schemas/StoredGraphPoliciesV6'
       allOf:
-      - if:
-          anyOf:
-          - properties:
-              ruleIds:
-                contains:
-                  enum: [M-31, M-38, M-46]
-          - properties:
-              sources:
-                contains:
-                  properties:
-                    source:
-                      const: CANONRY_GRAPH
-                  required: [source]
+      - if: {"properties":{"ruleIds":{"contains":{"enum":["F-07","N-17"]}}}}
         then:
           required: [evaluatorRevision, graphPolicies]
           properties:
             evaluatorRevision:
-              const: stored-import-evaluator-v5
+              const: stored-import-evaluator-v6
+          allOf:
+          - {"allOf":[{"if":{"not":{"anyOf":[{"properties":{"ruleIds":{"contains":{"enum":["M-31","M-38","M-46"]}}}},{"properties":{"sources":{"contains":{"properties":{"source":{"enum":["CANONRY_GRAPH"]}},"required":["source"]}}}}]}},"then":{"properties":{"supportedRuleIds":{"items":{"not":{"enum":["M-31","M-38","M-46"]}}}},"allOf":[{"if":{"not":{"properties":{"ruleIds":{"contains":{"enum":["M-12","M-16","M-X2","F-03","M-V3","M-V4","N-36","N-40","N-42","A-10","S-09"]}}}}},"then":{"properties":{"supportedRuleIds":{"items":{"not":{"enum":["M-12","M-16","M-X2","F-03","M-V3","M-V4","N-36","N-40","N-42","A-10","S-09"]}}}},"allOf":[{"if":{"not":{"properties":{"sources":{"contains":{"properties":{"source":{"enum":["GSC_QUERY_CSV","GA4_LANDING_CURRENT_CSV","GA4_LANDING_BASELINE_CSV"]}},"required":["source"]}}}}},"then":{"properties":{"supportedRuleIds":{"items":{"not":{"enum":["N-07","N-11"]}}}},"allOf":[{"if":{"not":{"properties":{"sources":{"contains":{"properties":{"source":{"enum":["GSC_PAGE_CSV"]}},"required":["source"]}}}}},"then":{"properties":{"supportedRuleIds":{"items":{"not":{"enum":["M-X7"]}}}}}}]}}]}}]}}]}
         else:
           properties:
-            graphPolicies: false
-            sources:
-              maxItems: 8
+            graphPolicies:
+              $ref: '#/components/schemas/StoredGraphPolicies'
             supportedRuleIds:
               items:
                 not:
-                  enum: [M-31, M-38, M-46]
+                  enum: [N-17, F-07]
           allOf:
           - if:
-              properties:
-                ruleIds:
-                  contains:
-                    enum: ["M-12","M-16","M-X2","F-03","M-V3","M-V4","N-36","N-40","N-42","A-10","S-09"]
+              anyOf:
+              - properties:
+                  ruleIds:
+                    contains:
+                      enum: [M-31, M-38, M-46]
+              - properties:
+                  sources:
+                    contains:
+                      properties:
+                        source:
+                          const: CANONRY_GRAPH
+                      required: [source]
             then:
-              required: [evaluatorRevision]
+              required: [evaluatorRevision, graphPolicies]
               properties:
                 evaluatorRevision:
-                  const: stored-import-evaluator-v4
+                  const: stored-import-evaluator-v5
             else:
+              properties:
+                graphPolicies: false
+                sources:
+                  maxItems: 8
+                supportedRuleIds:
+                  items:
+                    not:
+                      enum: [M-31, M-38, M-46]
               allOf:
-              - properties:
-                  supportedRuleIds:
-                    items:
-                      not:
-                        enum: ["M-12","M-16","M-X2","F-03","M-V3","M-V4","N-36","N-40","N-42","A-10","S-09"]
               - if:
                   properties:
-                    sources:
+                    ruleIds:
                       contains:
-                        properties:
-                          source:
-                            enum: ["GSC_QUERY_CSV","GA4_LANDING_CURRENT_CSV","GA4_LANDING_BASELINE_CSV"]
-                        required: [source]
+                        enum: ["M-12","M-16","M-X2","F-03","M-V3","M-V4","N-36","N-40","N-42","A-10","S-09"]
                 then:
                   required: [evaluatorRevision]
                   properties:
                     evaluatorRevision:
-                      const: stored-import-evaluator-v3
+                      const: stored-import-evaluator-v4
                 else:
-                  if:
-                    properties:
-                      sources:
-                        contains:
-                          properties:
-                            source:
-                              const: GSC_PAGE_CSV
-                          required: [source]
-                  then:
-                    required: [evaluatorRevision]
-                    properties:
-                      evaluatorRevision:
-                        const: stored-import-evaluator-v2
-                      sources:
-                        maxItems: 5
+                  allOf:
+                  - properties:
                       supportedRuleIds:
                         items:
                           not:
-                            enum: [N-07, N-11]
-                  else:
-                    properties:
-                      evaluatorRevision: false
-                      sources:
-                        maxItems: 4
-                      supportedRuleIds:
-                        items:
-                          not:
-                            enum: [M-X7, N-07, N-11]
+                            enum: ["M-12","M-16","M-X2","F-03","M-V3","M-V4","N-36","N-40","N-42","A-10","S-09"]
+                  - if:
+                      properties:
+                        sources:
+                          contains:
+                            properties:
+                              source:
+                                enum: ["GSC_QUERY_CSV","GA4_LANDING_CURRENT_CSV","GA4_LANDING_BASELINE_CSV"]
+                            required: [source]
+                    then:
+                      required: [evaluatorRevision]
+                      properties:
+                        evaluatorRevision:
+                          const: stored-import-evaluator-v3
+                    else:
+                      if:
+                        properties:
+                          sources:
+                            contains:
+                              properties:
+                                source:
+                                  const: GSC_PAGE_CSV
+                              required: [source]
+                      then:
+                        required: [evaluatorRevision]
+                        properties:
+                          evaluatorRevision:
+                            const: stored-import-evaluator-v2
+                          sources:
+                            maxItems: 5
+                          supportedRuleIds:
+                            items:
+                              not:
+                                enum: [N-07, N-11]
+                      else:
+                        properties:
+                          evaluatorRevision: false
+                          sources:
+                            maxItems: 4
+                          supportedRuleIds:
+                            items:
+                              not:
+                                enum: [M-X7, N-07, N-11]
       description: Immutable 15-minute preview pins source receipt normalized digest, exact source/version/normalizer
         and binding revision, config/catalog, selected rules and freshness evaluated at plannedAt. Canonry
         uses oldest available score/issue timestamp with explicit basis, not inferred crawl date. No compatible
@@ -8256,7 +8281,7 @@ components:
         quality:
           type: 'null'
         evaluatorRevision:
-          enum: [stored-import-evaluator-v2, stored-import-evaluator-v3, stored-import-evaluator-v4, stored-import-evaluator-v5]
+          enum: [stored-import-evaluator-v2, stored-import-evaluator-v3, stored-import-evaluator-v4, stored-import-evaluator-v5, stored-import-evaluator-v6]
       description: Synchronous bounded atomic terminal execution; no worker queue or network. Immutable
         result per selected rule, one run per plan, OWNER explicit launch with key. Exact historical replay
         before stale/used checks, differing key payload conflict. All complete=false; known historical
@@ -8321,8 +8346,38 @@ components:
           type: integer
           minimum: 0
           maximum: 2500
+        authorizesMetricPass:
+          const: false
+        witnessGroups:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          items:
+            oneOf:
+            - $ref: '#/components/schemas/StoredOwnNavigationWitness'
+            - $ref: '#/components/schemas/StoredReciprocalAnchorWitness'
+      allOf:
+      - if: {"anyOf":[{"required":["authorizesMetricPass"]},{"required":["witnessGroups"]}]}
+        then:
+          required: [authorizesMetricPass, witnessGroups]
+          properties:
+            ruleId:
+              enum: [N-17, F-07]
+            status:
+              const: COMPLETED
+            verdict:
+              enum: [PARTIAL, NO_DATA]
+            omittedEvidenceCount:
+              const: 0
+          allOf:
+          - if: {"properties":{"ruleId":{"const":"N-17"}}}
+            then: {"properties":{"witnessGroups":{"maxItems":5,"items":{"$ref":"#/components/schemas/StoredOwnNavigationWitness"}},"matchedEvidenceCount":{"maximum":85},"evidenceIds":{"maxItems":85}}}
+            else: {"properties":{"witnessGroups":{"maxItems":20,"items":{"$ref":"#/components/schemas/StoredReciprocalAnchorWitness"}},"matchedEvidenceCount":{"maximum":80},"evidenceIds":{"maxItems":80}}}
+          - if: {"properties":{"verdict":{"const":"PARTIAL"}}}
+            then: {"properties":{"witnessGroups":{"minItems":1},"evidenceIds":{"minItems":1},"matchedEvidenceCount":{"minimum":1}}}
+            else: {"properties":{"witnessGroups":{"maxItems":0},"evidenceIds":{"maxItems":0},"matchedEvidenceCount":{"const":0}}}
       description: Unsupported SKIPPED/NO_DATA; supported can COMPLETED/NO_DATA when no fresh compatible
-        receipt. V2 adds M-X7; V3 also adds N-07 and N-11 (PARTIAL/NO_DATA); V5 selects graph source or any new graph rule, supports 27; M-31/M-38/M-46 only PARTIAL from exact positive retained witnesses or NO_DATA, no absence/FAIL/PASS, graph does not feed old rules. V4 selected with any new provider rule supports 24; eleven new rules only PARTIAL from exact FRESH authenticated retained provider witnesses or NO_DATA, no manual witness; manual uploaded witnesses never establish FAIL or PASS. FAIL/PARTIAL require original linked evidence. Count describes distinct evidence refs,
+        receipt. V2 adds M-X7; V3 also adds N-07 and N-11 (PARTIAL/NO_DATA); V5 selects graph source or any new graph rule, supports 27; M-31/M-38/M-46 only PARTIAL from exact positive retained witnesses or NO_DATA, no absence/FAIL/PASS, graph does not feed old rules. V6 selects N-17 or F-07; only new-rule results carry mandatory witnessGroups and authorizesMetricPass=false (old unsupported rule history unchanged). V4 selected with any new provider rule supports 24; eleven new rules only PARTIAL from exact FRESH authenticated retained provider witnesses or NO_DATA, no manual witness; manual uploaded witnesses never establish FAIL or PASS. FAIL/PARTIAL require original linked evidence. Count describes distinct evidence refs,
         not number of site defects. Matched count = retained refs + omitted count. Only M-05, M-06, M-33,
         M-77, A-16 eligible for known incomplete FAIL; others PARTIAL/NO_DATA.
     StoredImportEvidence: {"oneOf":[{"type":"object","additionalProperties":false,"required":["evidenceId","source","importId","normalizedSha256","kind","ordinal"],"properties":{"evidenceId":{"type":"string","format":"uuid"},"source":{"enum":["CRAWLSEO","CANONRY","OPENSEO","ELMO"]},"importId":{"type":"string","format":"uuid"},"normalizedSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"kind":{"enum":["PAGE","ISSUE","SUMMARY","CRAWL","OBSERVATION"]},"ordinal":{"anyOf":[{"type":"integer","minimum":1,"maximum":500},{"type":"null"}]}}},{"type":"object","additionalProperties":false,"required":["evidenceId","source","importId","normalizedSha256","kind","ordinal","sourceTrust"],"properties":{"evidenceId":{"type":"string","format":"uuid"},"source":{"const":"GSC_PAGE_CSV"},"importId":{"type":"string","format":"uuid"},"normalizedSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"kind":{"enum":["PAGE","SUMMARY"]},"ordinal":{"anyOf":[{"type":"integer","minimum":1,"maximum":1000},{"type":"null"}]},"sourceTrust":{"const":"OWNER_UPLOADED_UNVERIFIED"}}},{"type":"object","additionalProperties":false,"required":["evidenceId","source","importId","normalizedSha256","kind","ordinal","sourceTrust"],"properties":{"evidenceId":{"type":"string","format":"uuid"},"source":{"const":"GSC_QUERY_CSV"},"importId":{"type":"string","format":"uuid"},"normalizedSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"kind":{"const":"SUMMARY"},"ordinal":{"type":"null"},"sourceTrust":{"const":"OWNER_UPLOADED_UNVERIFIED"}}},{"type":"object","additionalProperties":false,"required":["evidenceId","source","importId","normalizedSha256","kind","ordinal","sourceTrust","analyticsRow"],"properties":{"evidenceId":{"type":"string","format":"uuid"},"source":{"const":"GSC_QUERY_CSV"},"importId":{"type":"string","format":"uuid"},"normalizedSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"kind":{"const":"QUERY"},"ordinal":{"type":"integer","minimum":1,"maximum":1000},"sourceTrust":{"const":"OWNER_UPLOADED_UNVERIFIED"},"analyticsRow":{"$ref":"#/components/schemas/GscQueryRow"}}},{"type":"object","additionalProperties":false,"required":["evidenceId","source","importId","normalizedSha256","kind","ordinal","sourceTrust"],"properties":{"evidenceId":{"type":"string","format":"uuid"},"source":{"enum":["GA4_LANDING_CURRENT_CSV","GA4_LANDING_BASELINE_CSV"]},"importId":{"type":"string","format":"uuid"},"normalizedSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"kind":{"const":"SUMMARY"},"ordinal":{"type":"null"},"sourceTrust":{"const":"OWNER_UPLOADED_UNVERIFIED"}}},{"type":"object","additionalProperties":false,"required":["evidenceId","source","importId","normalizedSha256","kind","ordinal","sourceTrust","analyticsRow"],"properties":{"evidenceId":{"type":"string","format":"uuid"},"source":{"enum":["GA4_LANDING_CURRENT_CSV","GA4_LANDING_BASELINE_CSV"]},"importId":{"type":"string","format":"uuid"},"normalizedSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"kind":{"const":"LANDING"},"ordinal":{"type":"integer","minimum":1,"maximum":1000},"sourceTrust":{"const":"OWNER_UPLOADED_UNVERIFIED"},"analyticsRow":{"$ref":"#/components/schemas/Ga4LandingRow"}}},{"type":"object","additionalProperties":false,"required":["evidenceId","source","importId","normalizedSha256","kind","ordinal","graphRow"],"properties":{"evidenceId":{"type":"string","format":"uuid"},"source":{"const":"CANONRY_GRAPH"},"importId":{"type":"string","format":"uuid"},"normalizedSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"kind":{"const":"PAGE"},"ordinal":{"type":"integer","minimum":1,"maximum":500},"graphRow":{"$ref":"#/components/schemas/CanonryGraphPage"}}},{"type":"object","additionalProperties":false,"required":["evidenceId","source","importId","normalizedSha256","kind","ordinal","graphRow"],"properties":{"evidenceId":{"type":"string","format":"uuid"},"source":{"const":"CANONRY_GRAPH"},"importId":{"type":"string","format":"uuid"},"normalizedSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"kind":{"const":"EDGE"},"ordinal":{"type":"integer","minimum":1,"maximum":1000},"graphRow":{"$ref":"#/components/schemas/CanonryGraphEdge"}}}],"description":"Original exact receipt ordinal; analyticsRow reprojects immutable normalized QUERY/LANDING row only. Complete GA4 pair links preserve both roles, never raw strings/score."}
@@ -8370,7 +8425,7 @@ components:
           items:
             $ref: '#/components/schemas/StoredImportEvidence'
           minItems: 0
-          maxItems: 2700
+          maxItems: 2900
         total:
           type: integer
           minimum: 0
@@ -10097,6 +10152,11 @@ components:
     CanonryGraphEdge: {"type":"object","additionalProperties":false,"required":["ordinal","edgeKeySha256","sourceNodeKeySha256","sourceUrlSha256","targetNodeKeySha256","targetUrlSha256","relation","internal","followable","occurrences","followableOccurrences","nofollowOccurrences","anchorSamplesCount","isTemplate","templateRatio","templateSource","placementCounts"],"properties":{"ordinal":{"type":"integer","minimum":1,"maximum":1000},"edgeKeySha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"sourceNodeKeySha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"sourceUrlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"targetNodeKeySha256":{"anyOf":[{"type":"string","pattern":"^[0-9a-f]{64}$"},{"type":"null"}]},"targetUrlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"relation":{"enum":["ANCHOR","REDIRECT","CANONICAL","LEGACY_LINK","UNKNOWN"]},"internal":{"const":true},"followable":{"const":true},"occurrences":{"type":"integer","minimum":1,"maximum":2147483647},"followableOccurrences":{"type":"integer","minimum":0,"maximum":2147483647},"nofollowOccurrences":{"type":"integer","minimum":0,"maximum":2147483647},"anchorSamplesCount":{"type":"integer","minimum":0,"maximum":1000},"isTemplate":{"anyOf":[{"type":"boolean"},{"type":"null"}]},"templateRatio":{"anyOf":[{"type":"number","minimum":0,"maximum":1},{"type":"null"}]},"templateSource":{"enum":["PLACEMENT","UBIQUITY","UNMEASURED"]},"placementCounts":{"anyOf":[{"type":"object","additionalProperties":false,"required":["navigation","content","unknown"],"properties":{"navigation":{"type":"integer","minimum":0,"maximum":2147483647},"content":{"type":"integer","minimum":0,"maximum":2147483647},"unknown":{"type":"integer","minimum":0,"maximum":2147483647}}},{"type":"null"}]}}}
     CanonryGraphSource: {"type":"object","additionalProperties":false,"required":["endpoint","requestSha256","rawResponseSha256","rawResponseBytes","fetchedAt"],"properties":{"endpoint":{"enum":["PROJECT","CRAWL","PAGES","EDGES","CRAWL_RECHECK","PROJECT_RECHECK"]},"requestSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"rawResponseSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"rawResponseBytes":{"type":"integer","minimum":1,"maximum":1048576},"fetchedAt":{"type":"string","format":"date-time"}}}
     EvaluationPaths: {"type":"object","additionalProperties":false,"required":["catalogVersionId","totalRules","supportedEvaluationPaths","supportedEvaluationPathCount","liveHttp","storedImport","fullRuleCompletionAssumed"],"properties":{"catalogVersionId":{"type":"string","minLength":1},"totalRules":{"type":"integer","minimum":0,"maximum":184},"supportedEvaluationPaths":{"type":"array","items":{"type":"string","minLength":1,"maxLength":32},"minItems":0,"maxItems":184,"uniqueItems":true},"supportedEvaluationPathCount":{"type":"integer","minimum":0,"maximum":184},"liveHttp":{"type":"object","additionalProperties":false,"required":["revision","ruleIds","requiresExplicitEnablement"],"properties":{"revision":{"type":"string","minLength":1},"ruleIds":{"type":"array","items":{"type":"string","minLength":1,"maxLength":32},"minItems":0,"maxItems":184,"uniqueItems":true},"requiresExplicitEnablement":{"const":true}}},"storedImport":{"type":"object","additionalProperties":false,"required":["revision","ruleIds","requiresStoredEvidence"],"properties":{"revision":{"type":"string","minLength":1},"ruleIds":{"type":"array","items":{"type":"string","minLength":1,"maxLength":32},"minItems":0,"maxItems":184,"uniqueItems":true},"requiresStoredEvidence":{"const":true}}},"fullRuleCompletionAssumed":{"const":false}}}
+    StoredGraphPoliciesV6: {"type":"array","minItems":0,"maxItems":5,"uniqueItems":true,"items":{"oneOf":[{"type":"object","additionalProperties":false,"required":["ruleId","targets"],"properties":{"ruleId":{"const":"M-31"},"targets":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["urlSha256","expectedParentPathSha256"],"properties":{"urlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"expectedParentPathSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}}},"minItems":1,"maxItems":20,"uniqueItems":true}}},{"type":"object","additionalProperties":false,"required":["ruleId","importantTargetUrlSha256"],"properties":{"ruleId":{"const":"M-38"},"importantTargetUrlSha256":{"type":"array","items":{"type":"string","pattern":"^[0-9a-f]{64}$"},"minItems":1,"maxItems":5,"uniqueItems":true}}},{"type":"object","additionalProperties":false,"required":["ruleId","pairs"],"properties":{"ruleId":{"const":"M-46"},"pairs":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["fromUrlSha256","toUrlSha256"],"properties":{"fromUrlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"toUrlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}}},"minItems":1,"maxItems":20,"uniqueItems":true}}},{"type":"object","additionalProperties":false,"required":["ruleId","ownTargetUrlSha256"],"properties":{"ruleId":{"const":"N-17"},"ownTargetUrlSha256":{"type":"array","items":{"type":"string","pattern":"^[0-9a-f]{64}$"},"minItems":1,"maxItems":5,"uniqueItems":true}}},{"type":"object","additionalProperties":false,"required":["ruleId","pairs"],"properties":{"ruleId":{"const":"F-07"},"pairs":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["hubUrlSha256","childUrlSha256"],"properties":{"hubUrlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"childUrlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}}},"minItems":1,"maxItems":20,"uniqueItems":true}}}]},"description":"Strict v6 graph policy; unique ruleIds, distinct target hashes or nonself ordered pairs; membership in selected rules and endpoint inequality enforced by server. No fetch.","allOf":[{"contains":{"properties":{"ruleId":{"const":"M-31"}},"required":["ruleId"]},"minContains":0,"maxContains":1},{"contains":{"properties":{"ruleId":{"const":"M-38"}},"required":["ruleId"]},"minContains":0,"maxContains":1},{"contains":{"properties":{"ruleId":{"const":"M-46"}},"required":["ruleId"]},"minContains":0,"maxContains":1},{"contains":{"properties":{"ruleId":{"const":"N-17"}},"required":["ruleId"]},"minContains":0,"maxContains":1},{"contains":{"properties":{"ruleId":{"const":"F-07"}},"required":["ruleId"]},"minContains":0,"maxContains":1}]}
+    StoredOwnPageRef: {"type":"object","additionalProperties":false,"required":["kind","ordinal"],"properties":{"kind":{"const":"PAGE"},"ordinal":{"type":"integer","minimum":1,"maximum":500}}}
+    StoredOwnEdgeRef: {"type":"object","additionalProperties":false,"required":["kind","ordinal"],"properties":{"kind":{"const":"EDGE"},"ordinal":{"type":"integer","minimum":1,"maximum":1000}}}
+    StoredOwnNavigationWitness: {"type":"object","additionalProperties":false,"required":["targetUrlSha256","refs"],"properties":{"targetUrlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"refs":{"oneOf":[{"type":"array","prefixItems":[{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"}],"items":false,"minItems":3,"maxItems":3},{"type":"array","prefixItems":[{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"}],"items":false,"minItems":5,"maxItems":5},{"type":"array","prefixItems":[{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"}],"items":false,"minItems":7,"maxItems":7},{"type":"array","prefixItems":[{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"}],"items":false,"minItems":9,"maxItems":9},{"type":"array","prefixItems":[{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"}],"items":false,"minItems":11,"maxItems":11},{"type":"array","prefixItems":[{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"}],"items":false,"minItems":13,"maxItems":13},{"type":"array","prefixItems":[{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"}],"items":false,"minItems":15,"maxItems":15},{"type":"array","prefixItems":[{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"}],"items":false,"minItems":17,"maxItems":17}]}}}
+    StoredReciprocalAnchorWitness: {"type":"object","additionalProperties":false,"required":["hubUrlSha256","childUrlSha256","refs"],"properties":{"hubUrlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"childUrlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"refs":{"type":"array","prefixItems":[{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"},{"$ref":"#/components/schemas/StoredOwnPageRef"},{"$ref":"#/components/schemas/StoredOwnEdgeRef"}],"items":false,"minItems":4,"maxItems":4}}}
     StoredGraphPolicies: {"type":"array","minItems":0,"maxItems":3,"uniqueItems":true,"items":{"oneOf":[{"type":"object","additionalProperties":false,"required":["ruleId","targets"],"properties":{"ruleId":{"const":"M-31"},"targets":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["urlSha256","expectedParentPathSha256"],"properties":{"urlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"expectedParentPathSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}}},"minItems":1,"maxItems":20,"uniqueItems":true}}},{"type":"object","additionalProperties":false,"required":["ruleId","importantTargetUrlSha256"],"properties":{"ruleId":{"const":"M-38"},"importantTargetUrlSha256":{"type":"array","items":{"type":"string","pattern":"^[0-9a-f]{64}$"},"minItems":1,"maxItems":5,"uniqueItems":true}}},{"type":"object","additionalProperties":false,"required":["ruleId","pairs"],"properties":{"ruleId":{"const":"M-46"},"pairs":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["fromUrlSha256","toUrlSha256"],"properties":{"fromUrlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"toUrlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}}},"minItems":1,"maxItems":20,"uniqueItems":true}}}]},"description":"Explicit selected rule policies, canonical sort and unique target/pair hashes. No URL fetch or inferred negative; graph only v5."}
     GscReadFixtureCaps: {"type":"object","additionalProperties":false,"required":["maxApprovedTargets","maxInspectionTargets","maxSitemapDetails","maxLogicalReads","maxRefreshCalls","maxPhysicalCalls","maxTotalBytes","maxReadBytes","maxRefreshBytes","maxRunSeconds","maxCallSeconds","inspectionReservationsPerPropertyClientUtcDay","maxJobsPerHour","maxJobHistory","planTtlSeconds"],"properties":{"maxApprovedTargets":{"const":100},"maxInspectionTargets":{"const":20},"maxSitemapDetails":{"const":5},"maxLogicalReads":{"const":28},"maxRefreshCalls":{"const":1},"maxPhysicalCalls":{"const":29},"maxTotalBytes":{"const":4194304},"maxReadBytes":{"const":1048576},"maxRefreshBytes":{"const":16384},"maxRunSeconds":{"const":120},"maxCallSeconds":{"const":10},"inspectionReservationsPerPropertyClientUtcDay":{"const":100},"maxJobsPerHour":{"const":10},"maxJobHistory":{"const":1000},"planTtlSeconds":{"const":900}},"description":"Exact fixture-only hard limits; property/client UTC-day reservation quota never disclosed as a remaining global balance."}
     GscReadFixtureTarget: {"type":"object","additionalProperties":false,"required":["scopeOrdinal","urlSha256"],"properties":{"scopeOrdinal":{"type":"integer","minimum":1,"maximum":100},"urlSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}},"description":"Canonical exact scope ordinal (1-based) and SHA-256 only; no provider URL."}
@@ -10144,7 +10204,7 @@ components:
     GeoSampleSummary: {"type":"object","additionalProperties":false,"required":["sourceTrust","authorizesMetricPass","sampleId","planId","planSha256","resultSha256","createdAt"],"properties":{"sourceTrust":{"const":"STORED_GEO_SAMPLE_ONLY"},"authorizesMetricPass":{"const":false},"sampleId":{"type":"string","format":"uuid","pattern":"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"},"planId":{"type":"string","format":"uuid","pattern":"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"},"planSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"resultSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"createdAt":{"type":"string","format":"date-time","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?Z$"}}}
     GeoSampleDetail: {"type":"object","additionalProperties":false,"required":["sourceTrust","authorizesMetricPass","sampleId","planId","planSha256","resultSha256","createdAt","result"],"properties":{"sourceTrust":{"const":"STORED_GEO_SAMPLE_ONLY"},"authorizesMetricPass":{"const":false},"sampleId":{"type":"string","format":"uuid","pattern":"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"},"planId":{"type":"string","format":"uuid","pattern":"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"},"planSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"resultSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"createdAt":{"type":"string","format":"date-time","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?Z$"},"result":{"$ref":"#/components/schemas/GeoSampleResult"}}}
     GeoSampleHistory: {"type":"object","additionalProperties":false,"required":["items","total"],"properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/GeoSampleSummary"},"minItems":0,"maxItems":100},"total":{"type":"integer","minimum":0,"maximum":1000}}}
-    EvaluationPathsV2: {"type":"object","additionalProperties":false,"required":["catalogVersionId","totalRules","supportedEvaluationPaths","supportedEvaluationPathCount","liveHttp","storedImport","fullRuleCompletionAssumed","contractRevision","storedGeoSample"],"properties":{"catalogVersionId":{"type":"string","minLength":1},"totalRules":{"type":"integer","minimum":0,"maximum":184},"supportedEvaluationPaths":{"type":"array","items":{"type":"string","minLength":1,"maxLength":32},"minItems":0,"maxItems":184,"uniqueItems":true},"supportedEvaluationPathCount":{"const":66},"liveHttp":{"type":"object","additionalProperties":false,"required":["revision","ruleIds","requiresExplicitEnablement"],"properties":{"revision":{"const":"live-http-audit-v6"},"ruleIds":{"const":["F-01","M-01","M-02","M-03","M-04","M-08","M-10","M-15","M-21","M-22","M-26","M-27","M-28","M-29","M-30","M-32","M-36","M-37","M-39","M-40","M-42","M-43","M-44","M-45","M-48a","M-48b","M-49","M-54","M-55","M-61","M-62","M-67","M-71","M-72","M-73","M-X1","X-01","X-02"]},"requiresExplicitEnablement":{"const":true}}},"storedImport":{"type":"object","additionalProperties":false,"required":["revision","ruleIds","requiresStoredEvidence"],"properties":{"revision":{"type":"string","minLength":1},"ruleIds":{"type":"array","items":{"type":"string","minLength":1,"maxLength":32},"minItems":0,"maxItems":184,"uniqueItems":true},"requiresStoredEvidence":{"const":true}}},"fullRuleCompletionAssumed":{"const":false},"contractRevision":{"const":"evaluation-paths-v2"},"storedGeoSample":{"type":"object","additionalProperties":false,"required":["revision","ruleIds","requiresStoredEvidence","authorizesMetricPass"],"properties":{"revision":{"const":"elmo-local-observed-sample-v1"},"ruleIds":{"const":["M-V1"]},"requiresStoredEvidence":{"const":true},"authorizesMetricPass":{"const":false}}}},"description":"Separate v2 build-capability union: 66 of 184 distinct IDs after integration (38 live +27 stored +1 GEO), not actual coverage or completion; legacy v1 remains 62."}
+    EvaluationPathsV2: {"type":"object","additionalProperties":false,"required":["catalogVersionId","totalRules","supportedEvaluationPaths","supportedEvaluationPathCount","liveHttp","storedImport","fullRuleCompletionAssumed","contractRevision","storedGeoSample"],"properties":{"catalogVersionId":{"type":"string","minLength":1},"totalRules":{"type":"integer","minimum":0,"maximum":184},"supportedEvaluationPaths":{"type":"array","items":{"type":"string","minLength":1,"maxLength":32},"minItems":0,"maxItems":184,"uniqueItems":true},"supportedEvaluationPathCount":{"const":68},"liveHttp":{"type":"object","additionalProperties":false,"required":["revision","ruleIds","requiresExplicitEnablement"],"properties":{"revision":{"const":"live-http-audit-v6"},"ruleIds":{"const":["F-01","M-01","M-02","M-03","M-04","M-08","M-10","M-15","M-21","M-22","M-26","M-27","M-28","M-29","M-30","M-32","M-36","M-37","M-39","M-40","M-42","M-43","M-44","M-45","M-48a","M-48b","M-49","M-54","M-55","M-61","M-62","M-67","M-71","M-72","M-73","M-X1","X-01","X-02"]},"requiresExplicitEnablement":{"const":true}}},"storedImport":{"type":"object","additionalProperties":false,"required":["revision","ruleIds","requiresStoredEvidence"],"properties":{"revision":{"type":"string","minLength":1},"ruleIds":{"type":"array","items":{"type":"string","minLength":1,"maxLength":32},"minItems":0,"maxItems":184,"uniqueItems":true},"requiresStoredEvidence":{"const":true}}},"fullRuleCompletionAssumed":{"const":false},"contractRevision":{"const":"evaluation-paths-v2"},"storedGeoSample":{"type":"object","additionalProperties":false,"required":["revision","ruleIds","requiresStoredEvidence","authorizesMetricPass"],"properties":{"revision":{"const":"elmo-local-observed-sample-v1"},"ruleIds":{"const":["M-V1"]},"requiresStoredEvidence":{"const":true},"authorizesMetricPass":{"const":false}}}},"description":"Separate v2 build-capability union: 68 of 184 distinct IDs after integration (38 live +29 stored +1 GEO), not actual coverage or completion; legacy v1 remains 62."}
     LiveAiRobotsCellInput: {"type":"object","additionalProperties":false,"required":["robotsUrl","targetUrl","purpose","agent","expectedDecision"],"properties":{"robotsUrl":{"type":"string","format":"uri","maxLength":4096},"targetUrl":{"type":"string","format":"uri","maxLength":4096},"purpose":{"enum":["SEARCH","TRAINING"]},"agent":{"type":"string","pattern":"^[A-Za-z_-][A-Za-z0-9_-]{0,63}$","maxLength":64},"expectedDecision":{"enum":["ALLOW","DISALLOW"]}},"description":"Root must be exact queryless approved /robots.txt already acquired by M26/M71. Target is same-origin canonical approved scope; comparison only."}
     LiveAiRobotsPairInput: {"type":"object","additionalProperties":false,"required":["robotsUrl","targetUrl","searchAgent","trainingAgent"],"properties":{"robotsUrl":{"type":"string","format":"uri","maxLength":4096},"targetUrl":{"type":"string","format":"uri","maxLength":4096},"searchAgent":{"type":"string","pattern":"^[A-Za-z_-][A-Za-z0-9_-]{0,63}$","maxLength":64},"trainingAgent":{"type":"string","pattern":"^[A-Za-z_-][A-Za-z0-9_-]{0,63}$","maxLength":64}},"description":"Exact distinct search/training cell agents with opposite expected decisions for same root and target; no automatic pairing."}
     LiveAiRobotsCell: {"type":"object","additionalProperties":false,"required":["robotsUrl","targetUrl","purpose","agent","expectedDecision"],"properties":{"robotsUrl":{"type":"string","format":"uri","maxLength":4096},"targetUrl":{"type":"string","format":"uri","maxLength":4096},"purpose":{"enum":["SEARCH","TRAINING"]},"agent":{"type":"string","pattern":"^[a-z_-][a-z0-9_-]{0,63}$","maxLength":64},"expectedDecision":{"enum":["ALLOW","DISALLOW"]}},"description":"Root must be exact queryless approved /robots.txt already acquired by M26/M71. Target is same-origin canonical approved scope; comparison only."}

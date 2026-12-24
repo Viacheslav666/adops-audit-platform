@@ -265,6 +265,11 @@ jobs:
         env:
           ADOPS_GRAPH_EVAL_UI_MOCK: fixture
         run: python scripts/browser_smoke_s6e_graph_fixture.py
+      - name: S6h own stored graph witness browser fixture (synthetic read-only responses)
+        env:
+          ADOPS_SMOKE: fixture
+          ADOPS_OWN_GRAPH_UI_MOCK: fixture
+        run: python scripts/browser_smoke_s6h_own_graph.py
       - name: S6f local stored GEO sample browser fixture (no provider traffic)
         env:
           ADOPS_GEO_SAMPLE_UI_MOCK: fixture
