@@ -10,13 +10,13 @@ import java.time.Instant;
 /** Administrative concrete capability wiring. No generic resolver/connector bean can grant it. */
 @Component
 final class LivePilotGate {
-    private final boolean proofFlag,liveFlag,egressApproved,workerEnabled,controlledStage,v3Flag,v4Flag,v5Flag;
+    private final boolean proofFlag,liveFlag,egressApproved,workerEnabled,controlledStage,v3Flag,v4Flag,v5Flag,v6Flag;
     private final Set<UUID> allowlist;
     private final UUID polledWorkspace;
     private final AuthenticatedDnsOverTls dns;
     private final PinnedSocketHttp11Connector http;
     private final AuthenticatedDnsOverTls.Config dnsConfig;
-    private final String dnsDigest,liveDigest,v3Digest,v4Digest,v5Digest;
+    private final String dnsDigest,liveDigest,v3Digest,v4Digest,v5Digest,v6Digest;
     private final PilotAuthorization pilot;
     LivePilotGate(Environment env){this(env,null);}
     @org.springframework.beans.factory.annotation.Autowired LivePilotGate(Environment env,PilotAuthorization pilot){
@@ -24,6 +24,7 @@ final class LivePilotGate {
         v3Flag=env.getProperty("ADOPS_LIVE_V3_ENABLED",Boolean.class,false);
         v4Flag=env.getProperty("ADOPS_LIVE_V4_ENABLED",Boolean.class,false);
         v5Flag=env.getProperty("ADOPS_LIVE_V5_ENABLED",Boolean.class,false);
+        v6Flag=env.getProperty("ADOPS_LIVE_V6_ENABLED",Boolean.class,false);
         proofFlag=env.getProperty("ADOPS_REAL_PROOF_ENABLED",Boolean.class,false);
         liveFlag=env.getProperty("ADOPS_LIVE_HTTP_ENABLED",Boolean.class,false);
         egressApproved=env.getProperty("ADOPS_LIVE_EGRESS_APPROVED",Boolean.class,false);
@@ -44,7 +45,7 @@ final class LivePilotGate {
                 if(liveFlag)h=PinnedSocketHttp11Connector.systemTrust();
             }catch(RuntimeException|java.security.GeneralSecurityException rejected){d=null;h=null;config=null;digest=null;}
         }
-        dns=d;http=h;dnsConfig=config;dnsDigest=digest;liveDigest=digest==null?null:liveDescriptor(digest);v3Digest=digest==null?null:v3Descriptor(digest);v4Digest=digest==null?null:v4Descriptor(digest);v5Digest=digest==null?null:v5Descriptor(digest);
+        dns=d;http=h;dnsConfig=config;dnsDigest=digest;liveDigest=digest==null?null:liveDescriptor(digest);v3Digest=digest==null?null:v3Descriptor(digest);v4Digest=digest==null?null:v4Descriptor(digest);v5Digest=digest==null?null:v5Descriptor(digest);v6Digest=digest==null?null:v6Descriptor(digest);
     }
     static String dnsDescriptor(String canonicalPin,String tlsHost,String id,String revision){return PilotAuthorization.sha(String.join("\n","controlled-dns-v1",canonicalPin,tlsHost,id,revision));}
     static String liveDescriptor(String dnsDigest){return PilotAuthorization.sha(String.join("\n","live-http-policy-v1",dnsDigest,"http-live-m08-v1",AcquiredAuditEvaluator.REVISION,"live-http-pilot-v1",LiveV2PolicyCompiler.QUOTA_REVISION,"approved-targets-v1"));}
@@ -74,6 +75,15 @@ final class LivePilotGate {
     boolean v5BoundAvailable(UUID ws,UUID p,UUID run){return v5Flag&&controlledStage&&baseLive(ws)&&pilot.permitsBound(ws,p,run,PilotAuthorization.Feature.LIVE_HTTP,v5Digest);}
     void requireV5Bound(UUID ws,UUID p,UUID run){if(!v5BoundAvailable(ws,p,run))throw new IllegalStateException("Static structure pilot authorization denied");}
     List<PilotAuthorization.Project> v5Projects(){if(!v5Flag||!controlledStage)return List.of();return pilot.projects(PilotAuthorization.Feature.LIVE_HTTP,v5Digest).stream()
+        .filter(p->baseLive(p.workspaceId())&&pilot.featureAllowed(p.workspaceId(),p.projectId(),PilotAuthorization.Feature.DNS_PROOF,dnsDigest)).toList();}
+    static String v6Descriptor(String dnsDigest){return PilotAuthorization.sha(String.join("\n","live-http-policy-v6",dnsDigest,AcquiredAuditEvaluator.REVISION,StaticHtmlEvidence.REVISION,StaticContentEvidence.REVISION,StaticStructureEvidence.REVISION,LiveV6Policy.EVIDENCE_REVISION,LiveV6Policy.REVISION,"approved-targets-v1"));}
+    boolean v6Available(UUID ws,UUID p,String actor){return v6Flag&&baseLive(ws)&&(!controlledStage?liveAvailable(ws):proofAvailable(ws,p,actor)&&pilot.permits(ws,p,actor,PilotAuthorization.Feature.LIVE_HTTP,v6Digest,Instant.now()));}
+    boolean v6Available(UUID ws){return v6Flag&&liveAvailable(ws);}
+    void requireV6(UUID ws,UUID p,String actor){if(controlledStage){requireProof(ws,p,actor);pilot.require(ws,p,actor,PilotAuthorization.Feature.LIVE_HTTP,v6Digest,Instant.now());}
+        if(!v6Available(ws,p,actor))throw new PlanOnlyProblem(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"LIVE_V6_UNAVAILABLE","AI robots declaration audit unavailable");}
+    boolean v6BoundAvailable(UUID ws,UUID p,UUID run){return v6Flag&&controlledStage&&baseLive(ws)&&pilot.permitsBound(ws,p,run,PilotAuthorization.Feature.LIVE_HTTP,v6Digest);}
+    void requireV6Bound(UUID ws,UUID p,UUID run){if(!v6BoundAvailable(ws,p,run))throw new IllegalStateException("AI robots declaration pilot authorization denied");}
+    List<PilotAuthorization.Project> v6Projects(){if(!v6Flag||!controlledStage)return List.of();return pilot.projects(PilotAuthorization.Feature.LIVE_HTTP,v6Digest).stream()
         .filter(p->baseLive(p.workspaceId())&&pilot.featureAllowed(p.workspaceId(),p.projectId(),PilotAuthorization.Feature.DNS_PROOF,dnsDigest)).toList();}
     boolean controlledStage(){return controlledStage;}
     private boolean baseProof(UUID ws){return proofFlag&&egressApproved&&allowlist.contains(ws)&&dns!=null;}

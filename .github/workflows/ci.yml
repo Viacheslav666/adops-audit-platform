@@ -217,6 +217,10 @@ jobs:
         env:
           ADOPS_V5_UI_MOCK: fixture
         run: python scripts/browser_smoke_s2h_fixture.py
+      - name: S2i AI robots declaration positive UI fixture (no external traffic)
+        env:
+          ADOPS_LIVE_V6_UI_MOCK: fixture
+        run: python scripts/browser_smoke_s2i_fixture.py
       - name: Save synthetic S2c browser smoke screenshot
         if: success()
         uses: actions/upload-artifact@v4

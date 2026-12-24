@@ -20,8 +20,9 @@ class LiveRunRepository {
     record Claim(UUID workspaceId,UUID projectId,UUID runId,UUID jobId,long attempt,UUID consentId,String consentSha256,UUID previewId,String previewSha256,String scopeSha256,String ruleId,String targetUrl,Instant leaseUntil){}
     static final class Problem extends RuntimeException{private final int status;private final String code;Problem(int status,String code){super(code);this.status=status;this.code=code;}int status(){return status;}String code(){return code;}}
     private static final String RUN="id,workspace_id,project_id,consent_id,consent_sha256,preview_id,preview_sha256,scope_sha256,mode,status,selected,created_at,started_at,finished_at";
-    private final JdbcTemplate db;private final TransactionTemplate tx;
-    LiveRunRepository(JdbcTemplate db,PlatformTransactionManager manager){this.db=db;tx=new TransactionTemplate(manager);tx.setTimeout(5);}
+    private final JdbcTemplate db;private final TransactionTemplate tx;private final LivePilotGate gate;
+    LiveRunRepository(JdbcTemplate db,PlatformTransactionManager manager){this(db,manager,null);}
+    @org.springframework.beans.factory.annotation.Autowired LiveRunRepository(JdbcTemplate db,PlatformTransactionManager manager,LivePilotGate gate){this.db=db;this.gate=gate;tx=new TransactionTemplate(manager);tx.setTimeout(5);}
     Run launch(UUID ws,UUID p,String actor,UUID consentId,String hash,String key){
         if(consentId==null||hash==null||!hash.matches("[0-9a-f]{64}")||key==null||!key.matches("[A-Za-z0-9._:-]{16,128}"))throw problem(400,"INVALID_LAUNCH");
         return in(ws,true,()->{
@@ -29,6 +30,8 @@ class LiveRunRepository {
             var existing=db.query("SELECT "+RUN+" FROM s2_live_run WHERE workspace_id=? AND project_id=? AND idem_key=?",this::run,ws,p,key);
             if(!existing.isEmpty()){Run r=existing.getFirst();if(!r.consentId().equals(consentId)||!r.consentSha256().equals(hash))throw problem(409,"IDEMPOTENCY_CONFLICT");return r;}
             if(count("SELECT count(*)::int FROM s2_live_run WHERE workspace_id=? AND project_id=? AND consent_id=?",ws,p,consentId)>0)throw problem(409,"CONSENT_ALREADY_USED");
+            var revisions=db.queryForList("SELECT v.quota_revision FROM s2_live_consent c JOIN s2_live_preview v ON (v.workspace_id,v.project_id,v.id)=(c.workspace_id,c.project_id,c.preview_id) WHERE c.workspace_id=? AND c.project_id=? AND c.id=?",String.class,ws,p,consentId);
+            if(revisions.contains(LiveV6Policy.REVISION)){try{LiveV6Fence.enableForLaunch(db,gate,ws,p,actor);}catch(IllegalArgumentException denied){throw problem(409,"LIVE_CONSENT_BLOCKED");}}
             try{return Objects.requireNonNull(db.queryForObject("""
                 INSERT INTO s2_live_run(workspace_id,project_id,id,consent_id,consent_sha256,preview_id,preview_sha256,scope_sha256,created_by,idem_key,body_sha256,status,selected)
                 SELECT c.workspace_id,c.project_id,?,c.id,?,c.preview_id,c.preview_sha256,v.scope_sha256,?,?,?,'QUEUED',1
