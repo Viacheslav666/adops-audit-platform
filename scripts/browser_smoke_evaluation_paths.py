@@ -30,22 +30,22 @@ with sync_playwright() as pw:
         page.locator("input[name=password]").fill(os.environ["ADOPS_DEV_PASSWORD"])
         page.locator("button[type=submit]").click()
         hero=page.locator("#overview")
-        expect(hero.get_by_text("Реализован путь оценки: 59 из 184",exact=True)).to_be_visible(timeout=20000)
-        expect(hero.get_by_text("HTTP: 35 (требуется явное разрешение); сохранённые импорты: 24 (требуются доказательства). Без реализованного пути оценки: 125.",exact=True)).to_be_visible()
+        expect(hero.get_by_text("Реализован путь оценки: 62 из 184",exact=True)).to_be_visible(timeout=20000)
+        expect(hero.get_by_text("HTTP: 35 (требуется явное разрешение); сохранённые импорты: 27 (требуются доказательства). Без реализованного пути оценки: 122.",exact=True)).to_be_visible()
         expect(hero.get_by_text(re.compile(r"Фактический охват, качество, затраты и видимость: нет данных"))).to_be_visible()
         data=page.request.get(base+path,headers={"Accept":"application/json"},max_redirects=0,timeout=10000)
         assert data.status==200;cap=data.json()
-        assert cap["supportedEvaluationPathCount"]==59 and cap["totalRules"]==184 and cap["fullRuleCompletionAssumed"] is False
-        assert len(cap["liveHttp"]["ruleIds"])==35 and len(cap["storedImport"]["ruleIds"])==24 and sorted(set(cap["liveHttp"]["ruleIds"]+cap["storedImport"]["ruleIds"]))==cap["supportedEvaluationPaths"]
-        catalog=page.locator("#catalog");expect(catalog.get_by_text("Путь оценки HTTP",exact=True)).to_have_count(35);expect(catalog.get_by_text("Путь оценки сохранённых импортов",exact=True)).to_have_count(24);expect(catalog.get_by_text("Нет реализованного пути оценки",exact=True)).to_have_count(125)
+        assert cap["supportedEvaluationPathCount"]==62 and cap["totalRules"]==184 and cap["fullRuleCompletionAssumed"] is False
+        assert len(cap["liveHttp"]["ruleIds"])==35 and len(cap["storedImport"]["ruleIds"])==27 and sorted(set(cap["liveHttp"]["ruleIds"]+cap["storedImport"]["ruleIds"]))==cap["supportedEvaluationPaths"]
+        catalog=page.locator("#catalog");expect(catalog.get_by_text("Путь оценки HTTP",exact=True)).to_have_count(35);expect(catalog.get_by_text("Путь оценки сохранённых импортов",exact=True)).to_have_count(27);expect(catalog.get_by_text("Нет реализованного пути оценки",exact=True)).to_have_count(122)
         simulate_unavailable=True;page.reload(wait_until="domcontentloaded")
         expect(hero.get_by_text("Сведения о реализованных путях оценки недоступны",exact=True)).to_be_visible(timeout=20000)
         expect(hero.get_by_text("Количество реализованных путей неизвестно, не ноль.",exact=True)).to_be_visible()
         expect(catalog.get_by_text("Сведения о пути оценки недоступны",exact=True)).to_have_count(184)
-        expect(hero.get_by_text("Реализован путь оценки: 59 из 184",exact=True)).to_have_count(0)
+        expect(hero.get_by_text("Реализован путь оценки: 62 из 184",exact=True)).to_have_count(0)
         simulate_unavailable=False;hero.get_by_role("button",name="Повторить чтение возможностей",exact=True).click()
-        expect(hero.get_by_text("Реализован путь оценки: 59 из 184",exact=True)).to_be_visible(timeout=20000)
+        expect(hero.get_by_text("Реализован путь оценки: 62 из 184",exact=True)).to_be_visible(timeout=20000)
         assert not blocked
-        print("Browser build capability exact 59/184 + synthetic 503 unavailable/retry PASS (no audit or provider request)")
+        print("Browser build capability exact 62/184 + synthetic 503 unavailable/retry PASS (no audit or provider request)")
     finally:
         browser.close()

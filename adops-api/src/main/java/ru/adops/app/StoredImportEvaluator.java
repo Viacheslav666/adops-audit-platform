@@ -8,7 +8,7 @@ import static ru.adops.app.StoredImportRepository.*;
 /** Versioned, local-only evaluation of explicitly bound immutable provider receipts.
  * No acquisition, no provider clients, no arbitrary request JSON. Does not authorize PASS. */
 final class StoredImportEvaluator {
-    static final String REVISION="stored-import-evaluator-v1",REVISION_V2="stored-import-evaluator-v2",REVISION_V3="stored-import-evaluator-v3",REVISION_V4="stored-import-evaluator-v4";
+    static final String REVISION="stored-import-evaluator-v1",REVISION_V2="stored-import-evaluator-v2",REVISION_V3="stored-import-evaluator-v3",REVISION_V4="stored-import-evaluator-v4",REVISION_V5="stored-import-evaluator-v5";
     static final Set<String> SUPPORTED=Set.of("M-05","M-06","M-33","M-34","M-35","M-41","M-77","A-16","N-47","M-V2");
     private static final Set<Integer> REDIRECTS=Set.of(301,302,307,308);
     private static final Set<String> CRAWL=Set.of("CRAWLSEO","OPENSEO","CANONRY");
@@ -40,6 +40,7 @@ final class StoredImportEvaluator {
 
     List<Outcome> evaluate(Plan plan,List<SourceData> receipts){
         Objects.requireNonNull(plan);Objects.requireNonNull(receipts);
+        if(REVISION_V5.equals(plan.evaluatorRevision()))return evaluateV5(plan,receipts);
         if(REVISION_V4.equals(plan.evaluatorRevision()))return evaluateV4(plan,receipts);
         if(REVISION_V3.equals(plan.evaluatorRevision()))return evaluateV3(plan,receipts);
         boolean v2=REVISION_V2.equals(plan.evaluatorRevision());
@@ -190,6 +191,67 @@ final class StoredImportEvaluator {
             if(NEW_RULES.contains(id)){result.add(providerCandidate(id,sources,new HashSet<>(plan.importantUrlSha256())));continue;}
             var o=Objects.requireNonNull(original.get(id));
             // In revision four all original thirteen are supported; no source is not an unsupported rule.
+            if(o.status().equals("SKIPPED")){
+                if(id.equals("N-07"))o=queryOutcome(null);
+                else if(id.equals("N-11"))o=landingOutcome(null,null);
+                else if(id.equals("M-X7")){var missing=new ArrayList<>(manualMissing(id));missing.add("FRESH_COMPATIBLE_IMPORT");
+                    o=outcome(id,"COMPLETED","NO_DATA",List.of("SOURCE_MISSING_OR_STALE"),missing,List.of(),List.of());}
+            }
+            result.add(o);
+        }
+        return List.copyOf(result);
+    }
+    private static final String GRAPH_SOURCE="CANONRY_GRAPH";
+    private static final com.fasterxml.jackson.databind.ObjectMapper GRAPH_JSON=new com.fasterxml.jackson.databind.ObjectMapper()
+        .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
+    private List<Outcome> evaluateV5(Plan plan,List<SourceData> receipts){
+        if(plan.sources().size()!=receipts.size()||receipts.size()>9||plan.graphPolicies()==null)throw invalid();
+        var names=new HashSet<String>();SourceData graph=null;var legacyData=new ArrayList<SourceData>();
+        for(var d:receipts){
+            var ss=d.source();if(!plan.sources().contains(ss)||!names.add(ss.source())||!plan.configVersionId().equals(ss.configVersionId()))throw invalid();
+            if(GRAPH_SOURCE.equals(ss.source()))graph=d;else legacyData.add(d);
+        }
+        if(graph==null&&plan.ruleIds().stream().noneMatch(CanonryGraphEvaluator.SUPPORTED::contains))throw invalid();
+        var policies=new TreeMap<String,CanonryGraphEvaluator.Policy>();
+        for(var p:plan.graphPolicies()){
+            if(p==null||!plan.ruleIds().contains(p.ruleId())||policies.put(p.ruleId(),p)!=null)throw invalid();
+        }
+        // Graph evidence is intentionally never fed into old rules. Reuse historical
+        // algorithm on exactly the old source-set, plus v4's known missing-source behavior.
+        var legacyRules=plan.ruleIds().stream().filter(id->!CanonryGraphEvaluator.SUPPORTED.contains(id)).toList();
+        var legacySources=plan.sources().stream().filter(x->!GRAPH_SOURCE.equals(x.source())).toList();
+        String legacy=legacyRules.stream().anyMatch(NEW_RULES::contains)?REVISION_V4:
+            legacySources.stream().anyMatch(x->NEW_SOURCES.contains(x.source()))?REVISION_V3:
+            legacySources.stream().anyMatch(x->"GSC_PAGE_CSV".equals(x.source()))?REVISION_V2:REVISION;
+        var legacyPlan=new Plan(plan.planId(),plan.projectId(),plan.configVersionId(),plan.catalogVersionId(),plan.planHash(),plan.createdAt(),plan.expiresAt(),
+            legacyRules,legacySources,plan.maxAgeDays(),plan.importantUrlSha256(),plan.supportedRuleIds(),plan.unsupportedRuleIds(),legacy);
+        var original=new HashMap<String,Outcome>();
+        evaluate(legacyPlan,List.copyOf(legacyData)).forEach(o->original.put(o.ruleId(),o));
+        ru.adops.app.connector.canonry.CanonryGraphConnector.Receipt receipt=null;CanonryGraphEvaluator.Selection selection=null;
+        if(graph!=null){
+            var ss=graph.source();
+            // The repository owns the durable source digest and current binding checks.
+            // No public receipt or raw provider response enters this pure evaluator.
+            if(ss.sourceTrust()!=null||graph.workspaceId()==null)throw invalid();
+            if("FRESH".equals(ss.freshness())&&"SELECTED_RUN_CREATED_AT".equals(ss.ageBasis())&&ss.observationAt()!=null&&
+                "v7.200.0".equals(ss.sourceVersion())&&"canonry-stored-graph-v1".equals(ss.normalizerRevision())){
+                try{receipt=GRAPH_JSON.treeToValue(graph.receipt(),ru.adops.app.connector.canonry.CanonryGraphConnector.Receipt.class);}
+                catch(com.fasterxml.jackson.core.JsonProcessingException e){throw invalid();}
+                if(receipt==null||!Objects.equals(ss.observationAt(),receipt.observedAt())||ss.importedAt()==null||
+                    receipt.fetchedAt()==null||receipt.fetchedAt().isAfter(ss.importedAt())||ss.importedAt().isAfter(plan.createdAt()))throw invalid();
+                selection=new CanonryGraphEvaluator.Selection(graph.workspaceId(),plan.projectId(),plan.configVersionId(),ss.importId(),ss.normalizedSha256(),plan.createdAt(),plan.maxAgeDays());
+            }
+        }
+        var result=new ArrayList<Outcome>();
+        for(String id:plan.ruleIds()){
+            if(CanonryGraphEvaluator.SUPPORTED.contains(id)){
+                var o=CanonryGraphEvaluator.evaluate(id,policies.get(id),selection,receipt);
+                var refs=new ArrayList<EvidenceRef>();for(var ref:o.evidence()){
+                    if(graph==null)throw invalid();refs.add(new EvidenceRef(GRAPH_SOURCE,graph.source().importId(),ref.kind(),ref.ordinal()));
+                }
+                result.add(new Outcome(id,"COMPLETED",o.verdict(),false,o.reasonCodes(),o.missingSources(),refs,o.matchedEvidenceCount(),0));continue;
+            }
+            var o=Objects.requireNonNull(original.get(id));
             if(o.status().equals("SKIPPED")){
                 if(id.equals("N-07"))o=queryOutcome(null);
                 else if(id.equals("N-11"))o=landingOutcome(null,null);

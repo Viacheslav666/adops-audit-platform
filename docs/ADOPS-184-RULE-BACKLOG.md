@@ -2,10 +2,10 @@
 
 Источник: frozen catalog 2026-12-23-v1. Это рабочий backlog, а не новый readiness-реестр. Разбиение по основной зависимости не отменяет перекрёстные обязательные источники каждого правила из согласованного ТЗ.
 
-## Состояние после S2h/S6d/S3g/S3h (только после точного зелёного CI)
+## Состояние после S2h/S6e/S3g/S3h (только после точного зелёного CI)
 
 - Каталог 184 (55 AUTO, 112 PARTIAL, 16 UNCLASSIFIED, 1 MANUAL). Режим каталога — планируемый способ, не факт реализации.
-- 35 HTTP/indexing/static + 24 stored-import = 59 ID с некоторым способом оценки, 125 без реализованного evaluator. Это не процент успешного аудита и не доказательство реального сайта. Remaining: 36 AUTO, 81 PARTIAL, 7 UNCLASSIFIED, 1 MANUAL.
+- 35 HTTP/indexing/static + 27 stored-import = 62 ID с некоторым способом оценки, 122 без реализованного evaluator. Это не процент успешного аудита и не доказательство реального сайта. Remaining: 35 AUTO, 79 PARTIAL, 7 UNCLASSIFIED, 1 MANUAL.
 - S5a staging: OIDC, строгий PostgreSQL runtime, изолированная сеть и PLAN_ONLY; с S6a/S6b — локальная оценка совместимых сохранённых данных, включая явно выбранный неподтверждённый PAGE CSV. Новые сетевые провайдеры/HTTP отключены в обычном staging; S5b — отдельная разрешительная политика, не развёртывание. Изолированные локальные тесты и hosted browser fixture не являются production-результатом.
 - Пилот на реальном сайте и доступ к реальным источникам не выполнялись. Перед пилотом: согласовать отдельный хост, TLS/OIDC и секреты, tenant/egress policy, фактические полномочия/доказательство владения, точный scope, отдельное разрешение и квоты; не использовать существующий production сервер без согласования.
 
@@ -23,13 +23,15 @@ S2h — 11 дополнительных локальных структурны�
 
 ID: M-01, M-02, M-03, M-04, M-08, M-10, M-26, M-27, M-28, X-01, M-X1, M-15, M-21, M-37, M-48a, M-30, M-36, M-44, M-48b, M-54, M-55, M-72, M-73, X-02, M-22, M-29, M-32, M-39, M-40, M-42, M-43, M-45, M-49, M-67, M-71.
 
-### Уже есть путь: STORED_IMPORT_ONLY — 24
+### Уже есть путь: STORED_IMPORT_ONLY — 27
 
 Явные существующие импорты, несовместимые/устаревшие данные не оцениваются как текущие. Known FAIL при неполных данных, PARTIAL/NO_DATA; полного PASS/качества нет. M-X7 добавляется только в v2 при явном выборе ручного GSC PAGE (OWNER_UPLOADED_UNVERIFIED): свежий WEB OVERALL, кандидаты с ≥100 известными показами и средней позицией 4–20; не запросы, не полнота и не PASS/FAIL. Независимые известные FAIL прежних источников сохраняются. S6c добавляет N-07: свежий WEB OVERALL QUERY на уровне ресурса ровно 28 полных дней/заявлена финальность, ≥100 показов/позиция 4–20; не query×page/peer CTR. N-11: две точные совместимые owner-declared GA4 выборки по соседним 28 дням, положительные сеансы только по одинаковому PATH SHA, до 50 целых пар; меньший текущий показатель не доказывает трафик/SEO-потерю. Только PARTIAL/NO_DATA.
 
 S6d добавляет 11 неполных правил на свежих сохранённых provider receipts: canonical/HTTP response time/indexability/структурированные данные и один ответ модели с точными наблюдениями, без вывода об индексе, CWV, видимости, рекомендации, репутации или полноте выборки. Чёткий source/ordinal, exact count cap100; ни PASS, ни FAIL по этим 11, без manual authority или сети. V1–V3 history unchanged.
 
-ID: M-05, M-06, M-33, M-34, M-35, M-41, M-77, A-16, N-47, M-V2, M-X7, N-07, N-11, M-12, M-16, M-X2, F-03, M-V3, M-V4, N-36, N-40, N-42, A-10, S-09.
+S6e adds M-31/M-38/M-46 positive retained graph witnesses only, exact current immutable Canonry graph source, explicit target hashes, bounded visited BFS and full path references. No PASS/FAIL or absence/population inference. Older revisions unchanged. Count increases only after exact integrated CI.
+
+ID: M-05, M-06, M-33, M-34, M-35, M-41, M-77, A-16, N-47, M-V2, M-X7, N-07, N-11, M-12, M-16, M-X2, F-03, M-V3, M-V4, N-36, N-40, N-42, A-10, S-09, M-31, M-38, M-46.
 
 ### P1: GSC, GA4, индекс, аналитика — 20
 
@@ -37,11 +39,11 @@ OAuth-free owner-uploaded PAGE CSV уже доступен как отдельн
 
 ID: M-11, M-X4, M-X5, M-X6, M-53, M-V7, F-02, F-08, F-09, S-03, S-06, S-15, N-05, N-12, N-27, N-28, N-29, N-30, N-31, A-13.
 
-### P1: HTTP, полный inventory, renderer, ссылки, schema и браузер — 36
+### P1: HTTP, полный inventory, renderer, ссылки, schema и браузер — 33
 
 Сначала bounded inventory exact approved URL, источник/цель/цепочка ссылок, HTML canonical и HTTP метаданные, DOM и viewport, безопасный render (никаких автоматических заявок/покупок), затем структурированные данные, Lighthouse/CrUX, hreflang, смысловая/manual проверка. Нельзя считать неполную выборку полной. Не использовать браузер как неконтролируемый crawler.
 
-ID: M-07, M-09, M-13, M-14, M-17, M-18, M-19, M-20, M-23, M-24, M-25, M-31, M-X3, M-38, M-46, M-52, M-57, M-58, M-59, M-60, M-66, M-68, M-69, M-70, M-76, F-04, F-07, S-04, S-05, S-07, N-17, N-18, N-24, N-25, N-26, A-15.
+ID: M-07, M-09, M-13, M-14, M-17, M-18, M-19, M-20, M-23, M-24, M-25, M-X3, M-52, M-57, M-58, M-59, M-60, M-66, M-68, M-69, M-70, M-76, F-04, F-07, S-04, S-05, S-07, N-17, N-18, N-24, N-25, N-26, A-15.
 
 ### P2: AI-боты, доступ и журналы — 8
 
