@@ -274,6 +274,10 @@ jobs:
         env:
           ADOPS_GSC_JOINT_UI_SMOKE: fixture
         run: python scripts/browser_smoke_s3k_joint.py
+      - name: S6i joint GSC stored witness local API browser smoke (synthetic CSV only)
+        env:
+          ADOPS_JOINT_EVAL_UI_SMOKE: fixture
+        run: python scripts/browser_smoke_s6i_joint.py
       - name: S6f local stored GEO sample browser fixture (no provider traffic)
         env:
           ADOPS_GEO_SAMPLE_UI_MOCK: fixture

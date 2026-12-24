@@ -3,6 +3,9 @@ package ru.adops.app;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -21,54 +24,69 @@ class StoredImportRepository {
     static final Set<String> SUPPORTED_V2=Set.of("M-05","M-06","M-33","M-34","M-35","M-41","M-77","A-16","N-47","M-V2","M-X7");
     static final Set<String> SUPPORTED_V3=Set.of("M-05","M-06","M-33","M-34","M-35","M-41","M-77","A-16","N-47","M-V2","M-X7","N-07","N-11");
     static final Set<String> SUPPORTED=Set.of("M-05","M-06","M-33","M-34","M-35","M-41","M-77","A-16","N-47","M-V2","M-X7","N-07","N-11","M-12","M-16","M-X2","F-03","M-V3","M-V4","N-36","N-40","N-42","A-10","S-09");
-    static final Set<String> SUPPORTED_V5,SUPPORTED_V6;
-    static {var all=new HashSet<>(SUPPORTED);all.addAll(CanonryGraphEvaluator.SUPPORTED);SUPPORTED_V5=Set.copyOf(all);all.addAll(CanonryWitnessEvaluator.SUPPORTED);SUPPORTED_V6=Set.copyOf(all);}
-    static final Set<String> SOURCES=Set.of("CRAWLSEO","CANONRY","OPENSEO","ELMO","GSC_PAGE_CSV","GSC_QUERY_CSV","GA4_LANDING_CURRENT_CSV","GA4_LANDING_BASELINE_CSV","CANONRY_GRAPH");
+    static final Set<String> SUPPORTED_V5,SUPPORTED_V6,SUPPORTED_V7;
+    static {var all=new HashSet<>(SUPPORTED);all.addAll(CanonryGraphEvaluator.SUPPORTED);SUPPORTED_V5=Set.copyOf(all);all.addAll(CanonryWitnessEvaluator.SUPPORTED);SUPPORTED_V6=Set.copyOf(all);all.addAll(GscJointStoredEvaluator.SUPPORTED);SUPPORTED_V7=Set.copyOf(all);}
+    static final Set<String> SOURCES=Set.of("CRAWLSEO","CANONRY","OPENSEO","ELMO","GSC_PAGE_CSV","GSC_QUERY_CSV","GA4_LANDING_CURRENT_CSV","GA4_LANDING_BASELINE_CSV","CANONRY_GRAPH",GscJointStoredEvaluator.SOURCE);
     record SourceSelection(String source,UUID importId){}
-    record SourceSnapshot(String source,UUID importId,UUID configVersionId,String sourceVersion,String normalizerRevision,String bindingRevision,String normalizedSha256,Instant importedAt,Instant observationAt,String ageBasis,String freshness,String sourceTrust,String propertySha256,String expectedDomain,String searchType,String scope,LocalDate startDate,LocalDate endDate,Boolean ownerDeclaredFinal,String propertyKind,String country,String device,String attribution,String propertyIdSha256,String originSha256,String expectedOrigin,String propertyTimezone,String sessionSource,String sessionMedium,Boolean confirmSingleWebHostname,Boolean confirmOnlyDeclaredFilters,String thresholding,String sampling){
+    record SourceSnapshot(String source,UUID importId,UUID configVersionId,String sourceVersion,String normalizerRevision,String bindingRevision,String normalizedSha256,Instant importedAt,Instant observationAt,String ageBasis,String freshness,String sourceTrust,String propertySha256,String expectedDomain,String searchType,String scope,LocalDate startDate,LocalDate endDate,Boolean ownerDeclaredFinal,String propertyKind,String country,String device,String attribution,String propertyIdSha256,String originSha256,String expectedOrigin,String propertyTimezone,String sessionSource,String sessionMedium,Boolean confirmSingleWebHostname,Boolean confirmOnlyDeclaredFilters,String thresholding,String sampling,@JsonInclude(JsonInclude.Include.NON_NULL) String sourceTimeZone,@JsonInclude(JsonInclude.Include.NON_NULL) String grain,@JsonInclude(JsonInclude.Include.NON_NULL) String dataStateDeclared,@JsonInclude(JsonInclude.Include.NON_NULL) String csvFormatRevision,@JsonInclude(JsonInclude.Include.NON_NULL) Boolean reportedCtrConsistencyVerified,@JsonInclude(JsonInclude.Include.NON_NULL) Boolean populationCoverageKnown,@JsonInclude(JsonInclude.Include.NON_NULL) Boolean authorizesMetricPass){
+        SourceSnapshot(String source,UUID importId,UUID configVersionId,String sourceVersion,String normalizerRevision,String bindingRevision,String normalizedSha256,Instant importedAt,Instant observationAt,String ageBasis,String freshness,String sourceTrust,String propertySha256,String expectedDomain,String searchType,String scope,LocalDate startDate,LocalDate endDate,Boolean ownerDeclaredFinal,String propertyKind,String country,String device,String attribution,String propertyIdSha256,String originSha256,String expectedOrigin,String propertyTimezone,String sessionSource,String sessionMedium,Boolean confirmSingleWebHostname,Boolean confirmOnlyDeclaredFilters,String thresholding,String sampling){this(source,importId,configVersionId,sourceVersion,normalizerRevision,bindingRevision,normalizedSha256,importedAt,observationAt,ageBasis,freshness,sourceTrust,propertySha256,expectedDomain,searchType,scope,startDate,endDate,ownerDeclaredFinal,propertyKind,country,device,attribution,propertyIdSha256,originSha256,expectedOrigin,propertyTimezone,sessionSource,sessionMedium,confirmSingleWebHostname,confirmOnlyDeclaredFilters,thresholding,sampling,null,null,null,null,null,null,null);}
         SourceSnapshot(String source,UUID importId,UUID configVersionId,String sourceVersion,String normalizerRevision,String bindingRevision,String normalizedSha256,Instant importedAt,Instant observationAt,String ageBasis,String freshness,String sourceTrust,String propertySha256,String expectedDomain,String searchType,String scope,LocalDate startDate,LocalDate endDate,Boolean ownerDeclaredFinal){this(source,importId,configVersionId,sourceVersion,normalizerRevision,bindingRevision,normalizedSha256,importedAt,observationAt,ageBasis,freshness,sourceTrust,propertySha256,expectedDomain,searchType,scope,startDate,endDate,ownerDeclaredFinal,null,null,null,null,null,null,null,null,null,null,null,null,null,null);}
         SourceSnapshot(String source,UUID importId,UUID configVersionId,String sourceVersion,String normalizerRevision,String bindingRevision,String normalizedSha256,Instant importedAt,Instant observationAt,String ageBasis,String freshness){this(source,importId,configVersionId,sourceVersion,normalizerRevision,bindingRevision,normalizedSha256,importedAt,observationAt,ageBasis,freshness,null,null,null,null,null,null,null,null);}
     }
-    record SourceData(SourceSnapshot source,JsonNode receipt,UUID workspaceId){SourceData(SourceSnapshot source,JsonNode receipt){this(source,receipt,null);}}
-    record Plan(UUID planId,UUID projectId,UUID configVersionId,String catalogVersionId,String planHash,Instant createdAt,Instant expiresAt,List<String> ruleIds,List<SourceSnapshot> sources,int maxAgeDays,List<String> importantUrlSha256,List<String> supportedRuleIds,List<String> unsupportedRuleIds,String evaluatorRevision,List<CanonryGraphEvaluator.Policy> graphPolicies,List<CanonryWitnessEvaluator.Policy> witnessPolicies){
+    record SourceData(SourceSnapshot source,JsonNode receipt,UUID workspaceId,@JsonInclude(JsonInclude.Include.NON_NULL) GscJointStoredEvaluator.Verified joint){
+        SourceData(SourceSnapshot source,JsonNode receipt,UUID workspaceId){this(source,receipt,workspaceId,null);}
+        SourceData(SourceSnapshot source,JsonNode receipt){this(source,receipt,null);}
+    }
+    record Plan(UUID planId,UUID projectId,UUID configVersionId,String catalogVersionId,String planHash,Instant createdAt,Instant expiresAt,List<String> ruleIds,List<SourceSnapshot> sources,int maxAgeDays,List<String> importantUrlSha256,List<String> supportedRuleIds,List<String> unsupportedRuleIds,String evaluatorRevision,List<CanonryGraphEvaluator.Policy> graphPolicies,List<CanonryWitnessEvaluator.Policy> witnessPolicies,@JsonInclude(JsonInclude.Include.NON_NULL) List<GscJointStoredEvaluator.Policy> jointPolicies){
+        Plan(UUID planId,UUID projectId,UUID configVersionId,String catalogVersionId,String planHash,Instant createdAt,Instant expiresAt,List<String> ruleIds,List<SourceSnapshot> sources,int maxAgeDays,List<String> importantUrlSha256,List<String> supportedRuleIds,List<String> unsupportedRuleIds,String evaluatorRevision,List<CanonryGraphEvaluator.Policy> graphPolicies,List<CanonryWitnessEvaluator.Policy> witnessPolicies){this(planId,projectId,configVersionId,catalogVersionId,planHash,createdAt,expiresAt,ruleIds,sources,maxAgeDays,importantUrlSha256,supportedRuleIds,unsupportedRuleIds,evaluatorRevision,graphPolicies,witnessPolicies,null);}
         Plan(UUID planId,UUID projectId,UUID configVersionId,String catalogVersionId,String planHash,Instant createdAt,Instant expiresAt,List<String> ruleIds,List<SourceSnapshot> sources,int maxAgeDays,List<String> importantUrlSha256,List<String> supportedRuleIds,List<String> unsupportedRuleIds,String evaluatorRevision,List<CanonryGraphEvaluator.Policy> graphPolicies){this(planId,projectId,configVersionId,catalogVersionId,planHash,createdAt,expiresAt,ruleIds,sources,maxAgeDays,importantUrlSha256,supportedRuleIds,unsupportedRuleIds,evaluatorRevision,graphPolicies,List.of());}
         Plan(UUID planId,UUID projectId,UUID configVersionId,String catalogVersionId,String planHash,Instant createdAt,Instant expiresAt,List<String> ruleIds,List<SourceSnapshot> sources,int maxAgeDays,List<String> importantUrlSha256,List<String> supportedRuleIds,List<String> unsupportedRuleIds,String evaluatorRevision){this(planId,projectId,configVersionId,catalogVersionId,planHash,createdAt,expiresAt,ruleIds,sources,maxAgeDays,importantUrlSha256,supportedRuleIds,unsupportedRuleIds,evaluatorRevision,List.of());}
         Plan(UUID planId,UUID projectId,UUID configVersionId,String catalogVersionId,String planHash,Instant createdAt,Instant expiresAt,List<String> ruleIds,List<SourceSnapshot> sources,int maxAgeDays,List<String> importantUrlSha256,List<String> supportedRuleIds,List<String> unsupportedRuleIds){this(planId,projectId,configVersionId,catalogVersionId,planHash,createdAt,expiresAt,ruleIds,sources,maxAgeDays,importantUrlSha256,supportedRuleIds,unsupportedRuleIds,"stored-import-evaluator-v1");}
-        Plan{ruleIds=List.copyOf(ruleIds);sources=List.copyOf(sources);importantUrlSha256=List.copyOf(importantUrlSha256);supportedRuleIds=List.copyOf(supportedRuleIds);unsupportedRuleIds=List.copyOf(unsupportedRuleIds);graphPolicies=List.copyOf(graphPolicies);witnessPolicies=List.copyOf(witnessPolicies);}
+        Plan{ruleIds=List.copyOf(ruleIds);sources=List.copyOf(sources);importantUrlSha256=List.copyOf(importantUrlSha256);supportedRuleIds=List.copyOf(supportedRuleIds);unsupportedRuleIds=List.copyOf(unsupportedRuleIds);graphPolicies=List.copyOf(graphPolicies);witnessPolicies=List.copyOf(witnessPolicies);if(jointPolicies!=null)jointPolicies=List.copyOf(jointPolicies);}
     }
     record EvidenceRef(String source,UUID importId,String kind,Integer ordinal){}
-    record Outcome(String ruleId,String status,String verdict,boolean complete,List<String> reasonCodes,List<String> missingSources,List<EvidenceRef> evidence,int matchedEvidenceCount,int omittedEvidenceCount,@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) List<CanonryWitnessEvaluator.Group> witnessGroups){
+    record Outcome(String ruleId,String status,String verdict,boolean complete,List<String> reasonCodes,List<String> missingSources,List<EvidenceRef> evidence,int matchedEvidenceCount,int omittedEvidenceCount,@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) List<CanonryWitnessEvaluator.Group> witnessGroups,@JsonInclude(JsonInclude.Include.NON_NULL) List<GscJointStoredEvaluator.Group> jointWitnessGroups){
+        Outcome(String ruleId,String status,String verdict,boolean complete,List<String> reasonCodes,List<String> missingSources,List<EvidenceRef> evidence,int matchedEvidenceCount,int omittedEvidenceCount,@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) List<CanonryWitnessEvaluator.Group> witnessGroups){this(ruleId,status,verdict,complete,reasonCodes,missingSources,evidence,matchedEvidenceCount,omittedEvidenceCount,witnessGroups,null);}
         Outcome(String ruleId,String status,String verdict,boolean complete,List<String> reasonCodes,List<String> missingSources,List<EvidenceRef> evidence,int matchedEvidenceCount,int omittedEvidenceCount){this(ruleId,status,verdict,complete,reasonCodes,missingSources,evidence,matchedEvidenceCount,omittedEvidenceCount,null);}
-        Outcome{reasonCodes=List.copyOf(reasonCodes);missingSources=List.copyOf(missingSources);evidence=List.copyOf(evidence);if(witnessGroups!=null)witnessGroups=List.copyOf(witnessGroups);}
+        Outcome{reasonCodes=List.copyOf(reasonCodes);missingSources=List.copyOf(missingSources);evidence=List.copyOf(evidence);if(witnessGroups!=null)witnessGroups=List.copyOf(witnessGroups);if(jointWitnessGroups!=null)jointWitnessGroups=List.copyOf(jointWitnessGroups);}
     }
     record RuleView(String ruleId,String status,String verdict,boolean complete,List<String> reasonCodes,List<String> missingSources,List<UUID> evidenceIds,int matchedEvidenceCount,int omittedEvidenceCount,
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) JsonNode witnessGroups,
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Boolean authorizesMetricPass){
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Boolean authorizesMetricPass,@JsonInclude(JsonInclude.Include.NON_NULL) JsonNode jointWitnessGroups){
+        RuleView(String ruleId,String status,String verdict,boolean complete,List<String> reasonCodes,List<String> missingSources,List<UUID> evidenceIds,int matchedEvidenceCount,int omittedEvidenceCount,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) JsonNode witnessGroups,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Boolean authorizesMetricPass){this(ruleId,status,verdict,complete,reasonCodes,missingSources,evidenceIds,matchedEvidenceCount,omittedEvidenceCount,witnessGroups,authorizesMetricPass,null);}
         RuleView(String ruleId,String status,String verdict,boolean complete,List<String> reasonCodes,List<String> missingSources,List<UUID> evidenceIds,int matchedEvidenceCount,int omittedEvidenceCount){
             this(ruleId,status,verdict,complete,reasonCodes,missingSources,evidenceIds,matchedEvidenceCount,omittedEvidenceCount,null,null);}
     }
-    record Evidence(UUID evidenceId,String source,UUID importId,String normalizedSha256,String kind,Integer ordinal,JsonNode analyticsRow,JsonNode graphRow){Evidence(UUID evidenceId,String source,UUID importId,String normalizedSha256,String kind,Integer ordinal){this(evidenceId,source,importId,normalizedSha256,kind,ordinal,null,null);}Evidence(UUID evidenceId,String source,UUID importId,String normalizedSha256,String kind,Integer ordinal,JsonNode analyticsRow){this(evidenceId,source,importId,normalizedSha256,kind,ordinal,analyticsRow,null);}}
+    record Evidence(UUID evidenceId,String source,UUID importId,String normalizedSha256,String kind,Integer ordinal,JsonNode analyticsRow,JsonNode graphRow,@JsonInclude(JsonInclude.Include.NON_NULL) JsonNode jointRow){Evidence(UUID evidenceId,String source,UUID importId,String normalizedSha256,String kind,Integer ordinal,JsonNode analyticsRow,JsonNode graphRow){this(evidenceId,source,importId,normalizedSha256,kind,ordinal,analyticsRow,graphRow,null);}Evidence(UUID evidenceId,String source,UUID importId,String normalizedSha256,String kind,Integer ordinal){this(evidenceId,source,importId,normalizedSha256,kind,ordinal,null,null);}Evidence(UUID evidenceId,String source,UUID importId,String normalizedSha256,String kind,Integer ordinal,JsonNode analyticsRow){this(evidenceId,source,importId,normalizedSha256,kind,ordinal,analyticsRow,null);}}
     record Run(UUID runId,UUID projectId,UUID planId,UUID configVersionId,String catalogVersionId,String status,Instant createdAt,Instant finishedAt,int selected,Map<String,Integer> executionCounts,Map<String,Integer> verdictCounts,String evaluatorRevision){
         Run(UUID runId,UUID projectId,UUID planId,UUID configVersionId,String catalogVersionId,String status,Instant createdAt,Instant finishedAt,int selected,Map<String,Integer> executionCounts,Map<String,Integer> verdictCounts){this(runId,projectId,planId,configVersionId,catalogVersionId,status,createdAt,finishedAt,selected,executionCounts,verdictCounts,"stored-import-evaluator-v1");}
     }
     record History(List<Run> items,int total){}
     @FunctionalInterface interface Evaluator {List<Outcome> evaluate(Plan plan,List<SourceData> sources);}
     static final class Problem extends RuntimeException{private final int status;private final String code;Problem(int status,String code){super(code);this.status=status;this.code=code;}int status(){return status;}String code(){return code;}}
-    private static final String PLAN_COLS="id,project_id,config_version_id,catalog_version,plan_hash,created_at,expires_at,rule_ids::text,sources::text,max_age_days,important_url_sha256::text,evaluator_revision,coalesce(to_jsonb(s6_stored_plan)->'graph_policies','[]'::jsonb)::text";
-    private final JdbcTemplate db;private final ObjectMapper json;private final TransactionTemplate tx;
-    StoredImportRepository(JdbcTemplate db,ObjectMapper json,PlatformTransactionManager manager){this.db=db;this.json=json;tx=new TransactionTemplate(manager);tx.setTimeout(15);}
+    private static final String PLAN_COLS="id,project_id,config_version_id,catalog_version,plan_hash,created_at,expires_at,rule_ids::text,sources::text,max_age_days,important_url_sha256::text,evaluator_revision,coalesce(to_jsonb(s6_stored_plan)->'graph_policies','[]'::jsonb)::text,(to_jsonb(s6_stored_plan)->'joint_policies')::text";
+    private final JdbcTemplate db;private final ObjectMapper json,jointJson;private final TransactionTemplate tx;
+    StoredImportRepository(JdbcTemplate db,ObjectMapper json,PlatformTransactionManager manager){this.db=db;this.json=json;this.jointJson=json.copy().findAndRegisterModules().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).setSerializationInclusion(JsonInclude.Include.ALWAYS);tx=new TransactionTemplate(manager);tx.setTimeout(15);}
 
     Plan createPlan(UUID ws,UUID p,String actor,UUID config,String catalog,List<String> rules,List<SourceSelection> selections,int maxAgeDays,List<String> hashes){return createPlan(ws,p,actor,config,catalog,rules,selections,maxAgeDays,hashes,List.of());}
     Plan createPlan(UUID ws,UUID p,String actor,UUID config,String catalog,List<String> rules,List<SourceSelection> selections,int maxAgeDays,List<String> hashes,List<CanonryGraphEvaluator.Policy> graphPolicies){return createPlan(ws,p,actor,config,catalog,rules,selections,maxAgeDays,hashes,graphPolicies,List.of());}
-    Plan createPlan(UUID ws,UUID p,String actor,UUID config,String catalog,List<String> rules,List<SourceSelection> selections,int maxAgeDays,List<String> hashes,List<CanonryGraphEvaluator.Policy> graphPolicies,List<CanonryWitnessEvaluator.Policy> witnessPolicies){
+    Plan createPlan(UUID ws,UUID p,String actor,UUID config,String catalog,List<String> rules,List<SourceSelection> selections,int maxAgeDays,List<String> hashes,List<CanonryGraphEvaluator.Policy> graphPolicies,List<CanonryWitnessEvaluator.Policy> witnessPolicies){return createPlan(ws,p,actor,config,catalog,rules,selections,maxAgeDays,hashes,graphPolicies,witnessPolicies,null);}
+    Plan createPlan(UUID ws,UUID p,String actor,UUID config,String catalog,List<String> rules,List<SourceSelection> selections,int maxAgeDays,List<String> hashes,List<CanonryGraphEvaluator.Policy> graphPolicies,List<CanonryWitnessEvaluator.Policy> witnessPolicies,List<GscJointStoredEvaluator.Policy> jointPolicies){
+        boolean v7=rules!=null&&rules.stream().anyMatch(x->x!=null&&GscJointStoredEvaluator.SUPPORTED.contains(x));
         if(config==null||!CatalogSnapshot.BASELINE.equals(catalog)||rules==null||rules.isEmpty()||rules.size()>184||rules.stream().anyMatch(x->x==null||!x.matches("[A-Za-z0-9_-]{1,64}"))||new HashSet<>(rules).size()!=rules.size()||
-            selections==null||selections.isEmpty()||selections.size()>9||selections.stream().anyMatch(x->x==null||!SOURCES.contains(x.source())||x.importId()==null)||selections.stream().map(SourceSelection::source).distinct().count()!=selections.size()||
+            selections==null||selections.isEmpty()||selections.size()>(v7?10:9)||selections.stream().anyMatch(x->x==null||!SOURCES.contains(x.source())||x.importId()==null)||selections.stream().map(SourceSelection::source).distinct().count()!=selections.size()||
             maxAgeDays<1||maxAgeDays>90||hashes==null||hashes.size()>100||hashes.stream().anyMatch(x->x==null||!x.matches("[0-9a-f]{64}"))||new HashSet<>(hashes).size()!=hashes.size())throw problem(400,"INVALID_STORED_PLAN");
+        if(!v7&&(jointPolicies!=null||selections.stream().anyMatch(x->GscJointStoredEvaluator.SOURCE.equals(x.source()))))throw problem(400,"INVALID_JOINT_POLICY");
+        List<GscJointStoredEvaluator.Policy> joint;
+        try{joint=v7?GscJointStoredEvaluator.canonicalPolicies(rules,jointPolicies==null?List.of():jointPolicies,null):List.of();}
+        catch(IllegalArgumentException ex){throw problem(400,"INVALID_JOINT_POLICY");}
         if(graphPolicies==null||graphPolicies.size()>3||graphPolicies.stream().anyMatch(x->x==null||!rules.contains(x.ruleId()))||graphPolicies.stream().map(CanonryGraphEvaluator.Policy::ruleId).distinct().count()!=graphPolicies.size())throw problem(400,"INVALID_GRAPH_POLICY");
         boolean v6=rules.stream().anyMatch(CanonryWitnessEvaluator.SUPPORTED::contains);
         if(witnessPolicies==null||witnessPolicies.size()>2||witnessPolicies.stream().anyMatch(x->x==null||!rules.contains(x.ruleId()))||witnessPolicies.stream().map(CanonryWitnessEvaluator.Policy::ruleId).distinct().count()!=witnessPolicies.size()||!v6&&!witnessPolicies.isEmpty())throw problem(400,"INVALID_GRAPH_POLICY");
         boolean v5=rules.stream().anyMatch(CanonryGraphEvaluator.SUPPORTED::contains)||selections.stream().anyMatch(x->"CANONRY_GRAPH".equals(x.source()));
-        if(!v5&&!v6&&(!graphPolicies.isEmpty()||selections.size()>8))throw problem(400,"INVALID_GRAPH_POLICY");
+        if(!v5&&!v6&&(!graphPolicies.isEmpty()||selections.stream().filter(x->!GscJointStoredEvaluator.SOURCE.equals(x.source())).count()>8))throw problem(400,"INVALID_GRAPH_POLICY");
         List<Map<String,Object>> graphRows=graphPolicies.stream().sorted(Comparator.comparing(CanonryGraphEvaluator.Policy::ruleId)).<Map<String,Object>>map(x->switch(x.ruleId()){
             case "M-31"->Map.of("ruleId",x.ruleId(),"targets",x.targets());
             case "M-38"->Map.of("ruleId",x.ruleId(),"importantTargetUrlSha256",x.importantTargetUrlSha256());
@@ -91,7 +109,15 @@ class StoredImportRepository {
             if(count("SELECT count(*)::int FROM s6_stored_plan WHERE workspace_id=? AND project_id=?",ws,p)>=1000)throw problem(409,"STORED_PLAN_LIMIT");
             if(!db.queryForList("SELECT rule_id FROM catalog_rule WHERE version=?",String.class,catalog).containsAll(rules))throw problem(400,"INVALID_RULES");
             // Precheck selected sources against DB independently of Java; SQL insert trigger repeats.
-            Instant at=now();for(SourceSelection s:selections)try{sourceData(ws,p,config,s.source(),s.importId(),at,maxAgeDays);}catch(org.springframework.dao.DataAccessException e){throw problem(409,"SOURCE_IMPORT_UNAVAILABLE");}
+            Instant at=now();GscJointStoredEvaluator.Verified chosen=null;
+            for(SourceSelection s:selections)try{
+                SourceData data=sourceData(ws,p,config,catalog,s.source(),s.importId(),at,maxAgeDays,true);
+                if(GscJointStoredEvaluator.SOURCE.equals(s.source()))chosen=data.joint();
+            }catch(org.springframework.dao.DataAccessException e){throw problem(409,"SOURCE_IMPORT_UNAVAILABLE");}
+            if(v7){
+                try{GscJointStoredEvaluator.canonicalPolicies(rules,joint,chosen);}catch(IllegalArgumentException e){throw problem(400,"INVALID_JOINT_POLICY");}
+                return db.queryForObject("INSERT INTO s6_stored_plan(workspace_id,project_id,id,config_version_id,catalog_version,created_by,rule_ids,sources,max_age_days,important_url_sha256,graph_policies,joint_policies,expires_at,plan_hash) VALUES(?,?,?,?,?,?,?::jsonb,?::jsonb,?,?::jsonb,?::jsonb,?::jsonb,clock_timestamp(),?) RETURNING "+PLAN_COLS,this::plan,ws,p,UUID.randomUUID(),config,catalog,actor,encode(rules),encode(selections),maxAgeDays,encode(hashes),encode(allGraphRows),encode(jointPolicyRows(joint)),"0".repeat(64));
+            }
             if(v5||v6)return db.queryForObject("INSERT INTO s6_stored_plan(workspace_id,project_id,id,config_version_id,catalog_version,created_by,rule_ids,sources,max_age_days,important_url_sha256,graph_policies,expires_at,plan_hash) VALUES(?,?,?,?,?,?,?::jsonb,?::jsonb,?,?::jsonb,?::jsonb,clock_timestamp(),?) RETURNING "+PLAN_COLS,this::plan,ws,p,UUID.randomUUID(),config,catalog,actor,encode(rules),encode(selections),maxAgeDays,encode(hashes),encode(allGraphRows),"0".repeat(64));
             return db.queryForObject("INSERT INTO s6_stored_plan(workspace_id,project_id,id,config_version_id,catalog_version,created_by,rule_ids,sources,max_age_days,important_url_sha256,expires_at,plan_hash) VALUES(?,?,?,?,?,?,?::jsonb,?::jsonb,?,?::jsonb,clock_timestamp(),?) RETURNING "+PLAN_COLS,this::plan,ws,p,UUID.randomUUID(),config,catalog,actor,encode(rules),encode(selections),maxAgeDays,encode(hashes),"0".repeat(64));
         });
@@ -109,7 +135,7 @@ class StoredImportRepository {
             if(count("SELECT count(*)::int FROM s6_stored_run WHERE workspace_id=? AND project_id=? AND plan_id=?",ws,p,planId)>0)throw problem(409,"STORED_PLAN_ALREADY_USED");
             var data=new ArrayList<SourceData>();
             for(var s:plan.sources()){
-                var row=sourceData(ws,p,plan.configVersionId(),s.source(),s.importId(),plan.createdAt(),plan.maxAgeDays());
+                var row=sourceData(ws,p,plan.configVersionId(),plan.catalogVersionId(),s.source(),s.importId(),plan.createdAt(),plan.maxAgeDays(),true);
                 if(!row.source().equals(s))throw problem(409,"STORED_SOURCE_MISMATCH");data.add(row);
             }
             List<Outcome> outcomes=Objects.requireNonNull(evaluator.evaluate(plan,List.copyOf(data)));
@@ -129,12 +155,16 @@ class StoredImportRepository {
                     }
                     ids.add(eid);
                 }
-                boolean witness=StoredImportEvaluator.REVISION_V6.equals(plan.evaluatorRevision())&&CanonryWitnessEvaluator.SUPPORTED.contains(o.ruleId());
-                if(witness){
-                    if(o.witnessGroups()==null||o.complete()||!Set.of("PARTIAL","NO_DATA").contains(o.verdict())||o.omittedEvidenceCount()!=0||o.matchedEvidenceCount()!=o.evidence().size())throw problem(500,"INVALID_EVALUATOR_WITNESS");
+                boolean jointRule=StoredImportEvaluator.REVISION_V7.equals(plan.evaluatorRevision())&&GscJointStoredEvaluator.SUPPORTED.contains(o.ruleId());
+                boolean witness=(StoredImportEvaluator.REVISION_V6.equals(plan.evaluatorRevision())||StoredImportEvaluator.REVISION_V7.equals(plan.evaluatorRevision())&&StoredImportEvaluator.REVISION_V6.equals(StoredImportEvaluator.v7LegacyRevision(plan.ruleIds(),plan.sources())))&&CanonryWitnessEvaluator.SUPPORTED.contains(o.ruleId());
+                if(jointRule){
+                    if(o.jointWitnessGroups()==null||o.witnessGroups()!=null||o.complete()||!o.status().equals("COMPLETED")||!Set.of("PARTIAL","NO_DATA").contains(o.verdict())||o.omittedEvidenceCount()!=0||o.matchedEvidenceCount()!=o.evidence().size())throw problem(500,"INVALID_EVALUATOR_WITNESS");
+                    db.update("INSERT INTO s6_stored_rule_result(workspace_id,project_id,run_id,rule_id,catalog_version,status,verdict,complete,reason_codes,missing_sources,evidence_ids,matched_evidence_count,omitted_evidence_count,joint_witness_groups) VALUES(?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?::jsonb,?,?,?::jsonb)",ws,p,id,o.ruleId(),plan.catalogVersionId(),o.status(),o.verdict(),o.complete(),encode(o.reasonCodes()),encode(o.missingSources()),encode(ids),o.matchedEvidenceCount(),o.omittedEvidenceCount(),encode(o.jointWitnessGroups()));
+                }else if(witness){
+                    if(o.witnessGroups()==null||o.jointWitnessGroups()!=null||o.complete()||!Set.of("PARTIAL","NO_DATA").contains(o.verdict())||o.omittedEvidenceCount()!=0||o.matchedEvidenceCount()!=o.evidence().size())throw problem(500,"INVALID_EVALUATOR_WITNESS");
                     db.update("INSERT INTO s6_stored_rule_result(workspace_id,project_id,run_id,rule_id,catalog_version,status,verdict,complete,reason_codes,missing_sources,evidence_ids,matched_evidence_count,omitted_evidence_count,witness_groups) VALUES(?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?::jsonb,?,?,?::jsonb)",ws,p,id,o.ruleId(),plan.catalogVersionId(),o.status(),o.verdict(),o.complete(),encode(o.reasonCodes()),encode(o.missingSources()),encode(ids),o.matchedEvidenceCount(),o.omittedEvidenceCount(),encode(o.witnessGroups()));
                 }else{
-                    if(o.witnessGroups()!=null)throw problem(500,"INVALID_EVALUATOR_WITNESS");
+                    if(o.witnessGroups()!=null||o.jointWitnessGroups()!=null)throw problem(500,"INVALID_EVALUATOR_WITNESS");
                     db.update("INSERT INTO s6_stored_rule_result(workspace_id,project_id,run_id,rule_id,catalog_version,status,verdict,complete,reason_codes,missing_sources,evidence_ids,matched_evidence_count,omitted_evidence_count) VALUES(?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?::jsonb,?,?)",ws,p,id,o.ruleId(),plan.catalogVersionId(),o.status(),o.verdict(),o.complete(),encode(o.reasonCodes()),encode(o.missingSources()),encode(ids),o.matchedEvidenceCount(),o.omittedEvidenceCount());
                 }
             }
@@ -147,16 +177,34 @@ class StoredImportRepository {
     History listRuns(UUID ws,UUID p,String actor){return in(ws,()->{member(ws,p,actor,false);int total=count("SELECT count(*)::int FROM s6_stored_run WHERE workspace_id=? AND project_id=?",ws,p);return new History(db.queryForList("SELECT id FROM s6_stored_run WHERE workspace_id=? AND project_id=? ORDER BY created_at DESC,id LIMIT 100",UUID.class,ws,p).stream().map(id->run(ws,p,id)).toList(),total);});}
     List<RuleView> rules(UUID ws,UUID p,String actor,UUID id){return in(ws,()->{member(ws,p,actor,false);assertRun(ws,p,id);return rules(ws,p,id);});}
     List<Evidence> evidence(UUID ws,UUID p,String actor,UUID id){return in(ws,()->{member(ws,p,actor,false);assertRun(ws,p,id);var rows=db.query("SELECT id,source,import_id,normalized_sha256,kind,ordinal FROM s6_stored_evidence WHERE workspace_id=? AND project_id=? AND run_id=? ORDER BY source,kind,ordinal,id",(r,n)->new Evidence(r.getObject(1,UUID.class),r.getString(2),r.getObject(3,UUID.class),r.getString(4),r.getString(5),r.getObject(6,Integer.class)),ws,p,id);
-        if(rows.stream().noneMatch(r->r.kind().equals("QUERY")||r.kind().equals("LANDING")||r.source().equals("CANONRY_GRAPH")))return rows;
+        if(rows.stream().noneMatch(r->r.kind().equals("QUERY")||r.kind().equals("LANDING")||r.source().equals("CANONRY_GRAPH")||GscJointStoredEvaluator.SOURCE.equals(r.source())))return rows;
         Plan plan=findPlan(ws,p,db.queryForObject("SELECT plan_id FROM s6_stored_run WHERE workspace_id=? AND project_id=? AND id=?",UUID.class,ws,p,id));
-        var analytics=new HashMap<String,JsonNode>();var projected=new ArrayList<Evidence>();
+        var analytics=new HashMap<String,JsonNode>();var projected=new ArrayList<Evidence>();GscJointStoredEvaluator.Verified joint=null;
         for(var row:rows){
+            if(GscJointStoredEvaluator.SOURCE.equals(row.source())){
+                if(!StoredImportEvaluator.REVISION_V7.equals(plan.evaluatorRevision())||!GscJointStoredEvaluator.KIND.equals(row.kind())||row.ordinal()==null||row.ordinal()<1)throw problem(500,"INVALID_STORED_SOURCE");
+                var snapshot=plan.sources().stream().filter(x->x.source().equals(row.source())&&x.importId().equals(row.importId())).findFirst().orElseThrow(()->problem(500,"INVALID_STORED_SOURCE"));
+                if(joint==null){
+                    var data=sourceData(ws,p,plan.configVersionId(),plan.catalogVersionId(),row.source(),row.importId(),plan.createdAt(),plan.maxAgeDays(),false);
+                    if(!data.source().equals(snapshot)||data.joint()==null)throw problem(500,"INVALID_STORED_SOURCE");
+                    joint=data.joint();
+                }
+                if(!joint.snapshot().importId().equals(row.importId())||!row.normalizedSha256().equals(snapshot.normalizedSha256())||row.ordinal()>joint.receipt().rows().size())throw problem(500,"INVALID_STORED_SOURCE");
+                var normalized=joint.receipt().rows().get(row.ordinal()-1);
+                if(normalized.ordinal()!=row.ordinal())throw problem(500,"INVALID_STORED_SOURCE");
+                projected.add(new Evidence(row.evidenceId(),row.source(),row.importId(),row.normalizedSha256(),row.kind(),row.ordinal(),null,null,jointJson.valueToTree(normalized)));
+                continue;
+            }
             if(!row.kind().equals("QUERY")&&!row.kind().equals("LANDING")&&!row.source().equals("CANONRY_GRAPH")){projected.add(row);continue;}
             JsonNode receipt=analytics.computeIfAbsent(row.source(),k->{var snapshot=plan.sources().stream().filter(x->x.source().equals(k)&&x.importId().equals(row.importId())).findFirst().orElseThrow(()->problem(500,"INVALID_STORED_SOURCE"));var source=sourceData(ws,p,plan.configVersionId(),k,row.importId(),plan.createdAt(),plan.maxAgeDays());if(!source.source().equals(snapshot)||!row.normalizedSha256().equals(snapshot.normalizedSha256()))throw problem(500,"INVALID_STORED_SOURCE");return source.receipt();});
             boolean graph=row.source().equals("CANONRY_GRAPH");JsonNode normalized=receipt.path(graph?(row.kind().equals("EDGE")?"edges":"pages"):"rows").path(row.ordinal()-1);if(!normalized.isObject()||normalized.path("ordinal").asInt()!=row.ordinal())throw problem(500,"INVALID_STORED_SOURCE");
             projected.add(new Evidence(row.evidenceId(),row.source(),row.importId(),row.normalizedSha256(),row.kind(),row.ordinal(),graph?null:normalized.deepCopy(),graph?normalized.deepCopy():null));
         }return List.copyOf(projected);});}
-    private List<RuleView> rules(UUID ws,UUID p,UUID id){return db.query("SELECT rule_id,status,verdict,complete,reason_codes::text,missing_sources::text,evidence_ids::text,matched_evidence_count,omitted_evidence_count,(to_jsonb(s6_stored_rule_result)->'witness_groups')::text FROM s6_stored_rule_result WHERE workspace_id=? AND project_id=? AND run_id=? ORDER BY rule_id",(r,n)->new RuleView(r.getString(1),r.getString(2),r.getString(3),r.getBoolean(4),decode(r.getString(5),new TypeReference<List<String>>(){}),decode(r.getString(6),new TypeReference<List<String>>(){}),decode(r.getString(7),new TypeReference<List<UUID>>(){}),r.getInt(8),r.getInt(9),witnessGroups(r.getString(10)),r.getString(10)==null||"null".equals(r.getString(10))?null:Boolean.FALSE),ws,p,id);}
+    private List<RuleView> rules(UUID ws,UUID p,UUID id){return db.query("SELECT rule_id,status,verdict,complete,reason_codes::text,missing_sources::text,evidence_ids::text,matched_evidence_count,omitted_evidence_count,(to_jsonb(s6_stored_rule_result)->'witness_groups')::text,(to_jsonb(s6_stored_rule_result)->'joint_witness_groups')::text FROM s6_stored_rule_result WHERE workspace_id=? AND project_id=? AND run_id=? ORDER BY rule_id",(r,n)->{
+        JsonNode graph=witnessGroups(r.getString(10)),joint=witnessGroups(r.getString(11));
+        if(graph!=null&&joint!=null)throw problem(500,"STORED_DECODING_ERROR");
+        return new RuleView(r.getString(1),r.getString(2),r.getString(3),r.getBoolean(4),decode(r.getString(5),new TypeReference<List<String>>(){}),decode(r.getString(6),new TypeReference<List<String>>(){}),decode(r.getString(7),new TypeReference<List<UUID>>(){}),r.getInt(8),r.getInt(9),graph,graph!=null||joint!=null?Boolean.FALSE:null,joint);
+    },ws,p,id);}
     private Run run(UUID ws,UUID p,UUID id){
         var rows=db.query("SELECT r.id,r.project_id,r.plan_id,p.config_version_id,p.catalog_version,r.status,r.created_at,r.finished_at,jsonb_array_length(p.rule_ids),p.evaluator_revision FROM s6_stored_run r JOIN s6_stored_plan p ON (r.workspace_id,r.project_id,r.plan_id)=(p.workspace_id,p.project_id,p.id) WHERE r.workspace_id=? AND r.project_id=? AND r.id=?",(r,n)->new BaseRun(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getObject(3,UUID.class),r.getObject(4,UUID.class),r.getString(5),r.getString(6),instant(r,7),instant(r,8),r.getInt(9),r.getString(10)),ws,p,id);
         if(rows.isEmpty())throw problem(404,"STORED_RUN_NOT_FOUND");var r=rows.getFirst();
@@ -167,8 +215,8 @@ class StoredImportRepository {
     private record BaseRun(UUID id,UUID projectId,UUID planId,UUID configId,String catalog,String status,Instant created,Instant finished,int selected,String evaluatorRevision){}
     private Plan findPlan(UUID ws,UUID p,UUID id){var rows=db.query("SELECT "+PLAN_COLS+" FROM s6_stored_plan WHERE workspace_id=? AND project_id=? AND id=?",this::plan,ws,p,id);if(rows.isEmpty())throw problem(404,"STORED_PLAN_NOT_FOUND");return rows.getFirst();}
     private Plan plan(ResultSet r,int n)throws SQLException{
-        List<String> rules=decode(r.getString(8),new TypeReference<List<String>>(){});List<SourceSnapshot> src=decode(r.getString(9),new TypeReference<List<SourceSnapshot>>(){});String revision=r.getString(12);Set<String> supported=switch(revision){case "stored-import-evaluator-v6"->StoredImportEvaluator.v6PlanSupported(rules,src);case "stored-import-evaluator-v5"->SUPPORTED_V5;case "stored-import-evaluator-v4"->SUPPORTED;case "stored-import-evaluator-v3"->SUPPORTED_V3;case "stored-import-evaluator-v2"->SUPPORTED_V2;case "stored-import-evaluator-v1"->SUPPORTED_V1;default->throw problem(500,"INVALID_STORED_REVISION");};List<CanonryGraphEvaluator.Policy> previous;List<CanonryWitnessEvaluator.Policy> witnesses;
-        if(StoredImportEvaluator.REVISION_V6.equals(revision)){
+        List<String> rules=decode(r.getString(8),new TypeReference<List<String>>(){});List<SourceSnapshot> src=decode(r.getString(9),new TypeReference<List<SourceSnapshot>>(){});String revision=r.getString(12);Set<String> supported=switch(revision){case "stored-import-evaluator-v7"->StoredImportEvaluator.v7PlanSupported(rules,src);case "stored-import-evaluator-v6"->StoredImportEvaluator.v6PlanSupported(rules,src);case "stored-import-evaluator-v5"->SUPPORTED_V5;case "stored-import-evaluator-v4"->SUPPORTED;case "stored-import-evaluator-v3"->SUPPORTED_V3;case "stored-import-evaluator-v2"->SUPPORTED_V2;case "stored-import-evaluator-v1"->SUPPORTED_V1;default->throw problem(500,"INVALID_STORED_REVISION");};List<CanonryGraphEvaluator.Policy> previous;List<CanonryWitnessEvaluator.Policy> witnesses;
+        if(StoredImportEvaluator.REVISION_V6.equals(revision)||StoredImportEvaluator.REVISION_V7.equals(revision)&&StoredImportEvaluator.REVISION_V6.equals(StoredImportEvaluator.v7LegacyRevision(rules,src))){
             try{
                 var old=new ArrayList<CanonryGraphEvaluator.Policy>();var added=new ArrayList<CanonryWitnessEvaluator.Policy>();var rows=json.readTree(r.getString(13));
                 if(!rows.isArray())throw new IllegalArgumentException();
@@ -176,7 +224,36 @@ class StoredImportRepository {
                 previous=List.copyOf(old);witnesses=List.copyOf(added);
             }catch(Exception invalid){throw problem(500,"STORED_DECODING_ERROR");}
         }else{previous=decode(r.getString(13),new TypeReference<List<CanonryGraphEvaluator.Policy>>(){});witnesses=List.of();}
-        return new Plan(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getObject(3,UUID.class),r.getString(4),r.getString(5),instant(r,6),instant(r,7),rules,src,r.getInt(10),decode(r.getString(11),new TypeReference<List<String>>(){}),rules.stream().filter(supported::contains).toList(),rules.stream().filter(x->!supported.contains(x)).toList(),revision,previous,witnesses);
+        List<GscJointStoredEvaluator.Policy> joint=null;
+        if(StoredImportEvaluator.REVISION_V7.equals(revision)){
+            try{
+                JsonNode sourceRows=jointJson.readTree(r.getString(9));
+                if(!sourceRows.isArray()||sourceRows.size()!=src.size())throw new IllegalArgumentException();
+                for(int i=0;i<src.size();i++)if(GscJointStoredEvaluator.SOURCE.equals(src.get(i).source())&&
+                    !jointSnapshot(GscJointReceiptDecoder.snapshot(sourceRows.get(i))).equals(src.get(i)))throw new IllegalArgumentException();
+                JsonNode rows=jointJson.readTree(r.getString(14));
+                joint=StoredImportService.parseJointPoliciesArray(rows,rules);
+                if(!rows.equals(jointJson.valueToTree(jointPolicyRows(joint))))throw new IllegalArgumentException();
+            }catch(Exception invalid){throw problem(500,"STORED_DECODING_ERROR");}
+        }else if(r.getString(14)!=null&&!"null".equals(r.getString(14)))throw problem(500,"STORED_DECODING_ERROR");
+        return new Plan(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getObject(3,UUID.class),r.getString(4),r.getString(5),instant(r,6),instant(r,7),rules,src,r.getInt(10),decode(r.getString(11),new TypeReference<List<String>>(){}),rules.stream().filter(supported::contains).toList(),rules.stream().filter(x->!supported.contains(x)).toList(),revision,previous,witnesses,joint);
+    }
+    private SourceData sourceData(UUID ws,UUID p,UUID cfg,String catalog,String src,UUID id,Instant at,int age,boolean strictCurrent){
+        if(!GscJointStoredEvaluator.SOURCE.equals(src))return sourceData(ws,p,cfg,src,id,at,age);
+        String data=db.queryForObject("SELECT s6_source_data(?,?,?,?,?,?,?,?)::text",String.class,ws,p,cfg,src,id,OffsetDateTime.ofInstant(at,ZoneOffset.UTC),age,strictCurrent);
+        String domain=db.queryForObject("SELECT substring(payload->>'siteUrl' FROM '^https?://([^/:?#]+)') FROM s1_config WHERE workspace_id=? AND project_id=? AND id=?",String.class,ws,p,cfg);
+        try{
+            var context=new GscJointStoredEvaluator.Context(ws,p,cfg,catalog,domain,at,age,id);
+            var verified=GscJointReceiptDecoder.decode(context,jointJson.readTree(data));
+            return new SourceData(jointSnapshot(verified.snapshot()),null,ws,verified);
+        }catch(Exception e){throw problem(500,"INVALID_STORED_SOURCE");}
+    }
+    static SourceSnapshot jointSnapshot(GscJointStoredEvaluator.Snapshot s){
+        return new SourceSnapshot(s.source(),s.importId(),s.configVersionId(),s.sourceVersion(),s.normalizerRevision(),s.bindingRevision(),s.normalizedSha256(),s.importedAt(),s.observationAt(),s.ageBasis(),s.freshness(),s.sourceTrust(),s.propertySha256(),s.expectedDomain(),s.searchType(),s.scope(),s.startDate(),s.endDate(),s.ownerDeclaredFinal(),s.propertyKind(),s.country(),s.device(),
+            null,null,null,null,null,null,null,null,s.confirmOnlyDeclaredFilters(),null,null,s.sourceTimeZone(),s.grain(),s.dataStateDeclared(),s.csvFormatRevision(),s.reportedCtrConsistencyVerified(),s.populationCoverageKnown(),s.authorizesMetricPass());
+    }
+    static List<Map<String,Object>> jointPolicyRows(List<GscJointStoredEvaluator.Policy> policies){
+        return policies.stream().<Map<String,Object>>map(p->"N-05".equals(p.ruleId())?Map.of("ruleId",p.ruleId(),"mappings",p.mappings()):Map.of("ruleId",p.ruleId(),"pairs",p.pairs())).toList();
     }
     private SourceData sourceData(UUID ws,UUID p,UUID cfg,String src,UUID id,Instant at,int age){
         String data=db.queryForObject("SELECT s6_source_data(?,?,?,?,?,?,?)::text",String.class,ws,p,cfg,src,id,OffsetDateTime.ofInstant(at,ZoneOffset.UTC),age);
