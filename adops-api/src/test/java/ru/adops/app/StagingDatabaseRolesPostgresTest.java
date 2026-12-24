@@ -41,7 +41,7 @@ class StagingDatabaseRolesPostgresTest {
         else{if(!url.matches("jdbc:postgresql://127\\.0\\.0\\.1:[0-9]{1,5}/postgres"))throw new IllegalArgumentException("Dedicated loopback fixture cluster required");user=System.getProperty("adops.s5a.fixture.pg.user","postgres");password=System.getProperty("adops.s5a.fixture.pg.password","");}
         var cluster=source(url,user,password);admin=new JdbcTemplate(cluster);
         assertEquals(0,admin.queryForObject("SELECT count(*)::int FROM pg_database WHERE datname NOT IN ('postgres','template0','template1')",Integer.class),"Only fresh disposable cluster permitted");
-        assertEquals(0,admin.queryForObject("SELECT count(*)::int FROM pg_roles WHERE rolname IN ('adops_owner','adops_migrator','adops_runtime')",Integer.class));
+        assertEquals(0,admin.queryForObject("SELECT count(*)::int FROM pg_roles WHERE rolname IN ('adops_owner','adops_migrator','adops_runtime','adops_gsc_fixture_worker')",Integer.class));
         execute(cluster,read("bootstrap-roles.sql"));admin.execute("CREATE DATABASE adops_staging OWNER adops_owner");stageUrl=url.replaceFirst("/postgres(?=\\?|$)","/adops_staging");var stageAdmin=source(stageUrl,user,password);execute(stageAdmin,read("bootstrap-schema.sql"));
         // Test-only SCRAM credentials for Testcontainers. Production bootstrap takes secret files.
         admin.execute("ALTER ROLE adops_migrator PASSWORD 'fixture-only-test-password'");admin.execute("ALTER ROLE adops_runtime PASSWORD 'fixture-only-test-password'");
@@ -90,6 +90,8 @@ class StagingDatabaseRolesPostgresTest {
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("28").load().migrate();
         assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("29").load().migrate();
+        assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
+        Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("30").load().migrate();
         // Run exact grant script twice to confirm repeatable privilege reconciliation.
         execute(migratorSource,read("grants.sql"));execute(migratorSource,read("grants.sql"));runtime=new JdbcTemplate(runtimeSource);tx=new TransactionTemplate(new DataSourceTransactionManager(runtimeSource));
         principal=principal(ISSUER,SUB);provision(ws1,principal,"OWNER","Lab One");provision(ws2,principal,"VIEWER","Lab Two",true); // explicit owner creates second workspace, then viewer separately
@@ -147,7 +149,7 @@ class StagingDatabaseRolesPostgresTest {
         assertTrue(runtime.queryForObject("SELECT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication FROM pg_roles WHERE rolname=current_user",Boolean.class));
         assertFalse(runtime.queryForObject("SELECT pg_has_role(current_user,'adops_owner','MEMBER')",Boolean.class));assertFalse(runtime.queryForObject("SELECT has_schema_privilege(current_user,'public','CREATE') OR has_database_privilege(current_user,current_database(),'CREATE,TEMP')",Boolean.class));
         assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles r ON r.oid=c.relowner WHERE n.nspname='public' AND c.relkind='r' AND r.rolname<>'adops_owner'",Integer.class));
-        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(28,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
+        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(29,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
         for(String sql:List.of("CREATE TABLE public.forbidden(id int)","CREATE TEMP TABLE forbidden(id int)","CREATE SCHEMA forbidden","CREATE ROLE forbidden","SET ROLE adops_owner","ALTER TABLE s1_workspace DISABLE ROW LEVEL SECURITY","TRUNCATE s1_workspace","DELETE FROM catalog_rule","INSERT INTO catalog_version(version,source_sha256,rule_count) VALUES('bad','"+HASH+"',184)"))assertThrows(DataAccessException.class,()->runtime.execute(sql),sql);
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("INSERT INTO s1_member(workspace_id,principal,role) VALUES(?,?,'OWNER')",ws1,"oidc:"+HASH)));
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("UPDATE s1_member SET role='OWNER' WHERE principal=?",principal)));
@@ -721,6 +723,87 @@ class StagingDatabaseRolesPostgresTest {
                 owner.execute("GRANT SELECT(ciphertext) ON s3_gsc_grant_secret TO adops_runtime");try{assertThrows(IllegalStateException.class,()->new StagingDatabaseRoleGuard(runtime).verify());}finally{owner.execute("REVOKE SELECT(ciphertext) ON s3_gsc_grant_secret FROM adops_runtime");}
             }
         }finally{Arrays.fill(key,(byte)0);}
+    }
+
+    @Test void v030DedicatedReadRoleAndUndeterminedRefreshCancellation()throws Exception{
+        assertTrue(runtime.queryForObject("SELECT NOT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls FROM pg_roles WHERE rolname='adops_gsc_fixture_worker'",Boolean.class));
+        assertThrows(DataAccessException.class,()->runtime.execute("SET ROLE adops_gsc_fixture_worker"));
+        assertThrows(DataAccessException.class,()->runtime.queryForObject("SELECT count(*) FROM s3_gsc_fixture_worker_binding",Long.class));
+        assertThrows(DataAccessException.class,()->runtime.queryForObject("SELECT count(*) FROM s3_gsc_fixture_inspection_quota_slot",Long.class));
+        UUID project=UUID.randomUUID(),config=UUID.randomUUID(),proof=UUID.randomUUID();
+        in(ws1,()->{runtime.update("INSERT INTO s1_project(workspace_id,id,name) VALUES(?,?,'Fixture read worker test')",ws1,project);runtime.update("INSERT INTO s1_config(workspace_id,project_id,id,version,payload) VALUES(?,?,?,1,'{\"siteUrl\":\"https://example.com/\"}')",ws1,project,config);runtime.update("UPDATE s1_project SET current_config_id=? WHERE workspace_id=? AND id=?",config,ws1,project);return true;});
+        var scopes=new DomainScopeRepository(runtime,new ObjectMapper());var domainClaim=in(ws1,()->scopes.createClaim(ws1,project,principal,"example.com"));
+        in(ws1,()->{runtime.update("INSERT INTO s2_domain_proof(workspace_id,project_id,claim_id,id,valid_until,evidence_sha256) VALUES(?,?,?,?,clock_timestamp()+interval '1 hour',?)",ws1,project,domainClaim.id(),proof,HASH);return true;});
+        in(ws1,()->scopes.createScope(ws1,project,principal,List.of(new DomainScopeRepository.Target("https://example.com/",domainClaim.id(),null))));
+        UUID scope=in(ws1,()->runtime.queryForObject("SELECT id FROM s2_scope_version WHERE workspace_id=? AND project_id=?",UUID.class,ws1,project));
+        String property="sc-domain:example.com",url="https://example.com/",propertyHash=ru.adops.app.connector.gsc.GscIndexSitemapsConnector.sha(property),
+            urlHash=ru.adops.app.connector.gsc.GscIndexSitemapsConnector.sha(url),descriptor="b".repeat(64),readDescriptor="c".repeat(64),clientHash="d".repeat(64);
+        var tm=new DataSourceTransactionManager(runtimeSource);var oauthRepo=new GscOAuthGrantRepository(runtime,tm);byte[] key=new byte[32];new java.security.SecureRandom().nextBytes(key);
+        UUID grant=UUID.randomUUID();String keyId="fixture-gsc-read-key";
+        try{
+            var ab=new ru.adops.app.connector.gsc.GscOAuthSafety.Binding(ws1,project,UUID.randomUUID(),config,scope,propertyHash,descriptor);
+            var gb=new ru.adops.app.connector.gsc.GscOAuthSafety.Binding(ws1,project,grant,config,scope,propertyHash,descriptor);
+            try(var issued=ru.adops.app.connector.gsc.GscOAuthSafety.issue(new ru.adops.app.connector.gsc.GscOAuthSafety.StateBinding(ab,principal,HASH),java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS))){
+                var verifier=ru.adops.app.connector.gsc.GscOAuthSafety.seal(new ru.adops.app.connector.gsc.GscOAuthSafety.SecretContext(ab,ru.adops.app.connector.gsc.GscOAuthSafety.Purpose.ATTEMPT_PKCE,keyId,1),key,issued.verifier());
+                var pending=oauthRepo.issue(issued.pending(),keyId,verifier);assertTrue(oauthRepo.reserve(pending,keyId).isPresent());
+                var tokenResponse=("{\"token_type\":\"Bearer\",\"scope\":\""+ru.adops.app.connector.gsc.GscOAuthSafety.SCOPE+"\",\"access_token\":\"fixture-access\",\"refresh_token\":\"fixture-refresh\",\"expires_in\":3600}").getBytes(StandardCharsets.UTF_8);
+                try(var tokens=ru.adops.app.connector.gsc.GscOAuthSafety.parseTokenResponse(tokenResponse,ru.adops.app.connector.gsc.GscOAuthSafety.Exchange.NEW_GRANT,java.time.Instant.now())){
+                    var refresh=ru.adops.app.connector.gsc.GscOAuthSafety.seal(new ru.adops.app.connector.gsc.GscOAuthSafety.SecretContext(gb,ru.adops.app.connector.gsc.GscOAuthSafety.Purpose.GRANT_REFRESH,keyId,1),key,tokens.refresh().orElseThrow());
+                    var now=java.time.Instant.now();assertTrue(oauthRepo.finish(pending,grant,"SITE_OWNER",now,now.plusSeconds(1800),keyId,refresh));
+                }
+            }
+            var repo=new GscReadRepository(runtime,tm);var current=repo.current(ws1,project,principal,true);assertEquals("ACTIVE",current.grant().status());
+            var mapper=new ObjectMapper();var inspections=mapper.createArrayNode().add(mapper.createObjectNode().put("scopeOrdinal",1).put("urlSha256",urlHash));
+            var requests=mapper.createArrayNode();
+            String base="https://www.googleapis.com/webmasters/v3/sites/sc-domain%3Aexample.com";
+            requests.add(v030Request(mapper,1,"PROPERTY","GET",base,"",null));
+            requests.add(v030Request(mapper,2,"INSPECT","POST","https://searchconsole.googleapis.com/v1/urlInspection/index:inspect","{\"inspectionUrl\":\"https://example.com/\",\"siteUrl\":\"sc-domain:example.com\",\"languageCode\":\"en-US\"}",urlHash));
+            requests.add(v030Request(mapper,3,"PROPERTY_RECHECK","GET",base,"",null));
+            var f=new GscReadModels.FrozenPlan(ws1,project,config,scope,current.scopeSha256(),current.grant(),"DOMAIN",readDescriptor,clientHash,
+                v030Records("gsc-index-sitemaps-v1:inventory","1",url),v030Records("gsc-index-sitemaps-v1:selection","inspect","1",url,"list","false","detail","0"),inspections,mapper.createArrayNode(),false,requests);
+            var pl=repo.preview(principal,f,property);assertEquals(3,pl.get("expectedReadCount").intValue());UUID plan=UUID.fromString(pl.get("planId").asText());String planSha=pl.get("planSha256").asText(),idem=UUID.randomUUID().toString();
+            var registered=repo.register(ws1,project,principal,plan,planSha,idem,readDescriptor,descriptor);UUID jid=UUID.fromString(registered.get("jobId").asText());
+            assertEquals(registered,repo.register(ws1,project,principal,plan,planSha,idem,null,null));
+            owner.update("INSERT INTO s3_gsc_fixture_worker_binding(role_name,workspace_id,project_id,read_descriptor_sha256,grant_descriptor_sha256,property_sha256,client_sha256) VALUES('adops_gsc_fixture_worker',?,?,?,?,?,?)",ws1,project,readDescriptor,descriptor,propertyHash,clientHash);
+            admin.execute("ALTER ROLE adops_gsc_fixture_worker LOGIN PASSWORD 'fixture-only-test-password'");
+            try{
+                var workerSource=source(stageUrl,"adops_gsc_fixture_worker",PASSWORD);var workerDb=new JdbcTemplate(workerSource);
+                var wtx=new TransactionTemplate(new DataSourceTransactionManager(workerSource));
+                assertEquals(0,wtx.execute(t->{workerDb.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws1.toString());return workerDb.queryForObject("SELECT count(*)::int FROM s3_gsc_grant_secret",Integer.class);}));
+                assertEquals(0,wtx.execute(t->{workerDb.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws2.toString());return workerDb.queryForObject("SELECT count(*)::int FROM s1_project",Integer.class);}));
+                assertThrows(DataAccessException.class,()->workerDb.queryForObject("SELECT count(*) FROM s3_gsc_grant_attempt",Long.class));
+                assertThrows(DataAccessException.class,()->wtx.execute(t->{workerDb.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws1.toString());workerDb.queryForObject("SELECT set_config('adops.gsc_oauth_actor',?,true)",String.class,principal);
+                    return workerDb.update("UPDATE s3_gsc_grant SET status='REVOKED' WHERE id=?",grant);}));
+                assertEquals("ACTIVE",oauthRepo.status(ws1,project,principal).orElseThrow().status());
+                var worker=GscReadRepository.worker(workerDb,new DataSourceTransactionManager(workerSource));var binding=new GscReadModels.WorkerBinding(ws1,project,readDescriptor,descriptor,propertyHash,clientHash);worker.verify(binding);
+                owner.execute("GRANT SELECT(state_sha256) ON s3_gsc_grant_attempt TO adops_gsc_fixture_worker");
+                try{assertThrows(GscReadRepository.Problem.class,()->worker.verify(binding));}finally{owner.execute("REVOKE SELECT(state_sha256) ON s3_gsc_grant_attempt FROM adops_gsc_fixture_worker");}
+                owner.execute("GRANT UPDATE(name) ON s1_project TO adops_gsc_fixture_worker");
+                try{assertThrows(GscReadRepository.Problem.class,()->worker.verify(binding));}finally{owner.execute("REVOKE UPDATE(name) ON s1_project FROM adops_gsc_fixture_worker");}
+                worker.verify(binding);
+                var c=worker.claim(binding,property).orElseThrow();assertEquals(jid,c.jobId());assertTrue(worker.claim(binding,property).isEmpty());
+                assertThrows(GscReadRepository.Problem.class,()->worker.preDial(c,new GscReadModels.Intent(UUID.randomUUID(),0)));
+                var refreshDigest=v030Records("gsc-s3j-fixture-refresh-v1",ws1.toString(),project.toString(),c.jobId().toString(),c.leaseId().toString(),grant.toString(),Long.toString(current.grant().generation()),readDescriptor,"1");
+                var i=worker.reserve(c,0,"REFRESH",refreshDigest);assertEquals(1,worker.secret(c,i).version());
+                worker.preDial(c,i);assertThrows(GscReadRepository.Problem.class,()->worker.preDial(c,i));
+                assertEquals("CANCELLED",repo.cancel(ws1,project,principal,jid).get("status").asText());
+                assertEquals("REAUTH_REQUIRED",oauthRepo.status(ws1,project,principal).orElseThrow().status());
+                assertEquals(0,in(ws1,()->runtime.queryForObject("SELECT count(grant_id)::int FROM s3_gsc_grant_secret WHERE grant_id=?",Integer.class,grant)));
+                assertFalse(worker.active(c));assertThrows(GscReadRepository.Problem.class,()->worker.secret(c,i));
+                assertEquals(1,repo.detail(ws1,project,principal,jid).get("job").get("refreshUnknownCount").intValue());
+                assertEquals("CANCELLED",repo.cancel(ws1,project,principal,jid).get("status").asText());
+            }finally{admin.execute("ALTER ROLE adops_gsc_fixture_worker NOLOGIN PASSWORD NULL");}
+        }finally{Arrays.fill(key,(byte)0);}
+        new StagingDatabaseRoleGuard(runtime).verify();
+    }
+    private static com.fasterxml.jackson.databind.node.ObjectNode v030Request(ObjectMapper m,int pos,String endpoint,String method,String uri,String body,String selected){
+        var o=m.createObjectNode().put("position",pos).put("endpoint",endpoint).put("method",method).put("requestSha256",
+            ru.adops.app.connector.gsc.GscIndexSitemapsConnector.sha(method+"\n"+uri+"\n"+ru.adops.app.connector.gsc.GscIndexSitemapsConnector.sha(body)));
+        if(selected==null)o.putNull("selectedUrlSha256");else o.put("selectedUrlSha256",selected);return o;
+    }
+    private static String v030Records(String... records){
+        try{var d=MessageDigest.getInstance("SHA-256");for(String x:records){byte[] b=x.getBytes(StandardCharsets.UTF_8);d.update(ByteBuffer.allocate(4).putInt(b.length).array());d.update(b);}return HexFormat.of().formatHex(d.digest());}
+        catch(java.security.NoSuchAlgorithmException e){throw new AssertionError();}
     }
     @Test void exactVersionAndOpenSeoColumnGrantDriftFailsStartup(){
         var guard=new StagingDatabaseRoleGuard(runtime);guard.verify();

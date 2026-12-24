@@ -49,7 +49,7 @@ class GscOAuthGrantRepository {
         if(currentDescriptor!=null&&!sha(currentDescriptor))throw problem(400,"INVALID_GSC_BINDING");
         return in(ws,()->{
             authorize(ws,p,actor,false);lock(ws,p,actor,false);
-            var prior=db.query("SELECT id,workspace_id,project_id,config_version_id,scope_version_id,property_sha256,descriptor_sha256,owner_principal,permission_level,verified_at,expires_at,status FROM s3_gsc_grant WHERE workspace_id=? AND project_id=? ORDER BY generation DESC LIMIT 1",this::grant,ws,p).stream().findFirst();
+            var prior=db.query("SELECT id,workspace_id,project_id,config_version_id,scope_version_id,property_sha256,descriptor_sha256,owner_principal,permission_level,verified_at,s3j_read_effective_expiry(workspace_id,project_id,id,expires_at),status FROM s3_gsc_grant WHERE workspace_id=? AND project_id=? ORDER BY generation DESC LIMIT 1",this::grant,ws,p).stream().findFirst();
             return prior.map(g->{
                 String status=g.status();if(!Set.of("REVOKED","EXPIRED").contains(status)&&!Boolean.TRUE.equals(db.queryForObject("SELECT ?::timestamptz>clock_timestamp()",Boolean.class,stamp(g.expiresAt()))))status="EXPIRED";
                 else if("ACTIVE".equals(status)&&(!isOwner(ws,g.owner())||!Boolean.TRUE.equals(db.queryForObject("SELECT s3j_current_scope(?,?,?,?)",Boolean.class,ws,p,g.binding().configVersionId(),g.binding().scopeVersionId()))||(currentDescriptor!=null&&!currentDescriptor.equals(g.binding().descriptorSha256()))))status="BLOCKED_STALE";
@@ -147,7 +147,7 @@ class GscOAuthGrantRepository {
     }
     private void expire(UUID ws,UUID p){
         db.update("UPDATE s3_gsc_grant_attempt SET status='EXPIRED',reason='EXPIRED' WHERE workspace_id=? AND project_id=? AND status IN ('PENDING','EXCHANGING') AND expires_at<=clock_timestamp()",ws,p);
-        db.update("UPDATE s3_gsc_grant SET status='EXPIRED' WHERE workspace_id=? AND project_id=? AND status IN ('ACTIVE','BLOCKED_STALE','REAUTH_REQUIRED') AND expires_at<=clock_timestamp()",ws,p);
+        db.update("UPDATE s3_gsc_grant SET status='EXPIRED' WHERE workspace_id=? AND project_id=? AND status IN ('ACTIVE','BLOCKED_STALE','REAUTH_REQUIRED') AND s3j_read_effective_expiry(workspace_id,project_id,id,expires_at)<=clock_timestamp()",ws,p);
     }
     private boolean exchanging(Pending p){var b=p.binding().binding();return attempt(b.workspaceId(),b.projectId(),b.id()).filter(a->"EXCHANGING".equals(a.status())&&same(p,a.pending())).isPresent();}
     private boolean bindingCurrent(Pending p){
