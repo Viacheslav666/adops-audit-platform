@@ -19,8 +19,8 @@ import static ru.adops.app.connector.gsc.GscIndexSitemapsConnector.*;
 class GscIndexSitemapsLabProviderTest {
     @TempDir Path temp;
     private static final Instant NOW=Instant.parse("2026-03-01T10:00:00Z");
-    private static final String PROPERTY="https://example.test/";
-    private static final String ARTICLE=PROPERTY+"a%2Fb";
+    private static final String PROPERTY="https://example.com/";
+    private static final String ARTICLE=PROPERTY+"a+b";
     private static final String SITEMAP=PROPERTY+"sitemap.xml";
     private static final URI CALLBACK=URI.create("http://127.0.0.1:9443/oauth/gsc/callback");
     private static final Clock CLOCK=Clock.fixed(NOW,ZoneOffset.UTC);
@@ -30,7 +30,7 @@ class GscIndexSitemapsLabProviderTest {
     private GscOAuthIssuerLab lab()throws Exception{return new GscOAuthIssuerLab(temp,CALLBACK,PROPERTY,CLOCK);}
     private static Binding binding(){
         return new Binding(UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),
-            "example.test",PROPERTY,List.of(SITEMAP,ARTICLE),List.of(ARTICLE),true,List.of(SITEMAP));
+            "example.com",PROPERTY,List.of(SITEMAP,ARTICLE),List.of(ARTICLE),true,List.of(SITEMAP));
     }
     private static Binding maximum(){
         List<String> inspections=new ArrayList<>(),details=new ArrayList<>();
@@ -38,7 +38,7 @@ class GscIndexSitemapsLabProviderTest {
         for(int i=1;i<=5;i++)details.add(PROPERTY+"sitemap-"+i+".xml");
         List<String> all=new ArrayList<>(inspections);all.addAll(details);
         return new Binding(UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),
-            "example.test",PROPERTY,all,inspections,true,details);
+            "example.com",PROPERTY,all,inspections,true,details);
     }
     private static GscOAuthSafety.TokenMaterial mint(GscOAuthIssuerLab lab)throws Exception{
         var b=new GscOAuthSafety.Binding(UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),
@@ -73,7 +73,7 @@ class GscIndexSitemapsLabProviderTest {
             Binding b=binding();var p=provider(lab,b);var plan=plan(b);
             assertEquals(List.of(Endpoint.PROPERTY,Endpoint.INSPECT,Endpoint.SITEMAPS_LIST,Endpoint.SITEMAP_GET,Endpoint.PROPERTY_RECHECK),
                 plan.stream().map(Request::endpoint).toList());
-            assertTrue(new String(plan.get(1).body(),StandardCharsets.UTF_8).contains("a%2Fb"));
+            assertTrue(new String(plan.get(1).body(),StandardCharsets.UTF_8).contains("a+b"));
             assertEquals(1,lab.tokenCalls());assertEquals(0,lab.gscReadCalls());
             AtomicInteger fences=new AtomicInteger();
             try(var s=p.open(b,plan);var material=refresh(s,grant.refresh().orElseThrow(),fences)){
@@ -114,7 +114,7 @@ class GscIndexSitemapsLabProviderTest {
             var changed=new ArrayList<>(expected);
             var q=expected.get(1);
             changed.set(1,new Request(q.endpoint(),q.method(),q.uri(),
-                "{\"inspectionUrl\":\"https://unapproved.test/\"}".getBytes(StandardCharsets.UTF_8),MAX_BYTES,READ_TIMEOUT));
+                "{\"inspectionUrl\":\"https://unapproved.example.com/\"}".getBytes(StandardCharsets.UTF_8),MAX_BYTES,READ_TIMEOUT));
             assertThrows(IllegalArgumentException.class,()->p.open(b,changed));
             assertEquals(1,lab.tokenCalls());assertEquals(0,lab.gscReadCalls());
             AtomicInteger fences=new AtomicInteger();
@@ -250,6 +250,10 @@ class GscIndexSitemapsLabProviderTest {
     }
 
     @Test void descriptorAndEphemeralResponseAreRedactedAndStrict(){
+        assertThrows(IllegalArgumentException.class,()->new Binding(UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),
+            "example.test","https://example.test/",List.of("https://example.test/a"),List.of("https://example.test/a"),false,List.of()));
+        assertThrows(IllegalArgumentException.class,()->new Binding(UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),
+            "example.com",PROPERTY,List.of(PROPERTY+"a%2Fb"),List.of(PROPERTY+"a%2Fb"),false,List.of()));
         assertThrows(IllegalArgumentException.class,()->new FixtureTransportDescriptor(URI.create("https://www.googleapis.com"),
             "a".repeat(64),"b".repeat(64),"c".repeat(64),TRANSPORT_REVISION));
         assertThrows(IllegalArgumentException.class,()->new FixtureTransportDescriptor(URI.create("https://127.0.0.1:443/other"),

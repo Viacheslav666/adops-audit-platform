@@ -16,7 +16,7 @@ import static ru.adops.app.GscReadModels.*;
 
 class GscReadWorkerTest {
     private static final Instant NOW=Instant.parse("2026-12-24T05:30:00Z");
-    private static final String PROPERTY="sc-domain:example.test",ACTOR="oidc:"+"a".repeat(64),SCOPE="b".repeat(64),DESC="c".repeat(64),READ="d".repeat(64),CLIENT="e".repeat(64);
+    private static final String PROPERTY="sc-domain:example.com",ACTOR="oidc:"+"a".repeat(64),SCOPE="b".repeat(64),DESC="c".repeat(64),READ="d".repeat(64),CLIENT="e".repeat(64);
     private static byte[] bytes(String x){return x.getBytes(StandardCharsets.UTF_8);}
     private static String token(String refresh,String scope,int seconds){
         return "{\"token_type\":\"Bearer\",\"scope\":\""+scope+"\",\"access_token\":\"fixture-access\",\"expires_in\":"+seconds+
@@ -27,21 +27,21 @@ class GscReadWorkerTest {
         final UUID ws=UUID.randomUUID(),p=UUID.randomUUID(),cfg=UUID.randomUUID(),scope=UUID.randomUUID(),grant=UUID.randomUUID(),job=UUID.randomUUID(),lease=UUID.randomUUID();
         final GscReadFixtureGate gate=mock(GscReadFixtureGate.class);final GscReadRepository.Worker db=mock(GscReadRepository.Worker.class);
         final GscIndexSitemapsFixtureProvider provider=mock(GscIndexSitemapsFixtureProvider.class);final GscIndexSitemapsFixtureProvider.Session session=mock(GscIndexSitemapsFixtureProvider.Session.class);
-        final List<String> scopeUrls=List.of("https://example.test/");final List<String> trace=new ArrayList<>();
+        final List<String> scopeUrls=List.of("https://example.com/");final List<String> trace=new ArrayList<>();
         final List<RefreshCompletion> refreshes=new ArrayList<>();final List<ReadCompletion> reads=new ArrayList<>();
         final GscReadFixtureGate.Ready ready;final Claim claim;final WorkerBinding bound;
         String terminal=null,reason=null;com.fasterxml.jackson.databind.JsonNode receipt;
         Fixture(){
             String propertySha=GscIndexSitemapsConnector.sha(PROPERTY);
-            var config=new GscOAuthFixtureGate.Configuration(ws,p,cfg,scope,"example.test",PROPERTY,propertySha,"DOMAIN","fixture-key",
+            var config=new GscOAuthFixtureGate.Configuration(ws,p,cfg,scope,"example.com",PROPERTY,propertySha,"DOMAIN","fixture-key",
                 URI.create("https://127.0.0.1:19090/fixture/authorize"),URI.create("http://127.0.0.1:19091/oauth/gsc/callback"),"fixture-gsc");
             ready=new GscReadFixtureGate.Ready(config,SCOPE,DESC,READ,CLIENT);
             Grant grantRecord=new Grant(grant,1L,ACTOR,cfg,scope,propertySha,DESC,"SITE_OWNER",NOW.minusSeconds(30),NOW.plusSeconds(3600),"ACTIVE");
-            var current=new Current(cfg,scope,SCOPE,"example.test",scopeUrls,true,grantRecord);
+            var current=new Current(cfg,scope,SCOPE,"example.com",scopeUrls,true,grantRecord);
             FrozenPlan plan=GscReadService.freeze(ws,p,current,ready,new GscReadService.Selection(cfg,scope,SCOPE,grant,1,propertySha,DESC,READ,List.of(1),false,List.of()));
             claim=new Claim(ws,p,job,lease,NOW,NOW.plusSeconds(120),plan,scopeUrls,null,1L);
             bound=new WorkerBinding(ws,p,READ,DESC,propertySha,CLIENT);
-            when(gate.workerConfig(bound)).thenReturn(config);when(gate.ready(ws,p,cfg,scope,SCOPE,"example.test",scopeUrls)).thenReturn(Optional.of(ready));
+            when(gate.workerConfig(bound)).thenReturn(config);when(gate.ready(ws,p,cfg,scope,SCOPE,"example.com",scopeUrls)).thenReturn(Optional.of(ready));
             when(gate.provider()).thenReturn(provider);when(provider.open(any(),anyList())).thenReturn(session);when(db.claim(bound,PROPERTY)).thenReturn(Optional.of(claim));
             when(db.active(claim)).thenReturn(true);
             byte[] key=new byte[32];Arrays.fill(key,(byte)7);when(gate.encryptionKey()).thenAnswer(x->key.clone());

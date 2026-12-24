@@ -20,7 +20,7 @@ import java.util.function.Supplier;
 
 /** Short invoker-only transactions. HTTP, decryption, raw provider bodies and refresh access tokens have no place here. */
 @Repository
-final class GscReadRepository {
+class GscReadRepository {
     static final class Problem extends RuntimeException {
         private final int status;private final String code;
         Problem(int status,String code){super(code,null,false,false);this.status=status;this.code=code;}

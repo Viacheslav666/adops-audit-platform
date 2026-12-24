@@ -56,7 +56,8 @@ class GscReadFixtureGateTest {
         assertNotEquals(r.readBindingRevision(),g.ready(ws,p,cfg,scope,"c".repeat(64),"example.com",List.of("https://example.com/")).orElseThrow().readBindingRevision());
         assertTrue(g.ready(ws,UUID.randomUUID(),cfg,scope,"b".repeat(64),"example.com",List.of("https://example.com/")).isEmpty());
         assertTrue(g.ready(ws,p,cfg,scope,"b".repeat(64),"example.com",List.of("https://other.example/")).isEmpty());
-        var changed=provider("gsc-client","b");when(read.descriptor()).thenReturn(changed.descriptor());
+        var changed=provider("gsc-client","b");var changedDescriptor=changed.descriptor();
+        when(read.descriptor()).thenReturn(changedDescriptor);
         assertTrue(g.ready(ws,p,cfg,scope,"b".repeat(64),"example.com",List.of("https://example.com/")).isEmpty());
         verify(read,never()).open(any(),anyList());
     }
