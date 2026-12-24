@@ -32,6 +32,39 @@ class CatalogIntegrationTest {
     }
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate db;
+    @Autowired CatalogStore store;
+    @Autowired com.fasterxml.jackson.databind.ObjectMapper json;
+    @Test void evaluationPathsAreAuthenticatedAndSeparateFromCatalogReadiness() throws Exception {
+        var endpoint="/api/v1/catalog/versions/current/evaluation-paths";
+        mvc.perform(get(endpoint)).andExpect(status().isUnauthorized());
+        var session=(MockHttpSession)mvc.perform(formLogin().user("s0-test-viewer").password("test-password-1234"))
+            .andExpect(status().is3xxRedirection()).andReturn().getRequest().getSession(false);
+        var before=store.readCurrent();
+        var response=mvc.perform(get(endpoint).session(session)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.catalogVersionId").value(before.version()))
+            .andExpect(jsonPath("$.totalRules").value(184))
+            .andExpect(jsonPath("$.supportedEvaluationPathCount").value(59))
+            .andExpect(jsonPath("$.supportedEvaluationPaths.length()").value(59))
+            .andExpect(jsonPath("$.liveHttp.revision").value(LiveV5Policy.REVISION))
+            .andExpect(jsonPath("$.liveHttp.ruleIds.length()").value(35))
+            .andExpect(jsonPath("$.liveHttp.requiresExplicitEnablement").value(true))
+            .andExpect(jsonPath("$.storedImport.revision").value(StoredImportEvaluator.REVISION_V4))
+            .andExpect(jsonPath("$.storedImport.ruleIds.length()").value(24))
+            .andExpect(jsonPath("$.storedImport.requiresStoredEvidence").value(true))
+            .andExpect(jsonPath("$.fullRuleCompletionAssumed").value(false)).andReturn().getResponse();
+        var node=json.readTree(response.getContentAsString());
+        var live=LiveV5Policy.SUPPORTED.stream().distinct().sorted().toList();
+        var stored=StoredImportRepository.SUPPORTED.stream().sorted().toList();
+        var union=new java.util.TreeSet<String>(live);union.addAll(stored);
+        assertEquals(59,union.size());assertTrue(java.util.Collections.disjoint(live,stored));
+        assertEquals(json.valueToTree(live),node.get("liveHttp").get("ruleIds"));
+        assertEquals(json.valueToTree(stored),node.get("storedImport").get("ruleIds"));
+        assertEquals(json.valueToTree(union),node.get("supportedEvaluationPaths"));
+        assertEquals(before,store.readCurrent());
+        assertThrows(IllegalStateException.class,()->CatalogController.evaluationPaths(before,java.util.List.of("UNKNOWN-FUTURE-ID"),stored));
+        // Count distinct IDs even if a future executor supports the same rule by both paths.
+        assertEquals(1,CatalogController.evaluationPaths(before,java.util.List.of("M-01"),java.util.List.of("M-01")).supportedEvaluationPathCount());
+    }
     @Test void authenticatedCatalogReadAndImmutableRows() throws Exception {
         mvc.perform(get("/api/v1/catalog/versions/current/rules")).andExpect(status().isUnauthorized());
         mvc.perform(post("/login").param("username","s0-test-viewer").param("password","test-password-1234"))

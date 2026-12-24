@@ -99,6 +99,8 @@ jobs:
         run: python scripts/smoke_s1a.py --base "$ADOPS_SMOKE_WEB_URL"
       - name: S1a browser smoke through nginx
         run: python scripts/browser_smoke_s1a.py
+      - name: Current build evaluation paths (authenticated actual local API)
+        run: python scripts/browser_smoke_evaluation_paths.py
       - name: Save synthetic browser smoke screenshot
         if: success()
         uses: actions/upload-artifact@v4

@@ -6,6 +6,9 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.web.csrf.CsrfToken;
 import ru.adops.domain.CatalogSnapshot;
 import java.util.Map;
+import java.util.List;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 @RestController
 class CatalogController {
@@ -14,6 +17,27 @@ class CatalogController {
     CatalogController(CatalogStore store,AdopsRuntimeMode mode,PlanOnlyService projects) { this.store=store;this.mode=mode;this.projects=projects; }
     @GetMapping("/api/v1/catalog/versions/current/rules")
     CatalogSnapshot rules() { return store.readCurrent(); }
+    // Build capability, not a workspace authorization, completed rule, or audit result.
+    record LiveHttpPaths(String revision,List<String> ruleIds,boolean requiresExplicitEnablement){}
+    record StoredImportPaths(String revision,List<String> ruleIds,boolean requiresStoredEvidence){}
+    record EvaluationPaths(String catalogVersionId,int totalRules,List<String> supportedEvaluationPaths,
+                           int supportedEvaluationPathCount,LiveHttpPaths liveHttp,StoredImportPaths storedImport,
+                           boolean fullRuleCompletionAssumed){}
+    @GetMapping("/api/v1/catalog/versions/current/evaluation-paths")
+    EvaluationPaths evaluationPaths() {
+        return evaluationPaths(store.readCurrent(),LiveV5Policy.SUPPORTED,StoredImportRepository.SUPPORTED.stream().sorted().toList());
+    }
+    static EvaluationPaths evaluationPaths(CatalogSnapshot catalog,List<String> liveRuleIds,List<String> storedRuleIds) {
+        var catalogIds=catalog.rules().stream().map(r->r.id()).collect(Collectors.toSet());
+        var live=liveRuleIds.stream().distinct().sorted().toList();
+        var stored=storedRuleIds.stream().distinct().sorted().toList();
+        var union=new TreeSet<String>(live);union.addAll(stored);
+        // Reject drift rather than advertising a code path outside the immutable catalog.
+        if(!catalogIds.containsAll(union))throw new IllegalStateException("Evaluation paths outside current catalog");
+        return new EvaluationPaths(catalog.version(),catalog.rules().size(),List.copyOf(union),union.size(),
+            new LiveHttpPaths(LiveV5Policy.REVISION,live,true),
+            new StoredImportPaths(StoredImportEvaluator.REVISION_V4,stored,true),false);
+    }
     @GetMapping("/api/v1/me")
     Map<String,Object> me(Authentication auth) {
         if(mode.staging())return Map.of("username",auth.getName(),"roles",projects.workspaces(auth.getName()).items().stream().map(PlanOnlyModels.Workspace::role).distinct().sorted().toList());
