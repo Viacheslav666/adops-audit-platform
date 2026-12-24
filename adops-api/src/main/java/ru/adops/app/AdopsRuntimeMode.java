@@ -11,7 +11,7 @@ final class AdopsRuntimeMode {
     private static final Set<String> ACTIVE_EXTERNAL=Set.of(
         "ADOPS_FIXTURE_ENABLED","ADOPS_SCOPE_SETUP_ENABLED","ADOPS_REAL_PROOF_ENABLED","ADOPS_LIVE_HTTP_ENABLED","ADOPS_LIVE_V3_ENABLED","ADOPS_LIVE_V4_ENABLED","ADOPS_LIVE_V5_ENABLED",
         "ADOPS_LIVE_HTTP_WORKER_ENABLED","ADOPS_LIVE_EGRESS_APPROVED","ADOPS_CRAWLSEO_ENABLED","ADOPS_CRAWLSEO_WORKER_ENABLED",
-        "ADOPS_CRAWLSEO_EGRESS_APPROVED","ADOPS_CANONRY_ENABLED","ADOPS_CANONRY_WORKER_ENABLED","ADOPS_CANONRY_EGRESS_APPROVED","ADOPS_OPENSEO_ENABLED","ADOPS_OPENSEO_WORKER_ENABLED","ADOPS_OPENSEO_EGRESS_APPROVED","ADOPS_ELMO_ENABLED","ADOPS_ELMO_WORKER_ENABLED","ADOPS_ELMO_EGRESS_APPROVED");
+        "ADOPS_CRAWLSEO_EGRESS_APPROVED","ADOPS_CANONRY_ENABLED","ADOPS_CANONRY_WORKER_ENABLED","ADOPS_CANONRY_EGRESS_APPROVED","ADOPS_CANONRY_GRAPH_ENABLED","ADOPS_CANONRY_GRAPH_WORKER_ENABLED","ADOPS_CANONRY_GRAPH_EGRESS_APPROVED","ADOPS_OPENSEO_ENABLED","ADOPS_OPENSEO_WORKER_ENABLED","ADOPS_OPENSEO_EGRESS_APPROVED","ADOPS_ELMO_ENABLED","ADOPS_ELMO_WORKER_ENABLED","ADOPS_ELMO_EGRESS_APPROVED");
     private final boolean staging,lab,planWorkerEnabled,pilot;
     private final PilotPolicy policy;
     private final List<UUID> workspaces;
@@ -40,7 +40,7 @@ final class AdopsRuntimeMode {
             if(!"adops_runtime".equals(env.getProperty("spring.datasource.username","")))throw bad("Dedicated runtime DB identity required");
             workspaces=parse(env.getProperty("ADOPS_STAGING_WORKSPACE_IDS",""));
             policy=pilot?PilotPolicy.load(policyFile,workspaces,java.time.Instant.now()):null;
-            if(pilot)for(String provider:List.of("CRAWLSEO","CANONRY","OPENSEO","ELMO"))if(env.containsProperty("ADOPS_"+provider+"_API_KEY"))throw bad("Pilot credentials must be file-backed");
+            if(pilot)for(String provider:List.of("CRAWLSEO","CANONRY","CANONRY_GRAPH","OPENSEO","ELMO"))if(env.containsProperty("ADOPS_"+provider+"_API_KEY"))throw bad("Pilot credentials must be file-backed");
             issuer=required(env,"ADOPS_OIDC_ISSUER_URI",2048);clientId=required(env,"ADOPS_OIDC_CLIENT_ID",256);clientSecret=required(env,"ADOPS_OIDC_CLIENT_SECRET",4096);
             URI issuerUri=endpoint(issuer,lab,false);
             URI base=endpoint(required(env,"ADOPS_PUBLIC_BASE_URL",2048),lab,true);

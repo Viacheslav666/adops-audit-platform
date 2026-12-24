@@ -14,7 +14,7 @@ import java.util.function.Supplier;
 /** Staging pilot fail-closed authorization, independently rechecks current scoped OWNER before intent/dial. */
 @Component
 final class PilotAuthorization {
-    enum Feature{SCOPE_SETUP,DNS_PROOF,LIVE_HTTP,CRAWLSEO,CANONRY,OPENSEO,ELMO}
+    enum Feature{SCOPE_SETUP,DNS_PROOF,LIVE_HTTP,CRAWLSEO,CANONRY,CANONRY_GRAPH,OPENSEO,ELMO}
     record Project(UUID workspaceId,UUID projectId){}
     static final String SCOPE_DIGEST=sha("scope-setup-v1");
     private final AdopsRuntimeMode mode;private final JdbcTemplate db;private final TransactionTemplate tx;private final ObjectProvider<StagingReadiness> readiness;
@@ -45,6 +45,7 @@ final class PilotAuthorization {
             String sql=switch(feature){
                 case CRAWLSEO -> "SELECT created_by FROM s3_crawlseo_import";
                 case CANONRY -> "SELECT created_by FROM s3_canonry_import";
+                case CANONRY_GRAPH -> "SELECT created_by FROM s3_canonry_graph_import";
                 case OPENSEO -> "SELECT created_by FROM s3_openseo_import";
                 case ELMO -> "SELECT created_by FROM s3_elmo_import";
                 case LIVE_HTTP -> "SELECT created_by FROM s2_live_run";
@@ -52,6 +53,7 @@ final class PilotAuthorization {
             };
             List<String> actors;
             if(feature==Feature.LIVE_HTTP)actors=db.queryForList(sql+" r WHERE workspace_id=? AND project_id=? AND id=? AND status='RUNNING' AND s2d_consent_is_current(workspace_id,project_id,consent_id) AND EXISTS(SELECT 1 FROM s2_live_job j WHERE (j.workspace_id,j.project_id,j.run_id)=(r.workspace_id,r.project_id,r.id) AND j.status='RUNNING' AND j.lease_until>clock_timestamp())",String.class,ws,p,id);
+            else if(feature==Feature.CANONRY_GRAPH)actors=db.queryForList(sql+" g WHERE workspace_id=? AND project_id=? AND id=? AND status='RUNNING' AND binding_sha256=? AND lease_until>clock_timestamp() AND EXISTS(SELECT 1 FROM s1_project p WHERE (p.workspace_id,p.id,p.current_config_id)=(g.workspace_id,g.project_id,g.config_version_id))",String.class,ws,p,id,digest);
             else actors=db.queryForList(sql+" WHERE workspace_id=? AND project_id=? AND id=? AND status='RUNNING' AND binding_sha256=? AND lease_until>clock_timestamp()",String.class,ws,p,id,digest);
             return actors.size()==1&&staticMatch(ws,p,actors.getFirst(),feature,digest,now)&&owner(ws,p,actors.getFirst());
         });}catch(RuntimeException denied){return false;}

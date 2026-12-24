@@ -84,6 +84,8 @@ class StagingDatabaseRolesPostgresTest {
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("25").load().migrate();
         assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("26").load().migrate();
+        assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
+        Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("27").load().migrate();
         // Run exact grant script twice to confirm repeatable privilege reconciliation.
         execute(migratorSource,read("grants.sql"));execute(migratorSource,read("grants.sql"));runtime=new JdbcTemplate(runtimeSource);tx=new TransactionTemplate(new DataSourceTransactionManager(runtimeSource));
         principal=principal(ISSUER,SUB);provision(ws1,principal,"OWNER","Lab One");provision(ws2,principal,"VIEWER","Lab Two",true); // explicit owner creates second workspace, then viewer separately
@@ -141,7 +143,7 @@ class StagingDatabaseRolesPostgresTest {
         assertTrue(runtime.queryForObject("SELECT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication FROM pg_roles WHERE rolname=current_user",Boolean.class));
         assertFalse(runtime.queryForObject("SELECT pg_has_role(current_user,'adops_owner','MEMBER')",Boolean.class));assertFalse(runtime.queryForObject("SELECT has_schema_privilege(current_user,'public','CREATE') OR has_database_privilege(current_user,current_database(),'CREATE,TEMP')",Boolean.class));
         assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles r ON r.oid=c.relowner WHERE n.nspname='public' AND c.relkind='r' AND r.rolname<>'adops_owner'",Integer.class));
-        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(25,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
+        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(26,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
         for(String sql:List.of("CREATE TABLE public.forbidden(id int)","CREATE TEMP TABLE forbidden(id int)","CREATE SCHEMA forbidden","CREATE ROLE forbidden","SET ROLE adops_owner","ALTER TABLE s1_workspace DISABLE ROW LEVEL SECURITY","TRUNCATE s1_workspace","DELETE FROM catalog_rule","INSERT INTO catalog_version(version,source_sha256,rule_count) VALUES('bad','"+HASH+"',184)"))assertThrows(DataAccessException.class,()->runtime.execute(sql),sql);
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("INSERT INTO s1_member(workspace_id,principal,role) VALUES(?,?,'OWNER')",ws1,"oidc:"+HASH)));
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("UPDATE s1_member SET role='OWNER' WHERE principal=?",principal)));
@@ -608,6 +610,28 @@ class StagingDatabaseRolesPostgresTest {
             if(status==404){((com.fasterxml.jackson.databind.node.ObjectNode)robotDoc.path("contentSignals")).put("unspecifiedExpected",2);assertThrows(DataAccessException.class,()->runtime.queryForObject(sql,Object.class,robotDoc.toString(),robotPolicies,robotCompletion,robots));}
         }
         new StagingDatabaseRoleGuard(runtime).verify();for(String mutation:List.of("UPDATE s2_live_v5_structure_evidence SET normalized_payload='{}'","DELETE FROM s2_live_v5_rule_evidence","TRUNCATE s2_live_v5_structure_evidence"))assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update(mutation)));
+    }
+    @Test void v027GraphScopedExactStoredReadAndImmutableReceipt(){
+        UUID project=UUID.randomUUID(),config=UUID.randomUUID();in(ws1,()->{runtime.update("INSERT INTO s1_project(workspace_id,id,name) VALUES(?,?,'Canonry graph Stage project')",ws1,project);runtime.update("INSERT INTO s1_config(workspace_id,project_id,id,version,payload) VALUES(?,?,?,1,'{\"siteUrl\":\"https://www.example.com/\"}')",ws1,project,config);runtime.update("UPDATE s1_project SET current_config_id=? WHERE workspace_id=? AND id=?",config,ws1,project);return true;});
+        var manager=new DataSourceTransactionManager(runtimeSource);var repo=new CanonryGraphImportRepository(runtime,new ObjectMapper(),manager);
+        var b=new ru.adops.app.connector.canonry.CanonryGraphConnector.Binding(ws1,project,UUID.randomUUID(),URI.create("https://canonry.internal:8443"),"lab-ref",ru.adops.app.connector.canonry.CanonryGraphConnector.VERSION,"project1","provider_id","www.example.com","example.com",config);
+        String key=UUID.randomUUID().toString();var queued=repo.create(b,HASH,principal,"run1",key,config,b.providerProjectId(),b.providerProjectName(),b.expectedDomain(),b.providerSiteKey(),HASH);
+        assertEquals(queued,repo.replay(ws1,project,principal,b.connectorId(),"run1",key,config,b.providerProjectId(),b.providerProjectName(),b.expectedDomain(),b.providerSiteKey(),HASH).orElseThrow());
+        var claim=repo.claim(b,HASH).orElseThrow();assertTrue(repo.current(claim,b,HASH));
+        var request=new ru.adops.app.connector.canonry.CanonryGraphConnector.Request(ws1,project,b.connectorId(),queued.id(),"run1");
+        var graph=new ru.adops.app.connector.canonry.CanonryGraphConnector(b,get->{
+            assertTrue(repo.current(claim,b,HASH));var intent=repo.reserveRead(claim,b,HASH,get);assertTrue(intent.allowed());assertTrue(intent.newlyIssued());assertTrue(repo.current(claim,b,HASH));
+            var prior=repo.reserveRead(claim,b,HASH,get);assertFalse(prior.allowed());assertFalse(prior.newlyIssued());
+            var reply=ru.adops.app.connector.canonry.CanonryGraphWorkflowFixture.response(b,request,get);
+            assertTrue(repo.completeRead(claim,intent.intentId(),b,HASH,"COMPLETE",FixtureRegistry.sha(reply.body()),reply.body().length,reply.fetchedAt()));return reply;
+        },java.time.Clock.systemUTC());
+        var receipt=graph.importExisting(request);assertEquals(6,receipt.sources().size());assertEquals(2,receipt.pages().size());assertEquals(1,receipt.edges().size());assertFalse(receipt.authorizesMetricPass());
+        assertTrue(repo.finish(claim,b,HASH,receipt));assertFalse(repo.current(claim,b,HASH));var saved=repo.get(ws1,project,queued.id(),principal).orElseThrow();assertEquals("COMPLETED",saved.run().status());assertEquals(receipt,saved.result().receipt());assertFalse(saved.result().authorizesMetricPass());
+        assertEquals(6,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3_canonry_graph_intent WHERE import_id=?",Integer.class,queued.id())));assertEquals(6,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3_canonry_graph_response WHERE import_id=? AND http_status=200",Integer.class,queued.id())));assertEquals(0,in(ws2,()->runtime.queryForObject("SELECT count(*)::int FROM s3_canonry_graph_result WHERE import_id=?",Integer.class,queued.id())));
+        assertEquals(saved.run(),repo.replay(ws1,project,principal,b.connectorId(),"run1",key,config,b.providerProjectId(),b.providerProjectName(),b.expectedDomain(),b.providerSiteKey(),HASH).orElseThrow());
+        assertThrows(CanonryGraphImportRepository.Problem.class,()->repo.replay(ws1,project,principal,b.connectorId(),"run2",key,config,b.providerProjectId(),b.providerProjectName(),b.expectedDomain(),b.providerSiteKey(),HASH));
+        String raw=in(ws1,()->runtime.queryForObject("SELECT receipt::text FROM s3_canonry_graph_result WHERE import_id=?",String.class,queued.id()));assertFalse(raw.contains("https://www.example.com/"));assertFalse(raw.contains("lab-ref"));assertFalse(raw.contains("anchor text"));
+        new StagingDatabaseRoleGuard(runtime).verify();for(String mutation:List.of("UPDATE s3_canonry_graph_import SET provider_site_key='foreign.invalid'","DELETE FROM s3_canonry_graph_intent","TRUNCATE s3_canonry_graph_result","UPDATE s3_canonry_graph_response SET http_status=201"))assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update(mutation)));
     }
     @Test void exactVersionAndOpenSeoColumnGrantDriftFailsStartup(){
         var guard=new StagingDatabaseRoleGuard(runtime);guard.verify();

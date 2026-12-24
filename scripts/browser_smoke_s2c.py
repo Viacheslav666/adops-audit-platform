@@ -35,7 +35,7 @@ mandatory = {"LIVE_MODE_UNAVAILABLE", "PRODUCTION_OWNERSHIP_UNAVAILABLE"}
 
 def read(page, project_id, endpoint=""):
     assert re.fullmatch(uuid_pattern, project_id)
-    assert endpoint in ("", "domain-claims", "scope-versions", "live-readiness", "audit-drafts", "live-capability", "live-runs", "crawlseo-connection", "crawlseo-imports", "canonry-connection", "canonry-imports", "openseo-connection", "openseo-imports", "elmo-connection", "elmo-imports", "stored-import-runs") or re.fullmatch(r"domain-claims/"+uuid_pattern+r"/verification-attempts", endpoint)
+    assert endpoint in ("", "domain-claims", "scope-versions", "live-readiness", "audit-drafts", "live-capability", "live-runs", "crawlseo-connection", "crawlseo-imports", "canonry-connection", "canonry-imports", "canonry-graph-connection", "canonry-graph-imports", "openseo-connection", "openseo-imports", "elmo-connection", "elmo-imports", "stored-import-runs") or re.fullmatch(r"domain-claims/"+uuid_pattern+r"/verification-attempts", endpoint)
     url = base+"/api/v1/projects/"+project_id+("/"+endpoint if endpoint else "")
     response = page.request.get(url, headers={"Accept":"application/json","X-Workspace-Id":workspace_id}, max_redirects=0, timeout=10000)
     assert response.status == 200
@@ -114,6 +114,21 @@ def assert_default_canonry_denied(page, project_id):
         expect(panel.get_by_role("button", name=name, exact=True)).to_have_count(0)
     expect(panel.get_by_text("Импортов Canonry пока нет.", exact=True)).to_be_visible(timeout=20000)
     assert read(page, project_id, "canonry-imports") == {"items": [], "total": 0}
+
+def assert_default_graph_denied(page, project_id):
+    connection = read(page, project_id, "canonry-graph-connection")
+    assert connection["available"] is False and connection["sourceVersion"] == "v7.200.0"
+    assert all(connection[field] is None for field in ("connectorId","providerProjectId","providerProjectName","expectedDomain","providerSiteKey","bindingRevision"))
+    assert connection["configVersionId"]==read(page,project_id)["configVersionId"]
+    assert connection["blockers"]
+    panel=page.get_by_role("region",name="Canonry Graph — импорт сохранённого графа",exact=True)
+    expect(panel.get_by_text("Подключение к Canonry Graph недоступно",exact=True)).to_be_visible(timeout=20000)
+    expect(panel.get_by_label("Точный ID запуска Canonry Graph",exact=True)).to_have_count(0)
+    for name in ("Подготовить чтение сохранённого графа","Импортировать сохранённый граф Canonry"):
+        expect(panel.get_by_role("button",name=name,exact=True)).to_have_count(0)
+    expect(panel.get_by_text("Импортов Canonry Graph пока нет.",exact=True)).to_be_visible(timeout=20000)
+    assert read(page,project_id,"canonry-graph-imports")=={"items":[],"total":0}
+
 
 def assert_default_openseo_denied(page, project_id):
     connection = read(page, project_id, "openseo-connection")
@@ -216,7 +231,7 @@ with sync_playwright() as pw:
             elif route.request.method != "GET" and (url.path.endswith("/live-preview") or url.path.endswith("/live-preview-v2") or url.path.endswith("/live-preview-v3") or url.path.endswith("/live-preview-v4") or url.path.endswith("/live-preview-v5") or "/live-consents" in url.path or "/live-runs" in url.path):
                 live_mutations.append(url.path)
                 route.abort()
-            elif route.request.method != "GET" and ("/crawlseo-imports" in url.path or url.path.endswith("/crawlseo-connection") or "/canonry-imports" in url.path or url.path.endswith("/canonry-connection") or "/openseo-imports" in url.path or url.path.endswith("/openseo-connection") or "/elmo-imports" in url.path or url.path.endswith("/elmo-connection") or "/stored-import-plans" in url.path or "/stored-import-runs" in url.path):
+            elif route.request.method != "GET" and ("/crawlseo-imports" in url.path or url.path.endswith("/crawlseo-connection") or "/canonry-graph-imports" in url.path or url.path.endswith("/canonry-graph-connection") or "/canonry-imports" in url.path or url.path.endswith("/canonry-connection") or "/openseo-imports" in url.path or url.path.endswith("/openseo-connection") or "/elmo-imports" in url.path or url.path.endswith("/elmo-connection") or "/stored-import-plans" in url.path or "/stored-import-runs" in url.path):
                 crawlseo_mutations.append(url.path)
                 route.abort()
             else:
@@ -260,6 +275,7 @@ with sync_playwright() as pw:
         assert_default_crawlseo_denied(page, project_id)
         assert_default_dashboard_empty(page)
         assert_default_canonry_denied(page, project_id)
+        assert_default_graph_denied(page, project_id)
         assert_default_openseo_denied(page, project_id)
         assert_default_elmo_denied(page, project_id)
         assert_default_stored_empty(page, project_id)
@@ -348,6 +364,7 @@ with sync_playwright() as pw:
         assert_default_crawlseo_denied(page, project_id)
         assert_default_dashboard_empty(page)
         assert_default_canonry_denied(page, project_id)
+        assert_default_graph_denied(page, project_id)
         assert_default_openseo_denied(page, project_id)
         assert_default_elmo_denied(page, project_id)
         assert_default_stored_empty(page, project_id)

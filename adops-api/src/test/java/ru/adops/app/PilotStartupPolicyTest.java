@@ -30,6 +30,7 @@ class PilotStartupPolicyTest {
             assertFalse(r.policy().matches(ws,p,actor,PilotAuthorization.Feature.ELMO,digest,Instant.now().plusSeconds(1300)));
             for(String flag:List.of("ADOPS_FIXTURE_ENABLED","spring.flyway.enabled"))assertThrows(IllegalStateException.class,()->new AdopsRuntimeMode(mode(f).withProperty(flag,"true")));
             assertThrows(IllegalStateException.class,()->new AdopsRuntimeMode(mode(f).withProperty("ADOPS_ELMO_API_KEY","fixture")));
+            assertThrows(IllegalStateException.class,()->new AdopsRuntimeMode(mode(f).withProperty("ADOPS_CANONRY_GRAPH_API_KEY","fixture")));
             assertThrows(IllegalStateException.class,()->new AdopsRuntimeMode(mode(f).withProperty("ADOPS_DEV_USERNAME","fixture")));
             assertThrows(IllegalStateException.class,()->new AdopsRuntimeMode(mode(f).withProperty("ADOPS_PILOT_EGRESS_ENABLED","false")));
             var mixed=mode(f);mixed.setActiveProfiles("staging","dev","pilot-egress");assertThrows(IllegalStateException.class,()->new AdopsRuntimeMode(mixed));
@@ -65,5 +66,10 @@ class PilotStartupPolicyTest {
         assertNotEquals(LivePilotGate.v3Descriptor(digest),LivePilotGate.v4Descriptor(digest));
         var v5=e.withProperty("ADOPS_LIVE_V4_ENABLED","false").withProperty("ADOPS_LIVE_V5_ENABLED","true");assertThrows(IllegalStateException.class,()->new AdopsRuntimeMode(v5));
         assertNotEquals(LivePilotGate.v4Descriptor(digest),LivePilotGate.v5Descriptor(digest));
+        e.withProperty("ADOPS_LIVE_V5_ENABLED","false");
+        for(String flag:List.of("ADOPS_CANONRY_GRAPH_ENABLED","ADOPS_CANONRY_GRAPH_EGRESS_APPROVED","ADOPS_CANONRY_GRAPH_WORKER_ENABLED")){
+            e.withProperty(flag,"true");assertThrows(IllegalStateException.class,()->new AdopsRuntimeMode(e));e.withProperty(flag,"false");
+        }
+        assertTrue(new AdopsRuntimeMode(e).staging());
     }
 }
