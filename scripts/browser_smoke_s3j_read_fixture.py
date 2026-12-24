@@ -145,6 +145,9 @@ with sync_playwright() as pw:
         expect(panel.get_by_text(re.compile(r"^Маскированные цели не сверены"))).to_be_visible(timeout=20000)
         expect(panel.get_by_role("button",name="Сформировать точный тестовый план чтения",exact=True)).to_have_count(0)
         fixture["badScope"]=False
+        pending_storage_id="adops-gsc-read-pending:"+workspace+":"+p+":"+actor
+        def pending_record():
+            return page.evaluate("(key) => JSON.parse(sessionStorage.getItem(key))",pending_storage_id)
         def freeze():
             panel.get_by_role("button",name="Прочитать возможность тестового чтения",exact=True).click()
             expect(panel.get_by_text("Доступно для регистрации теста",exact=True)).to_be_visible(timeout=20000)
@@ -163,14 +166,15 @@ with sync_playwright() as pw:
         expect(panel.get_by_text(re.compile(r"^Сервер отклонил регистрацию до создания задания для этого ключа"))).to_be_visible(timeout=20000)
         expect(panel.get_by_text("Регистрация не проверена",exact=True)).to_have_count(0)
         expect(panel.get_by_role("button",name="Сформировать точный тестовый план чтения",exact=True)).to_have_count(0)
-        assert mutations==["plan","register"] and len(fixture["jobs"])==1
+        assert mutations==["plan","register"] and len(fixture["jobs"])==1 and pending_record() is None
         # F5 retains no pending key after a definitive pre-insert rejection. A new
         # masked plan requires explicit scope read and confirmation, not auto retry.
         page.reload(wait_until="domcontentloaded");reselect()
         expect(panel.get_by_text("Регистрация не проверена",exact=True)).to_have_count(0)
-        assert mutations==["plan","register"]
+        assert mutations==["plan","register"] and pending_record() is None
         freeze()
         expect(panel.get_by_text(re.compile(r"^Получен точный ответ регистрации"))).to_be_visible(timeout=20000)
+        assert pending_record() is None and len(keys)==2 and len(set(keys))==2
         expect(panel.get_by_role("button",name="Обновить статус выбранного задания GSC",exact=True)).to_be_enabled(timeout=20000)
         panel.get_by_role("button",name="Обновить статус выбранного задания GSC",exact=True).click()
         cancel=panel.get_by_role("button",name="Отменить тестовое чтение",exact=True)
@@ -179,13 +183,22 @@ with sync_playwright() as pw:
         expect(panel.get_by_text("CANCELLED / USER_CANCELLED",exact=True)).to_be_visible(timeout=20000)
         expect(panel.get_by_role("button",name="Прочитать возможность тестового чтения",exact=True)).to_be_enabled(timeout=20000)
         freeze()
+        # The pending banner is rendered immediately when saving the local key,
+        # before CSRF + POST complete. Wait for the actual failed registration
+        # response handling, then prove the intercepted POST used the saved key.
+        expect(panel.get_by_text(re.compile(r"^Регистрация не подтверждена\. Сначала проверьте историю\."))).to_be_visible(timeout=20000)
         expect(panel.get_by_text("Регистрация не проверена",exact=True)).to_be_visible(timeout=20000)
-        assert mutations==["plan","register","plan","register","cancel","plan","register"]
+        expect(panel.get_by_role("button",name="Обновить историю тестового чтения",exact=True)).to_be_enabled(timeout=20000)
+        assert mutations==["plan","register","plan","register","cancel","plan","register"] and len(keys)==3 and len(set(keys))==3
+        third_pending={"planId":fixture["plan"]["planId"],"planSha256":fixture["plan"]["planSha256"],"key":keys[2]}
+        assert pending_record()==third_pending and fixture["jobs"][0]["planId"]==third_pending["planId"] and fixture["jobs"][0]["status"]=="UNKNOWN_OUTCOME"
         page.reload(wait_until="domcontentloaded");reselect()
         expect(panel.get_by_text("Регистрация не проверена",exact=True)).to_be_visible(timeout=20000)
+        assert pending_record()==third_pending and len(keys)==3
         panel.get_by_role("button",name="Обновить историю тестового чтения",exact=True).click()
         expect(panel.get_by_text(re.compile(r"^Найдена точная зарегистрированная попытка"))).to_be_visible(timeout=20000)
         expect(panel.get_by_text("Регистрация не проверена",exact=True)).to_have_count(0)
+        assert pending_record() is None and len(keys)==3
         panel.get_by_role("button",name="Обновить статус выбранного задания GSC",exact=True).click()
         expect(panel.get_by_text("UNKNOWN_OUTCOME / REFRESH_UNKNOWN_OUTCOME",exact=True)).to_be_visible(timeout=20000)
         expect(panel.get_by_text(re.compile(r"^Исход неизвестен;"))).to_be_visible()
