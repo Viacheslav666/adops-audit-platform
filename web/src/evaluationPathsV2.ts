@@ -1,7 +1,9 @@
 import {fetchJson} from './api';
-import {parseEvaluationPaths,pathBadge,type EvaluationPaths} from './evaluationPaths';
+import {parseEvaluationPaths,type EvaluationPaths} from './evaluationPaths';
+import {v6RuleIds,isAiRobotsRule} from './liveAiRobotsPolicy';
 import type {Catalog} from './model';
-export type EvaluationPathsV2=EvaluationPaths&{
+export type EvaluationPathsV2=Omit<EvaluationPaths,'liveHttp'>&{
+ liveHttp:{revision:'live-http-audit-v6';ruleIds:string[];requiresExplicitEnablement:true};
  contractRevision:'evaluation-paths-v2';
  storedGeoSample:{revision:'elmo-local-observed-sample-v1';ruleIds:['M-V1'];requiresStoredEvidence:true;authorizesMetricPass:false};
 };
@@ -17,10 +19,13 @@ export function parseEvaluationPathsV2(value:unknown,catalog:Catalog):Evaluation
  // to v1 when current capability is missing: unknown is not a smaller count.
  const all=o.supportedEvaluationPaths;
  if(!Array.isArray(all)||all.some((id,i)=>typeof id!=='string'||i>0&&all[i-1]>=id)||!all.includes('M-V1')||o.supportedEvaluationPathCount!==all.length)throw invalid();
- const legacy=all.filter(id=>id!=='M-V1');
- const base=parseEvaluationPaths({catalogVersionId:o.catalogVersionId,totalRules:o.totalRules,supportedEvaluationPaths:legacy,supportedEvaluationPathCount:legacy.length,liveHttp:o.liveHttp,storedImport:o.storedImport,fullRuleCompletionAssumed:o.fullRuleCompletionAssumed},catalog);
- if(base.supportedEvaluationPaths.includes('M-V1')||all.length!==base.supportedEvaluationPathCount+1)throw invalid();
- return {...base,contractRevision:'evaluation-paths-v2',supportedEvaluationPaths:all as string[],supportedEvaluationPathCount:all.length,storedGeoSample:{revision:'elmo-local-observed-sample-v1',ruleIds:['M-V1'],requiresStoredEvidence:true,authorizesMetricPass:false}};
+ const live=object(o.liveHttp,['revision','ruleIds','requiresExplicitEnablement']),expectedLive=[...v6RuleIds].sort();
+ if(live.revision!=='live-http-audit-v6'||live.requiresExplicitEnablement!==true||!Array.isArray(live.ruleIds)||JSON.stringify(live.ruleIds)!==JSON.stringify(expectedLive)||expectedLive.some(id=>!all.includes(id)))throw invalid();
+ if(all.some(id=>!catalog.rules.some(r=>r.id===id)))throw invalid();
+ const legacy=all.filter(id=>id!=='M-V1'&&!isAiRobotsRule(id));
+ const base=parseEvaluationPaths({catalogVersionId:o.catalogVersionId,totalRules:o.totalRules,supportedEvaluationPaths:legacy,supportedEvaluationPathCount:legacy.length,liveHttp:{revision:'live-http-audit-v5',ruleIds:expectedLive.filter(id=>!isAiRobotsRule(id)),requiresExplicitEnablement:true},storedImport:o.storedImport,fullRuleCompletionAssumed:o.fullRuleCompletionAssumed},catalog);
+ if(base.supportedEvaluationPaths.includes('M-V1')||all.length!==base.supportedEvaluationPathCount+4)throw invalid();
+ return {...base,liveHttp:{revision:'live-http-audit-v6',ruleIds:expectedLive,requiresExplicitEnablement:true},contractRevision:'evaluation-paths-v2',supportedEvaluationPaths:all as string[],supportedEvaluationPathCount:all.length,storedGeoSample:{revision:'elmo-local-observed-sample-v1',ruleIds:['M-V1'],requiresStoredEvidence:true,authorizesMetricPass:false}};
 }
 export async function getEvaluationPathsV2(catalog:Catalog,signal:AbortSignal){return parseEvaluationPathsV2(await fetchJson('/api/v1/catalog/versions/current/evaluation-paths/v2',signal),catalog)}
-export function pathBadgeV2(paths:EvaluationPathsV2|null,id:string){return paths?.storedGeoSample.ruleIds.some(rule=>rule===id)?'Путь оценки локальной GEO-выборки':pathBadge(paths,id)}
+export function pathBadgeV2(paths:EvaluationPathsV2|null,id:string){if(!paths)return 'Сведения о пути оценки недоступны';if(paths.storedGeoSample.ruleIds.some(rule=>rule===id))return 'Путь оценки локальной GEO-выборки';if(paths.liveHttp.ruleIds.includes(id))return 'Путь оценки HTTP';if(paths.storedImport.ruleIds.includes(id))return 'Путь оценки сохранённых импортов';return 'Нет реализованного пути оценки'}
