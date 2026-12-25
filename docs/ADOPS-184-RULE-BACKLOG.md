@@ -84,3 +84,8 @@ ID: M-51, M-56, M-X8, F-13, F-15, S-16, S-17, N-10, A-17, A-18.
 5. Сетевые/платные операции только отдельное явное разрешение; локальный evaluator не запускает сбор данных сам. Сохранить конкретные версии кода и результат CI, а не обещание готовности.
 
 Проверка разбиения: 184 уникальных ID; отсутствующих, лишних и повторяющихся нет.
+
+
+## Следующий кандидат S6l (V040): F-17
+
+Сохранённый V016 Elmo receipt + явный OWNER-declared SHA-256 словарь (1–10) точных имён. Лишь одновременные provider brand/competitor flags в одном свежем retained text observation, `PARTIAL/NO_DATA`, один original reference и missing context/leadership/identity/historical prompt/market evidence. Не подтверждает смысловую ассоциацию или лидерство. Исторический F-17 SKIPPED/RULE_UNSUPPORTED сохранён. Не запрашивать новые источники; N-49 controlled comparison остаётся отложенным согласно S6f (нет исторически подтверждённой версии prompt/language/model). Backlog-разбиение 184 ID не меняется: F-17 в P2 как кандидат до фактического интеграционного CI. После V039 и V040 candidate 76/184, не подтверждённое увеличение или полный аудит, legacy v1 62. Точный контракт: [S6l](S6L-STORED-ELMO-LEADER-WITNESS.md).
