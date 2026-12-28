@@ -44,9 +44,10 @@ class StoredImportAnalyticsWorkflowPostgresTest {
         return b.send(q.POST(HttpRequest.BodyPublishers.ofString(body)).build(),HttpResponse.BodyHandlers.ofString());
     }
     private static JsonNode body(HttpResponse<String> r,int status)throws Exception{assertEquals(status,r.statusCode(),r.body());return J.readTree(r.body());}
-    private static String login(HttpClient b)throws Exception{
+    private static String login(HttpClient b)throws Exception{return login(b,USER,PASSWORD);}
+    private static String login(HttpClient b,String user,String password)throws Exception{
         var html=get(b,"/login");assertEquals(200,html.statusCode());var match=java.util.regex.Pattern.compile("name=\"_csrf\"[^>]*value=\"([^\"]+)\"").matcher(html.body());assertTrue(match.find());
-        String form="username="+USER+"&password="+PASSWORD+"&_csrf="+URLEncoder.encode(match.group(1),StandardCharsets.UTF_8);
+        String form="username="+user+"&password="+password+"&_csrf="+URLEncoder.encode(match.group(1),StandardCharsets.UTF_8);
         var auth=b.send(HttpRequest.newBuilder(URI.create(base+"/login")).header("Content-Type","application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(form)).build(),HttpResponse.BodyHandlers.ofString());
         assertEquals(302,auth.statusCode());assertEquals("/",auth.headers().firstValue("location").orElseThrow());
         return body(get(b,"/api/v1/csrf"),200).path("token").asText();
@@ -113,5 +114,112 @@ class StoredImportAnalyticsWorkflowPostgresTest {
         assertEquals("NO_DATA",rules.get("M-X7").path("verdict").asText());assertEquals("SKIPPED",rules.get("N-12").path("status").asText());
         assertEquals(run,body(get(b,detail),200));assertEquals(run,body(post(b,route+"/stored-import-runs",launch,csrf,key),201));
         assertEquals(plan,body(get(b,route+"/stored-import-plans/"+plan.path("planId").asText()),200));
+    }
+
+    private static ObjectNode queryCollection(UUID cfg,LocalDate end,int days,String type,boolean ownerFinal,String rows){
+        var input=query(cfg).put("startDate",end.minusDays(days-1).toString()).put("endDate",end.toString())
+            .put("searchType",type).put("ownerDeclaredFinal",ownerFinal);
+        input.put("fileBase64",Base64.getEncoder().encodeToString(("Queries,Clicks,Impressions,CTR,Position\n"+rows).getBytes(StandardCharsets.UTF_8)));
+        return input;
+    }
+    private static ObjectNode collectionPlan(UUID cfg,JsonNode uploaded,String... ids){
+        var request=J.createObjectNode().put("configVersionId",cfg.toString()).put("catalogVersionId","2026-12-23-v1").put("maxAgeDays",14);
+        var rules=request.putArray("ruleIds");for(String id:ids)rules.add(id);
+        request.putArray("sourceImports").addObject().put("source","GSC_QUERY_CSV").put("importId",uploaded.path("importId").asText());
+        request.putArray("importantUrlSha256");return request;
+    }
+    private static JsonNode collectionRun(HttpClient b,String route,String csrf,ObjectNode request,String reason,String verdict)throws Exception{
+        var plan=body(post(b,route+"/stored-import-plans",request,csrf,null),201);assertEquals("stored-import-evaluator-v29",plan.path("evaluatorRevision").asText());
+        var launch=J.createObjectNode().put("planId",plan.path("planId").asText()).put("planHash",plan.path("planHash").asText());
+        var run=body(post(b,route+"/stored-import-runs",launch,csrf,UUID.randomUUID().toString()),201);
+        var rows=body(get(b,route+"/stored-import-runs/"+run.path("runId").asText()+"/rules"),200).path("items");
+        JsonNode n=null;for(var item:rows)if("N-01".equals(item.path("ruleId").asText()))n=item;
+        assertNotNull(n);assertEquals("COMPLETED",n.path("status").asText());assertEquals(verdict,n.path("verdict").asText());
+        assertEquals(reason,n.path("reasonCodes").get(0).asText());assertTrue(n.path("authorizesMetricPass").isBoolean());assertFalse(n.path("authorizesMetricPass").asBoolean());
+        assertFalse(n.path("complete").asBoolean());assertEquals(0,run.path("verdictCounts").path("PASS").asInt());
+        return run;
+    }
+    @Test void owner90FullDayQueryCollectionActualParserImportAndFrozenHttpRun()throws Exception{
+        var b=client();String csrf=login(b);
+        var project=body(post(b,"/api/v1/projects",J.readTree("""
+            {"name":"S6af synthetic query collection","config":{"siteUrl":"https://example.com/","market":"US","language":"en","device":"DESKTOP","timezone":"UTC","maxPages":100,"maxDepth":4}}
+            """),csrf,null),201);
+        UUID id=UUID.fromString(project.path("id").asText()),cfg=UUID.fromString(project.path("configVersionId").asText());String route="/api/v1/projects/"+id;
+        LocalDate today=LocalDate.now(ZoneId.of("America/Los_Angeles")),end=today.minusDays(2);
+        String csvRows="synthetic-positive-outside-opportunity,0,2,0%,25\nsynthetic-zero,0,0,0%,0\nsynthetic-positive-known,1,100,1%,5\n";
+        var positive=queryCollection(cfg,end,90,"WEB",true,csvRows);
+        for(var invalid:List.of(positive.deepCopy().putNull("ownerDeclaredFinal"),positive.deepCopy().put("ownerDeclaredFinal","true"),
+                positive.deepCopy().put("scope","GENERATIVE_AI"),positive.deepCopy().put("confirmOnlyDeclaredFilters",false),
+                positive.deepCopy().put("searchType","DISCOVER"),positive.deepCopy().put("startDate",end.minusDays(90).toString()),
+                positive.deepCopy().put("endDate",today.plusDays(2).toString()).put("startDate",today.plusDays(2).minusDays(89).toString()))){
+            assertEquals(400,post(b,route+"/gsc-query-import-previews",invalid,csrf,null).statusCode());
+        }
+        var imported=upload(b,route,"gsc-query",positive,csrf);
+        var request=collectionPlan(cfg,imported,"A-16","N-01","N-07");
+        var plan=body(post(b,route+"/stored-import-plans",request,csrf,null),201);
+        assertEquals("stored-import-evaluator-v29",plan.path("evaluatorRevision").asText());
+        assertEquals("FRESH",plan.path("sources").get(0).path("freshness").asText());
+        assertEquals(end.minusDays(89).toString(),plan.path("sources").get(0).path("startDate").asText());
+        assertEquals(end.toString(),plan.path("sources").get(0).path("endDate").asText());
+        var launch=J.createObjectNode().put("planId",plan.path("planId").asText()).put("planHash",plan.path("planHash").asText());
+        String key=UUID.randomUUID().toString();var run=body(post(b,route+"/stored-import-runs",launch,csrf,key),201);
+        assertEquals("stored-import-evaluator-v29",run.path("evaluatorRevision").asText());assertEquals(2,run.path("verdictCounts").path("PARTIAL").asInt());
+        assertEquals(1,run.path("verdictCounts").path("NO_DATA").asInt());assertEquals(0,run.path("informative").asInt());assertTrue(run.path("quality").isNull());
+        String detail=route+"/stored-import-runs/"+run.path("runId").asText();
+        var rows=body(get(b,detail+"/rules"),200);var rules=new HashMap<String,JsonNode>();for(var r:rows.path("items"))rules.put(r.path("ruleId").asText(),r);
+        var n=rules.get("N-01");assertEquals("PARTIAL",n.path("verdict").asText());assertFalse(n.path("complete").asBoolean());assertEquals(2,n.path("matchedEvidenceCount").asInt());
+        assertEquals("RETAINED_OWNER_DECLARED_GSC_QUERY_ROWS_90D",n.path("reasonCodes").get(0).asText());
+        assertTrue(n.path("authorizesMetricPass").isBoolean());assertFalse(n.path("authorizesMetricPass").asBoolean());assertEquals(0,n.path("omittedEvidenceCount").asInt());
+        assertEquals("NO_DATA",rules.get("N-07").path("verdict").asText());assertEquals(0,rules.get("N-07").path("evidenceIds").size());
+        var evidence=body(get(b,detail+"/evidence"),200);assertEquals(3,evidence.path("total").asInt());var byId=new HashMap<String,JsonNode>();
+        for(var e:evidence.path("items"))byId.put(e.path("evidenceId").asText(),e);
+        for(int i=0;i<2;i++){var e=byId.get(n.path("evidenceIds").get(i).asText());assertEquals("QUERY",e.path("kind").asText());
+            assertEquals(i==0?1:3,e.path("ordinal").asInt());assertTrue(e.path("analyticsRow").isObject());
+            assertEquals("OWNER_UPLOADED_UNVERIFIED",e.path("sourceTrust").asText());assertEquals(imported.path("importId").asText(),e.path("importId").asText());}
+        var summary=byId.get(rules.get("A-16").path("evidenceIds").get(0).asText());assertEquals("SUMMARY",summary.path("kind").asText());
+        assertFalse(summary.has("analyticsRow"));assertFalse(n.path("evidenceIds").toString().contains(summary.path("evidenceId").asText()));
+        for(JsonNode view:List.of(plan,rows,evidence))assertFalse(view.toString().contains("synthetic-positive-"));
+        assertEquals(run,body(get(b,detail),200));assertEquals(run,body(post(b,route+"/stored-import-runs",launch,csrf,key),201));
+        assertEquals(plan,body(get(b,route+"/stored-import-plans/"+plan.path("planId").asText()),200));
+        // Provision a second synthetic dev identity only inside this disposable test, and perform real loopback authenticated reads/denials.
+        String viewer="stored-analytics-fixture-viewer";
+        var users=(org.springframework.security.provisioning.UserDetailsManager)app.getBean(org.springframework.security.core.userdetails.UserDetailsService.class);
+        if(!users.userExists(viewer))users.createUser(org.springframework.security.core.userdetails.User.withUsername(viewer)
+            .password("{bcrypt}"+new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode(PASSWORD)).roles("VIEWER").build());
+        var jdbc=app.getBean(org.springframework.jdbc.core.JdbcTemplate.class);
+        var tx=new org.springframework.transaction.support.TransactionTemplate(app.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+        tx.executeWithoutResult(t->{jdbc.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,WS.toString());
+            jdbc.update("INSERT INTO s1_member(workspace_id,principal,role) VALUES(?,?,'VIEWER') ON CONFLICT DO NOTHING",WS,viewer);});
+        var reader=client();String viewerCsrf=login(reader,viewer,PASSWORD);
+        assertEquals(run,body(get(reader,detail),200));assertEquals(rows,body(get(reader,detail+"/rules"),200));
+        assertEquals(evidence,body(get(reader,detail+"/evidence"),200));
+        assertEquals(403,post(reader,route+"/gsc-query-import-previews",positive,viewerCsrf,null).statusCode());
+        assertEquals(403,post(reader,route+"/stored-import-plans",request,viewerCsrf,null).statusCode());
+        assertTrue(Set.of(403,404).contains(get(reader,detail,UUID.randomUUID()).statusCode()));
+    }
+    @Test void lawfulIncompatibleDeclarationsAndEmptyInventoryUseExactNoData()throws Exception{
+        var b=client();String csrf=login(b);
+        var project=body(post(b,"/api/v1/projects",J.readTree("""
+            {"name":"S6af synthetic query nonpositive","config":{"siteUrl":"https://example.com/","market":"US","language":"en","device":"DESKTOP","timezone":"UTC","maxPages":100,"maxDepth":4}}
+            """),csrf,null),201);
+        UUID id=UUID.fromString(project.path("id").asText()),cfg=UUID.fromString(project.path("configVersionId").asText());String route="/api/v1/projects/"+id;
+        LocalDate today=LocalDate.now(ZoneId.of("America/Los_Angeles")),end=today.minusDays(2);
+        String row="synthetic-opportunity,1,100,1%,5\n";
+        // Six successful uploads on this isolated project; both existing preview quotas stay below their limits.
+        var q28=upload(b,route,"gsc-query",queryCollection(cfg,end,28,"WEB",true,row),csrf);
+        var run=collectionRun(b,route,csrf,collectionPlan(cfg,q28,"N-01","N-07"),"FRESH_COMPATIBLE_OWNER_DECLARED_QUERY_90D_REQUIRED","NO_DATA");
+        assertEquals(1,run.path("verdictCounts").path("PARTIAL").asInt());
+        for(var input:List.of(queryCollection(cfg,end,90,"WEB",false,row),queryCollection(cfg,end,90,"IMAGE",true,row),
+                queryCollection(cfg,today.minusDays(20),90,"WEB",true,row))){
+            var q=upload(b,route,"gsc-query",input,csrf);collectionRun(b,route,csrf,collectionPlan(cfg,q,"N-01"),"FRESH_COMPATIBLE_OWNER_DECLARED_QUERY_90D_REQUIRED","NO_DATA");
+        }
+        var zero=upload(b,route,"gsc-query",queryCollection(cfg,end,90,"WEB",true,"synthetic-zero,0,0,0%,0\n"),csrf);
+        var noRows=collectionRun(b,route,csrf,collectionPlan(cfg,zero,"N-01"),"NO_RETAINED_POSITIVE_GSC_QUERY_ROWS","NO_DATA");
+        assertEquals(0,body(get(b,route+"/stored-import-runs/"+noRows.path("runId").asText()+"/evidence"),200).path("total").asInt());
+        // A lawful declaration ending today is UNKNOWN if confirmed before Pacific midnight. A confirmation after cutoff is FRESH.
+        var current=upload(b,route,"gsc-query",queryCollection(cfg,today,90,"WEB",true,row),csrf);
+        String actualImport=current.path("createdAt").asText();assertFalse(actualImport.isBlank());
+        boolean cutoffPassed=!Instant.parse(actualImport).isBefore(today.plusDays(1).atStartOfDay(ZoneId.of("America/Los_Angeles")).toInstant());
+        collectionRun(b,route,csrf,collectionPlan(cfg,current,"N-01"),cutoffPassed?"RETAINED_OWNER_DECLARED_GSC_QUERY_ROWS_90D":"FRESH_COMPATIBLE_OWNER_DECLARED_QUERY_90D_REQUIRED",cutoffPassed?"PARTIAL":"NO_DATA");
     }
 }

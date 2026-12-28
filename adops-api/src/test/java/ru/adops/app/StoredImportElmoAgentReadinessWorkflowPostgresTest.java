@@ -109,6 +109,55 @@ class StoredImportElmoAgentReadinessWorkflowPostgresTest {
         var byRule=new HashMap<String,StoredImportRepository.RuleView>();mixedResults.forEach(r->byRule.put(r.ruleId(),r));assertEquals(byRule.get("M-12").evidenceIds().getFirst(),byRule.get("M-76").canonryIssueWitnessGroups().getFirst().pageEvidenceId());assertEquals(1,byRule.get("M-23").browserWitnessGroups().size());
         assertNull(byRule.get("S-12").serpWitnessGroups());assertEquals(1,byRule.get("N-44").serpWitnessGroups().size());for(String rule:List.of("M-X8","M-07","M-65","M-66"))assertNull(byRule.get(rule).serpWitnessGroups());
         for(var old:priorResults){var actual=byRule.get(old.ruleId());assertEquals(old.verdict(),actual.verdict());assertEquals(old.reasonCodes(),actual.reasonCodes());assertEquals(old.matchedEvidenceCount(),actual.matchedEvidenceCount());}
+        // V29 adds no new source family: creation must still decode each actual retained
+        // source using its own prior evaluator, not the outer V29 label. Each isolated
+        // lower-family request uses one valid source and preserves the exact old residual.
+        for(var lower:List.of(
+                request(List.of("N-01","M-76"),c,null,null,null),
+                request(List.of("N-01","N-44"),null,null,serp,null),
+                request(List.of("N-01","S-12"),null,null,serp,null),
+                request(List.of("N-01","M-X8"),null,null,null,delivery),
+                harRequest(List.of("N-01","M-07"),null,null,null,null,har),
+                trafficRequest(List.of("N-01","M-65"),null,null,null,null,null,traffic),
+                readinessRequest(List.of("N-01","M-66"),null,null,null,null,null,null,saved))){
+            var selected=service.create(ws,p,OWNER,lower);
+            assertEquals(StoredImportEvaluator.REVISION_V29,selected.evaluatorRevision());
+            assertEquals(Set.of("N-01",lower.path("ruleIds").get(1).asText()),new HashSet<>(selected.supportedRuleIds()));
+            assertEquals(1,selected.sources().size());
+            var selectedSource=json.valueToTree(selected).path("sources").get(0);
+            assertEquals(lower.path("sourceImports").get(0).path("source").asText(),selectedSource.path("source").asText());
+            assertEquals(lower.path("sourceImports").get(0).path("importId").asText(),selectedSource.path("importId").asText());
+        }
+        // Positive actual owner-upload 90-day query source alongside an independently
+        // retained V17 HAR witness and the prior A16 summary; no source is stripped
+        // from the old residual except the pre-existing V17 family projection.
+        var queryRepo=new GscQueryImportRepository(db,json,tm);
+        var end=LocalDate.now(ZoneId.of("America/Los_Angeles")).minusDays(2);
+        var queryMeta=new ru.adops.app.connector.gsc.GscQueryCsvParser.Metadata(
+            ORIGIN+"/",end.minusDays(89),end,ru.adops.app.connector.gsc.SearchConsoleConnector.SearchType.WEB,
+            ru.adops.app.connector.gsc.SearchConsoleConnector.Scope.OVERALL,true,null,null,true,
+            ru.adops.app.connector.gsc.GscQueryCsvParser.CsvLocale.EN,ru.adops.app.connector.gsc.GscQueryCsvParser.Delimiter.COMMA,
+            ru.adops.app.connector.gsc.GscQueryCsvParser.Decimal.DOT,ru.adops.app.connector.gsc.GscQueryCsvParser.CtrFormat.PERCENT_SUFFIX,
+            new ru.adops.app.connector.gsc.GscQueryCsvParser.Mapping(0,1,2,3,4));
+        var queryReceipt=new ru.adops.app.connector.gsc.GscQueryCsvParser(
+            new ru.adops.app.connector.gsc.GscQueryCsvParser.Binding(ws,p,cfg,"example.com"),Clock.systemUTC())
+            .parse(UUID.randomUUID(),queryMeta,"Queries,Clicks,Impressions,CTR,Position\nsynthetic-v29-query,0,2,0%,25\n".getBytes(StandardCharsets.UTF_8));
+        var queryPreview=queryRepo.preview(ws,p,OWNER,cfg,"example.com",queryReceipt);
+        UUID query=queryRepo.confirm(ws,p,OWNER,queryPreview.previewId(),queryPreview.previewHash(),key()).importId();
+        var v29Request=harRequest(List.of("N-01","M-07","A-16"),null,null,null,null,har);
+        v29Request.withArray("sourceImports").addObject().put("source","GSC_QUERY_CSV").put("importId",query.toString());
+        var v29Plan=service.create(ws,p,OWNER,v29Request);assertEquals(StoredImportEvaluator.REVISION_V29,v29Plan.evaluatorRevision());
+        var v29Run=service.launch(ws,p,OWNER,key(),launch(v29Plan));assertEquals(3,v29Run.verdictCounts().get("PARTIAL").intValue());
+        var v29Rules=new HashMap<String,StoredImportRepository.RuleView>();service.rules(ws,p,VIEWER,v29Run.runId()).items().forEach(r->v29Rules.put(r.ruleId(),r));
+        var v29Evidence=service.evidence(ws,p,VIEWER,v29Run.runId()).items();
+        assertEquals(4,v29Evidence.size());assertEquals(normalizeLinks(byRule.get("M-07"),mixedRows),normalizeLinks(v29Rules.get("M-07"),v29Evidence));
+        var n01=v29Rules.get("N-01");assertEquals(List.of("RETAINED_OWNER_DECLARED_GSC_QUERY_ROWS_90D"),n01.reasonCodes());
+        assertEquals(Boolean.FALSE,n01.authorizesMetricPass());assertEquals(1,n01.matchedEvidenceCount());assertEquals(0,n01.omittedEvidenceCount());
+        var queryRow=v29Evidence.stream().filter(e->n01.evidenceIds().contains(e.evidenceId())).findFirst().orElseThrow();
+        assertEquals("QUERY",queryRow.kind());assertEquals(query,queryRow.importId());assertEquals(1,queryRow.ordinal().intValue());
+        var a16=v29Rules.get("A-16");assertEquals(1,a16.evidenceIds().size());
+        assertEquals("SUMMARY",v29Evidence.stream().filter(e->a16.evidenceIds().contains(e.evidenceId())).findFirst().orElseThrow().kind());
+        assertFalse(a16.evidenceIds().contains(queryRow.evidenceId()));
         var missing=service.create(ws,p,OWNER,readinessRequest(List.of("M-66","M-65"),null,null,null,null,null,traffic,null));var missingRun=service.launch(ws,p,OWNER,key(),launch(missing));
         var noSource=service.rules(ws,p,VIEWER,missingRun.runId()).items().stream().filter(r->r.ruleId().equals("M-66")).findFirst().orElseThrow();assertNoData(noSource,"FRESH_COMPATIBLE_ELMO_AGENT_READINESS_REQUIRED");
         for(var entry:Map.of(stale,"FRESH_COMPATIBLE_ELMO_AGENT_READINESS_REQUIRED",pass,"NO_RETAINED_ELMO_AGENT_READINESS_PAGE",unchecked,"NO_RETAINED_ELMO_AGENT_READINESS_PAGE").entrySet()){

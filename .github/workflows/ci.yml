@@ -469,6 +469,10 @@ jobs:
         env:
           ADOPS_ELMO_PRICING_LINK_STORED_EVAL_UI_SMOKE: fixture
         run: python scripts/browser_smoke_s6ae_elmo_homepage_pricing_link.py
+      - name: S6af retained GSC query collection through local API (synthetic fixture only)
+        env:
+          ADOPS_GSC_QUERY_COLLECTION_UI_SMOKE: fixture
+        run: python scripts/browser_smoke_s6af_retained_gsc_query_collection.py
       - name: S5e guided stored rule preset through local UI (synthetic fixture only)
         env:
           ADOPS_STORED_RULE_PRESET_UI_SMOKE: fixture

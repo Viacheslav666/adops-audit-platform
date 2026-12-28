@@ -7,7 +7,7 @@ import type {ImportRun,Receipt} from './crawlseo';
 import type {ImportRun as CanonryImport,Receipt as CanonryReceipt} from './canonry';
 import type {ImportRun as OpenSeoImport,Receipt as OpenSeoReceipt,SourceEvidence as OpenSeoEvidence} from './openseo';
 import type {ImportRun as ElmoImport,Receipt as ElmoReceipt} from './elmo';
-import type {StoredPlan,StoredRun,StoredRule,StoredEvidence,ProviderSourceSnapshot} from './storedImport';
+import {queryCollectionPositive,queryCollectionUnavailable,queryCollectionMissingFor,type QuerySourceSnapshot,type StoredPlan,type StoredRun,type StoredRule,type StoredEvidence,type ProviderSourceSnapshot} from './storedImport';
 import {SCHEMA,ADAPTER,SOURCE,SOURCE_VERSION,REVISION,BINDING,CATALOG,importSummaryOf,parseReceipt,parseImport as parseDeliveryImport,verifiedReceipt,bindingSha,declarationSha,normalizedSha,originSha,type MaskedFile,type Receipt as DeliveryReceipt} from './lighthouseDelivery';
 import * as HAR from './harImageResponse';
 import * as TRAFFIC from './canonryTrafficEvents';
@@ -599,5 +599,21 @@ describe('UI9 actual saved GEO scoped detail, masked index and no independent au
   const variants:[DashboardLive|null,ImportRun|null,CanonryImport|null,OpenSeoImport|null,ElmoImport|null][]=[[live,null,null,null,null],[null,null,canonry,null,null],[null,null,null,openseo,elmo],[liveFamilies('live-http-audit-v3'),null,null,null,null],[liveFamilies('live-http-audit-v4'),null,null,null,null],[liveFamilies('live-http-audit-v5'),null,null,null,null],[liveFamilies('live-http-audit-v6'),provider,canonry,openseo,elmo]];
   for(const [l,pr,ca,op,el] of variants){const fetch=mockEndpoints(oldEndpoints(l,true)),snap=await loadDashboard(w,p,geoCatalog,l?r:null,pr?i:null,signal,ca?canonryId:null,op?openId:null,el?elmoId:null,null,null,null);expect(selectedGeo(snap)).toBeNull();expect(snap).not.toHaveProperty('geo');expect(exportDashboard(snap)).toBe(exportDashboard(assembleDashboard(p,geoCatalog,l,pr,snap.assembledAt,ca,op,el)));expect(fetch.mock.calls.some(x=>String(x[0]).includes('geo-samples'))).toBe(false)}
   const f=oldStored(),fetch=mockEndpoints(storedEndpoints(f)),snap=await loadDashboard(w,p,geoCatalog,null,null,signal,null,null,null,storedRunId,null,null);expect(snap.schemaVersion).toBe('adops-dashboard-v8');expect(snap).not.toHaveProperty('geo');expect(exportDashboard(snap)).toBe(JSON.stringify(snap,null,2));expect(fetch.mock.calls).toHaveLength(4)
+ })
+});
+
+describe('UI8 V070 masked N01 stored projection without new provider/import reads',()=>{
+ it('partial query collection frozen source, row and coverage are not repurposed as current rank, raw analytics or quality',async()=>{
+  const catalog=storedCatalog.map((r,i)=>i===storedCatalog.length-1?{...r,id:'N-01',title:'Synthetic N01'}:r);
+  const source:QuerySourceSnapshot={source:'GSC_QUERY_CSV',importId:storedImportId,configVersionId:cv,sourceVersion:'owner-upload-v1',normalizerRevision:'gsc-query-csv-v1',bindingRevision:h,normalizedSha256:b,importedAt,observationAt:'2026-12-23T08:00:00Z',ageBasis:'OWNER_DECLARED_REPORT_END',freshness:'FRESH',sourceTrust:'OWNER_UPLOADED_UNVERIFIED',propertySha256:'c'.repeat(64),expectedDomain:'example.com',searchType:'WEB',scope:'OVERALL',startDate:'2026-09-24',endDate:'2026-12-22',ownerDeclaredFinal:true,propertyKind:'DOMAIN',country:'USA',device:'DESKTOP',attribution:'PROPERTY_LEVEL_ONLY'};
+  const plan:StoredPlan={planId:storedPlanId,planHash:h,projectId:p,configVersionId:cv,catalogVersionId:CATALOG,createdAt:planAt,expiresAt:expiry,mode:'STORED_IMPORT_ONLY',ruleIds:['N-01'],supportedRuleIds:['N-01'],unsupportedRuleIds:[],sources:[source],maxAgeDays:30,importantUrlSha256:[],evaluatorRevision:'stored-import-evaluator-v29'};
+  const ev:StoredEvidence={evidenceId:storedEvidenceId(1),source:'GSC_QUERY_CSV',importId:storedImportId,normalizedSha256:b,kind:'QUERY',ordinal:5,sourceTrust:'OWNER_UPLOADED_UNVERIFIED',analyticsRow:{ordinal:5,querySha256:'d'.repeat(64),clicks:null,impressions:1,ctr:null,position:null,n07Candidate:false,zeroEncoded:[]}};
+  const row:StoredRule={...ruleResult('N-01','COMPLETED','PARTIAL',queryCollectionPositive,[ev.evidenceId],queryCollectionMissingFor(queryCollectionPositive)),authorizesMetricPass:false};
+  const f={plan,run:storedRun(plan,[row]),rules:[row],evidence:[ev]},fetch=mockEndpoints(storedEndpoints(f)),snap=await loadDashboard(w,p,catalog,null,null,signal,null,null,null,storedRunId),st=selectedStored(snap)!;
+  expect(snap.schemaVersion).toBe('adops-dashboard-v8');expect(st.plan.evaluatorRevision).toBe('stored-import-evaluator-v29');expect(st.rules[0]?.authorizesMetricPass).toBe(false);expect(st.plan.sources[0]?.sourceTrust).toBe('OWNER_UPLOADED_UNVERIFIED');expect(st.evidence).toEqual([{evidenceId:ev.evidenceId,source:ev.source,importId:ev.importId,normalizedSha256:b,kind:'QUERY',ordinal:5,sourceTrust:'OWNER_UPLOADED_UNVERIFIED'}]);expect(st.run.coverage.value).toBe(0);expect(st.run.quality).toBeNull();
+  const out=exportDashboard(snap);for(const hidden of ['analyticsRow','querySha256','propertySha256','impressions','expectedDomain','position','d'.repeat(64),'c'.repeat(64)])expect(out).not.toContain(hidden);
+  expect(new Set(fetch.mock.calls.map(x=>x[0]))).toEqual(new Set(Object.keys(storedEndpoints(f))));
+  const unavailable:StoredRule={...ruleResult('N-01','COMPLETED','NO_DATA',queryCollectionUnavailable,[],queryCollectionMissingFor(queryCollectionUnavailable)),authorizesMetricPass:false},unknownPlan:StoredPlan={...plan,sources:[{...source,startDate:'2026-09-25',endDate:'2026-12-23',observationAt:null,ageBasis:'UNKNOWN',freshness:'UNKNOWN'}]},unknown={plan:unknownPlan,run:storedRun(unknownPlan,[unavailable]),rules:[unavailable],evidence:[]};
+  mockEndpoints(storedEndpoints(unknown));const no=selectedStored(await loadDashboard(w,p,catalog,null,null,signal,null,null,null,storedRunId))!;expect(no.rules[0]?.verdict).toBe('NO_DATA');expect(no.evidence).toEqual([]);expect(no.run.quality).toBeNull();
  })
 });

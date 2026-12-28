@@ -1,5 +1,5 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {parsePlan,parseRun,parseRule,parseEvidence,validateSnapshot,planRequest,parseImportantHashes,createPlan,startStored,loadStored,listStored,savePending,readPending,definiteNoStoredRun,type StoredPlan,type StoredRun,type StoredRule,type StoredEvidence,type ProviderSourceSnapshot,type ManualSourceSnapshot,type QuerySourceSnapshot,type Ga4SourceSnapshot,evaluatorV1,evaluatorV2,evaluatorV3,evaluatorV4,evaluatorForPlan,providerCandidateRules,supportedFor} from './storedImport';
+import {parsePlan,parseRun,parseRule,parseEvidence,parseEvidenceForPlan,validateSnapshot,planRequest,parseImportantHashes,createPlan,startStored,loadStored,listStored,savePending,readPending,recoverPending,definiteNoStoredRun,type StoredPlan,type StoredRun,type StoredRule,type StoredEvidence,type ProviderSourceSnapshot,type ManualSourceSnapshot,type QuerySourceSnapshot,type Ga4SourceSnapshot,evaluatorV1,evaluatorV2,evaluatorV3,evaluatorV4,evaluatorV28,evaluatorV29,evaluatorForPlan,effectivePreQueryCollectionRevision,queryCollectionPositive,queryCollectionUnavailable,queryCollectionNoRows,queryCollectionMissingFor,providerCandidateRules,supportedFor} from './storedImport';
 const w='10000000-0000-0000-0000-000000000001',p='20000000-0000-0000-0000-000000000001',cv='30000000-0000-0000-0000-000000000001',planId='40000000-0000-0000-0000-000000000001',runId='50000000-0000-0000-0000-000000000001',open='60000000-0000-0000-0000-000000000001',crawl='70000000-0000-0000-0000-000000000001',e1='80000000-0000-0000-0000-000000000001',e2='90000000-0000-0000-0000-000000000001',sha='a'.repeat(64),created='2026-12-23T13:00:00Z',signal=new AbortController().signal;
 const known=['M-05','M-06','M-01','A-16',...Array.from({length:180},(_,i)=>'X-'+i)],rules=['M-05','M-06','M-01'];
 const req=planRequest(cv,rules,[{source:'OPENSEO',importId:open},{source:'CRAWLSEO',importId:crawl}],7,[sha],known);
@@ -94,4 +94,95 @@ describe('S6d stored provider candidates v4 without promoting manual sources or 
   expect(validateSnapshot(noRun,pr,[absent],[])).toMatchObject({rules:[absent]});
   expect(()=>validateSnapshot(noRun,pr,[{...absent,missingSources:row.missingSources}],[])).toThrow();
  });
+});
+
+const knownV29=[...knownV3,'N-01','N-26'];
+const query90:QuerySourceSnapshot={...querySource,startDate:'2026-09-24',endDate:'2026-12-22'};
+const query29Plan=(sources:StoredPlan['sources']=[query90],ids=['N-01']):StoredPlan=>({...manualPlan,evaluatorRevision:evaluatorV29,ruleIds:ids,supportedRuleIds:ids,unsupportedRuleIds:[],sources});
+const query29Run=(pr:StoredPlan,rs:StoredRule[]):StoredRun=>({...oneRun,evaluatorRevision:pr.evaluatorRevision,configVersionId:pr.configVersionId,catalogVersionId:pr.catalogVersionId,createdAt:pr.createdAt,finishedAt:pr.createdAt,selected:rs.length,executionCounts:{COMPLETED:rs.filter(r=>r.status==='COMPLETED').length,SKIPPED:rs.filter(r=>r.status==='SKIPPED').length},verdictCounts:{PARTIAL:rs.filter(r=>r.verdict==='PARTIAL').length,NO_DATA:rs.filter(r=>r.verdict==='NO_DATA').length,FAIL:rs.filter(r=>r.verdict==='FAIL').length},coverage:{numerator:0,denominator:rs.length,value:0}});
+const query29Evidence=(ordinal:number,impressions:number=1,position:number|null=100):StoredEvidence=>({...qRow,evidenceId:'f0000000-0000-0000-0000-'+ordinal.toString(16).padStart(12,'0'),ordinal,analyticsRow:{ordinal,querySha256:ordinal.toString(16).padStart(64,'0'),clicks:null,impressions,ctr:null,position,n07Candidate:position!==null&&position>=4&&position<=20,zeroEncoded:[]}});
+const query29Rule=(reason:string,ev:StoredEvidence[]=[],matched=ev.length):StoredRule=>({ruleId:'N-01',status:'COMPLETED',verdict:matched?'PARTIAL':'NO_DATA',complete:false,reasonCodes:[reason],missingSources:queryCollectionMissingFor(reason),evidenceIds:ev.map(e=>e.evidenceId),matchedEvidenceCount:matched,omittedEvidenceCount:Math.max(0,matched-100),authorizesMetricPass:false});
+const n07Unavailable:StoredRule={ruleId:'N-07',status:'COMPLETED',verdict:'NO_DATA',complete:false,reasonCodes:['SOURCE_MISSING_OR_STALE'],missingSources:['COMPARABLE_PERIODS','CURRENT_RANK','FRESH_COMPATIBLE_IMPORT','PEER_CTR','QUERY_PAGE_REPORT','VERIFIED_GSC'],evidenceIds:[],matchedEvidenceCount:0,omittedEvidenceCount:0};
+describe('V070 N01 exact owner-declared 90-full-day query row collection, structural proof only',()=>{
+ it('explicit N01-only source and V29 dispatch; old source/list revisions and source admission unchanged',()=>{
+  const selected={source:'GSC_QUERY_CSV' as const,importId:queryId},m={source:'ELMO_AUDIT_MANIFEST_OWNER' as const,importId:currentRef},request=planRequest(cv,['N-01'],[selected],7,[],knownV29);
+  expect(evaluatorForPlan([selected],['N-01'])).toBe(evaluatorV29);
+  expect(effectivePreQueryCollectionRevision([selected],['N-01'])).toBe(evaluatorV3);
+  expect(evaluatorForPlan([selected],['N-07'])).toBe(evaluatorV3);
+  expect(parsePlan(query29Plan(),p,knownV29,request,'example.com')).toEqual(query29Plan());
+  expect(evaluatorForPlan([m],['N-01','N-26'])).toBe(evaluatorV29);
+  expect(effectivePreQueryCollectionRevision([m],['N-01','N-26'])).toBe(evaluatorV28);
+  for(const sources of [[],[m],[selected,m],[selected,{...selected,importId:open}]])expect(()=>planRequest(cv,['N-01'],sources,7,[],knownV29)).toThrow();
+  expect(planRequest(cv,['N-01','N-26'],[m],7,[],knownV29).sourceImports).toEqual([m]);
+  expect(()=>planRequest(cv,['N-01','N-26'],[selected,m],7,[],knownV29)).toThrow();
+  expect(planRequest(cv,['N-01','N-26','A-16'],[selected,m],7,[],knownV29).sourceImports).toEqual([selected,m]);
+  expect(planRequest(cv,['N-01','A-16'],[selected],7,[],knownV29).sourceImports).toEqual([selected]);
+  expect(()=>parsePlan({...query29Plan(),evaluatorRevision:'stored-import-evaluator-v30'},p,knownV29)).toThrow();
+  expect(()=>parsePlan(query29Plan([query90],['N-07']),p,knownV29)).toThrow();
+ });
+ it('positive impressions independent of N07 threshold and position; exact bounded count, ordinal and masked shape',()=>{
+  const pr=query29Plan(),evidence=[query29Evidence(1,1,null),query29Evidence(3,2,100),query29Evidence(6,1,7)],row=query29Rule(queryCollectionPositive,evidence),r=query29Run(pr,[row]);
+  expect(parseRun(r,p,pr)).toEqual(r);expect(parseRule(row,knownV29,evaluatorV29)).toEqual(row);
+  expect(evidence.map(e=>parseEvidenceForPlan(e,pr))).toEqual(evidence);
+  expect(()=>parseEvidence(evidence[0])).toThrow();
+  expect(validateSnapshot(r,pr,[row],evidence)).toEqual({run:r,plan:pr,rules:[row],evidence});
+  const first100=Array.from({length:100},(_,i)=>query29Evidence(2*i+1)),capped=query29Rule(queryCollectionPositive,first100,120);
+  expect(capped.omittedEvidenceCount).toBe(20);expect(validateSnapshot(query29Run(pr,[capped]),pr,[capped],first100).evidence).toHaveLength(100);
+  const impossibleTail=Array.from({length:100},(_,i)=>query29Evidence(901+i)),badTail=query29Rule(queryCollectionPositive,impossibleTail,101);
+  expect(()=>validateSnapshot(query29Run(pr,[badTail]),pr,[badTail],impossibleTail)).toThrow();
+  for(const bad of [{...row,verdict:'PASS'},{...row,authorizesMetricPass:true},{...row,complete:true},{...row,matchedEvidenceCount:1001},{...row,matchedEvidenceCount:4},{...row,omittedEvidenceCount:1},{...row,missingSources:[...row.missingSources].reverse()},{...row,reasonCodes:[queryCollectionNoRows]},{...row,evidenceIds:[row.evidenceIds[0],row.evidenceIds[0],row.evidenceIds[2]]},{...row,extra:'raw'}])expect(()=>parseRule(bad,knownV29,evaluatorV29)).toThrow();
+  const first=evidence[0]!,firstRow=first.analyticsRow as NonNullable<StoredEvidence['analyticsRow']>;
+  for(const bad of [{...first,normalizedSha256:'c'.repeat(64)},{...first,importId:open},{...first,sourceTrust:'VERIFIED'},{...first,kind:'SUMMARY',ordinal:null},{...first,analyticsRow:{...firstRow,ordinal:9}},{...first,analyticsRow:{...firstRow,impressions:null,zeroEncoded:['IMPRESSIONS']}},{...first,analyticsRow:{...firstRow,n07Candidate:true}},{...first,analyticsRow:{...firstRow,query:'synthetic private raw'}},{...first,analyticsRow:{...firstRow,querySha256:(evidence[1]!.analyticsRow as {querySha256:string}).querySha256}}])expect(()=>validateSnapshot(r,pr,[row],[bad as StoredEvidence,...evidence.slice(1)])).toThrow();
+  expect(()=>validateSnapshot(r,pr,[{...row,evidenceIds:[...row.evidenceIds].reverse()}],evidence)).toThrow();
+  expect(()=>validateSnapshot(r,pr,[row],[...evidence,query29Evidence(8)])).toThrow();
+  expect(()=>validateSnapshot(r,pr,[row],evidence.slice(1))).toThrow();
+ });
+ it('zero eligible row shape and frozen compatibility: lawful incomplete current PT, UNKNOWN persists, stale, short, false, non-WEB; malformed metadata rejected',()=>{
+  const pr=query29Plan(),row=query29Rule(queryCollectionNoRows);
+  expect(validateSnapshot(query29Run(pr,[row]),pr,[row],[]).rules).toEqual([row]);
+  const unknown:QuerySourceSnapshot={...query90,startDate:'2026-09-25',endDate:'2026-12-23',observationAt:null,ageBasis:'UNKNOWN',freshness:'UNKNOWN'};
+  const stale:QuerySourceSnapshot={...query90,startDate:'2026-08-04',endDate:'2026-11-01',observationAt:'2026-11-02T08:00:00Z',freshness:'STALE'};
+  for(const s of [querySource,{...query90,ownerDeclaredFinal:false},...(['IMAGE','VIDEO','NEWS'].map(searchType=>({...query90,searchType}))),unknown,stale]){
+   const plan=parsePlan(query29Plan([s]),p,knownV29),no=query29Rule(queryCollectionUnavailable),positive=query29Rule(queryCollectionPositive,[query29Evidence(1)]);
+   expect(validateSnapshot(query29Run(plan,[no]),plan,[no],[]).rules).toEqual([no]);
+   expect(()=>validateSnapshot(query29Run(plan,[row]),plan,[row],[])).toThrow();expect(()=>validateSnapshot(query29Run(plan,[positive]),plan,[positive],[query29Evidence(1)])).toThrow()
+  }
+  const late={...query29Plan([unknown]),createdAt:'2026-12-24T09:00:00Z',expiresAt:'2026-12-24T09:15:00Z'},no=query29Rule(queryCollectionUnavailable);
+  expect(validateSnapshot(query29Run(late,[no]),parsePlan(late,p,knownV29),[no],[]).rules).toEqual([no]);
+  const laterConfirmation:QuerySourceSnapshot={...unknown,importedAt:'2026-12-24T08:01:00Z',observationAt:'2026-12-24T08:00:00Z',ageBasis:'OWNER_DECLARED_REPORT_END',freshness:'FRESH'},lateConfirmed={...late,sources:[laterConfirmation]},positive=query29Rule(queryCollectionPositive,[query29Evidence(1)]);
+  expect(validateSnapshot(query29Run(lateConfirmed,[positive]),parsePlan(lateConfirmed,p,knownV29),[positive],[query29Evidence(1)]).rules).toEqual([positive]);
+  const boundary={...query29Plan(),createdAt:'2026-12-30T08:00:00Z',expiresAt:'2026-12-30T08:15:00Z'};
+  expect(validateSnapshot(query29Run(boundary,[positive]),parsePlan(boundary,p,knownV29),[positive],[query29Evidence(1)]).rules).toEqual([positive]);
+  const afterBoundary={...boundary,createdAt:'2026-12-30T08:00:00.000001Z',expiresAt:'2026-12-30T08:15:00.000001Z',sources:[{...query90,freshness:'STALE' as const}]};
+  expect(validateSnapshot(query29Run(afterBoundary,[no]),parsePlan(afterBoundary,p,knownV29),[no],[]).rules).toEqual([no]);
+  expect(()=>parsePlan({...afterBoundary,sources:[query90]},p,knownV29)).toThrow();
+  for(const s of [{...query90,observationAt:'2026-12-23T08:00:00.000001Z'},{...query90,startDate:'2026-09-23'},{...unknown,endDate:'2026-12-24',startDate:'2026-09-26'},{...query90,ownerDeclaredFinal:null},{...query90,scope:'GENERATIVE_AI'},{...query90,searchType:'DISCOVER'},{...query90,observationAt:'2026-12-23T00:00:00Z'},{...query90,sourceTrust:'VERIFIED'},{...query90,normalizedSha256:'bad'}])expect(()=>parsePlan({...pr,sources:[s]},p,knownV29)).toThrow();
+ });
+ it('N01 and N07 90/28 day source windows disjoint, A16 retains distinct summary evidence; wrong role/ref is rejected',()=>{
+  const ev=query29Evidence(1),pos=query29Rule(queryCollectionPositive,[ev]),mixed90=query29Plan([query90],['N-01','N-07']);expect(validateSnapshot(query29Run(mixed90,[pos,n07Unavailable]),parsePlan(mixed90,p,knownV29),[pos,n07Unavailable],[ev]).rules).toEqual([pos,n07Unavailable]);
+  const mixed28=query29Plan([querySource],['N-01','N-07']),none=query29Rule(queryCollectionUnavailable);expect(validateSnapshot(query29Run(mixed28,[none,qRule]),parsePlan(mixed28,p,knownV29),[none,qRule],[qRow]).rules).toEqual([none,qRule]);
+  expect(()=>parseEvidenceForPlan(ev,mixed28)).toThrow();expect(()=>validateSnapshot(query29Run(mixed28,[pos,qRule]),mixed28,[pos,qRule],[ev,qRow])).toThrow();
+  expect(()=>validateSnapshot(query29Run(mixed90,[pos,qRule]),mixed90,[pos,qRule],[ev])).toThrow();
+  const {analyticsRow:_,...qmeta}=qRow,meta:StoredEvidence={...qmeta,evidenceId:e1,kind:'SUMMARY',ordinal:null},a16:StoredRule={...partial,ruleId:'A-16',reasonCodes:['OWNER_DECLARED_REPORT_FRESH'],evidenceIds:[e1]};
+  const a16Plan=query29Plan([query90],['N-01','A-16']);expect(validateSnapshot(query29Run(a16Plan,[pos,a16]),parsePlan(a16Plan,p,knownV29),[pos,a16],[ev,meta]).rules).toEqual([pos,a16]);
+  expect(()=>validateSnapshot(query29Run(a16Plan,[pos,a16]),a16Plan,[pos,{...a16,evidenceIds:[ev.evidenceId]}],[ev])).toThrow();
+  expect(()=>validateSnapshot(query29Run(a16Plan,[pos,a16]),a16Plan,[{...pos,evidenceIds:[meta.evidenceId]},a16],[meta])).toThrow();
+  const absent=query29Plan([plan.sources[0]!],['N-01','A-16']),missing=query29Rule(queryCollectionUnavailable),old:StoredRule={ruleId:'A-16',status:'COMPLETED',verdict:'NO_DATA',complete:false,reasonCodes:['SOURCE_MISSING_OR_STALE'],missingSources:['GSC'],evidenceIds:[],matchedEvidenceCount:0,omittedEvidenceCount:0};expect(validateSnapshot(query29Run(absent,[missing,old]),parsePlan(absent,p,knownV29),[missing,old],[]).rules).toEqual([missing,old]);
+ });
+ it('archived V1–V28 N01 strict unsupported shape; 90-day data never upgrades frozen V3 selected rules',()=>{
+  const archived:StoredRule={ruleId:'N-01',status:'SKIPPED',verdict:'NO_DATA',complete:false,reasonCodes:['RULE_UNSUPPORTED'],missingSources:[],evidenceIds:[],matchedEvidenceCount:0,omittedEvidenceCount:0};
+  for(let i=1;i<=28;i++){const revision=('stored-import-evaluator-v'+i) as NonNullable<StoredPlan['evaluatorRevision']>;const args=[archived,knownV29,revision,undefined,evaluatorV3] as const;expect(parseRule(...args)).toEqual(archived);expect(()=>parseRule(query29Rule(queryCollectionNoRows),knownV29,revision,undefined,evaluatorV3)).toThrow()}
+  const frozen:StoredPlan={...query29Plan([querySource],['N-01','N-07']),evaluatorRevision:evaluatorV3,supportedRuleIds:['N-07'],unsupportedRuleIds:['N-01']};
+  expect(validateSnapshot(query29Run(frozen,[archived,qRule]),parsePlan(frozen,p,knownV29),[archived,qRule],[qRow]).rules).toEqual([archived,qRule]);
+ });
+ it('same-origin reads, masked detail and reference-only replay after reload; no raw or persisted source snapshot',async()=>{
+  const pr=query29Plan(),ev=[query29Evidence(1)],rows=[query29Rule(queryCollectionPositive,ev)],r=query29Run(pr,rows),b='/api/v1/projects/'+p,path=b+'/stored-import-runs/'+runId,f=vi.fn().mockImplementation((url:string)=>Promise.resolve(json(url===path?r:url===b+'/stored-import-plans/'+planId?pr:url===path+'/rules'?{items:rows,total:1}:url===path+'/evidence'?{items:ev,total:1}:null)));vi.stubGlobal('fetch',f);
+  expect(await loadStored(w,p,runId,knownV29,signal)).toEqual({run:r,plan:pr,rules:rows,evidence:ev});
+  expect(new Set(f.mock.calls.map(x=>x[0]))).toEqual(new Set([path,b+'/stored-import-plans/'+planId,path+'/rules',path+'/evidence']));
+  expect(f.mock.calls.every(args=>args[1].method===undefined||args[1].method==='GET')).toBe(true);
+  const ss=storage(),key='synthetic-key-012345';
+  expect(savePending(ss,w,p,'owner',knownV29,pr,key)).toEqual({plan:pr,key});
+  expect(ss.getItem('adops:s6a:stored:owner:'+w+':'+p)).toBe(JSON.stringify({planId,planHash:sha,key}));
+  expect(await recoverPending(ss,w,p,'owner',knownV29,signal)).toEqual({plan:pr,key});
+ })
 });
