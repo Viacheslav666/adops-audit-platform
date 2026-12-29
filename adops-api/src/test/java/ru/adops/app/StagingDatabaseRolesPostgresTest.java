@@ -30,10 +30,10 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 /** Actual dedicated local PG roles, exact staging infra scripts, no external OIDC. */
 class StagingDatabaseRolesPostgresTest {
     private static PostgreSQLContainer<?> pg;
-    private static JdbcTemplate admin,runtime,owner;private static PGSimpleDataSource migratorSource,runtimeSource;
+    static JdbcTemplate admin,runtime,owner;static PGSimpleDataSource migratorSource,runtimeSource;
     private static TransactionTemplate tx;private static String stageUrl;private static Path scripts;
-    private static final String PASSWORD="fixture-only-test-password",HASH="a".repeat(64),ISSUER="https://issuer.example.com/",SUB="Case-Sensitive-Ё-user";
-    private static UUID ws1=UUID.randomUUID(),ws2=UUID.randomUUID(),oldWs=UUID.randomUUID(),oldProject=UUID.randomUUID();private static String principal,oldActor,oldKey;private static StoredImportRepository.Plan oldPlan;private static StoredImportRepository.Run oldRun;private static GscPageImportRepository.Preview oldPagePreview;private static GscPageImportRepository.Import oldPageImport;private static String oldPageKey;private static GscQueryImportRepository.Preview oldQueryPreview;private static GscQueryImportRepository.Import oldQueryImport;private static String oldQueryKey;private static StoredImportRepository.Plan oldV2Plan;private static StoredImportRepository.Run oldV2Run;private static String oldV2Key;private static StoredImportRepository.Plan oldV3Plan;private static StoredImportRepository.Run oldV3Run;private static String oldV3Key;private static UUID archivedV11Plan=UUID.randomUUID(),archivedV11Run=UUID.randomUUID();private static String archivedV11Hash,archivedV11Key=UUID.randomUUID().toString();private static UUID archivedV12Plan=UUID.randomUUID(),archivedV12Run=UUID.randomUUID();private static String archivedV12Hash,archivedV12Key=UUID.randomUUID().toString();private static UUID archivedV13Project=UUID.randomUUID(),archivedV13Config=UUID.randomUUID(),archivedV13Plan=UUID.randomUUID(),archivedV13Run=UUID.randomUUID();private static String archivedV13Hash,archivedV13Key=UUID.randomUUID().toString();
+    static final String PASSWORD="fixture-only-test-password",HASH="a".repeat(64),ISSUER="https://issuer.example.com/",SUB="Case-Sensitive-Ё-user";
+    static UUID ws1=UUID.randomUUID(),ws2=UUID.randomUUID(),oldWs=UUID.randomUUID(),oldProject=UUID.randomUUID();static String principal,oldActor,oldKey;private static StoredImportRepository.Plan oldPlan;private static StoredImportRepository.Run oldRun;private static GscPageImportRepository.Preview oldPagePreview;private static GscPageImportRepository.Import oldPageImport;private static String oldPageKey;private static GscQueryImportRepository.Preview oldQueryPreview;private static GscQueryImportRepository.Import oldQueryImport;private static String oldQueryKey;private static StoredImportRepository.Plan oldV2Plan;private static StoredImportRepository.Run oldV2Run;private static String oldV2Key;private static StoredImportRepository.Plan oldV3Plan;private static StoredImportRepository.Run oldV3Run;private static String oldV3Key;private static UUID archivedV11Plan=UUID.randomUUID(),archivedV11Run=UUID.randomUUID();private static String archivedV11Hash,archivedV11Key=UUID.randomUUID().toString();private static UUID archivedV12Plan=UUID.randomUUID(),archivedV12Run=UUID.randomUUID();private static String archivedV12Hash,archivedV12Key=UUID.randomUUID().toString();private static UUID archivedV13Project=UUID.randomUUID(),archivedV13Config=UUID.randomUUID(),archivedV13Plan=UUID.randomUUID(),archivedV13Run=UUID.randomUUID();private static String archivedV13Hash,archivedV13Key=UUID.randomUUID().toString();
     private static UUID archivedV14Plan=UUID.randomUUID(),archivedV14Run=UUID.randomUUID();private static String archivedV14Hash,archivedV14Key=UUID.randomUUID().toString();
     private static UUID archivedV15Plan=UUID.randomUUID(),archivedV15Run=UUID.randomUUID();private static String archivedV15Hash,archivedV15Key=UUID.randomUUID().toString();
     private static UUID archivedV16Plan=UUID.randomUUID(),archivedV16Run=UUID.randomUUID();private static String archivedV16Hash,archivedV16Key=UUID.randomUUID().toString();
@@ -71,6 +71,7 @@ class StagingDatabaseRolesPostgresTest {
         owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','N-01',146,'PARTIAL','UNIMPLEMENTED','{\"id\":\"N-01\",\"mode\":\"PARTIAL\",\"readiness\":\"UNIMPLEMENTED\"}')");
         owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','N-03',147,'PARTIAL','UNIMPLEMENTED','{\"id\":\"N-03\",\"mode\":\"PARTIAL\",\"readiness\":\"UNIMPLEMENTED\"}')");
         owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','N-14',148,'PARTIAL','UNIMPLEMENTED','{\"id\":\"N-14\",\"mode\":\"PARTIAL\",\"readiness\":\"UNIMPLEMENTED\"}')");
+        owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','N-15',149,'AUTO','UNIMPLEMENTED','{\"id\":\"N-15\",\"mode\":\"AUTO\",\"readiness\":\"UNIMPLEMENTED\"}')");
         assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
         seedV1BeforeV019(ownerSource);
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("19").load().migrate();
@@ -192,6 +193,9 @@ class StagingDatabaseRolesPostgresTest {
         assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
         seedV30BeforeV073(ownerSource);
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("73").load().migrate();
+        assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
+        StagingV074Fixture.seed(ownerSource);
+        Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("74").load().migrate();
         // Run exact grant script twice to confirm repeatable privilege reconciliation.
         execute(migratorSource,read("grants.sql"));execute(migratorSource,read("grants.sql"));runtime=new JdbcTemplate(runtimeSource);tx=new TransactionTemplate(new DataSourceTransactionManager(runtimeSource));
         principal=principal(ISSUER,SUB);provision(ws1,principal,"OWNER","Lab One");provision(ws2,principal,"VIEWER","Lab Two",true); // explicit owner creates second workspace, then viewer separately
@@ -1125,21 +1129,21 @@ class StagingDatabaseRolesPostgresTest {
     @AfterAll static void stop(){if(pg!=null)pg.stop();}
     private static PGSimpleDataSource source(String url,String user,String pass){var d=new PGSimpleDataSource();d.setURL(url);d.setUser(user);d.setPassword(pass);return d;}
     private static Connection setOwner(Connection c)throws SQLException{try(Statement s=c.createStatement()){s.execute("SET ROLE adops_owner");return c;}catch(SQLException e){c.close();throw e;}}
-    private static void execute(DataSource ds,String sql)throws SQLException{try(Connection c=ds.getConnection();Statement s=c.createStatement()){s.execute(sql);}}
-    private static String read(String name)throws Exception{return Files.readString(scripts.resolve(name)).replaceAll("(?m)^\\\\set[^\n]*\n","");}
+    static void execute(DataSource ds,String sql)throws SQLException{try(Connection c=ds.getConnection();Statement s=c.createStatement()){s.execute(sql);}}
+    static String read(String name)throws Exception{return Files.readString(scripts.resolve(name)).replaceAll("(?m)^\\\\set[^\n]*\n","");}
     private static String principal(String issuer,String sub)throws Exception{byte[] a=issuer.getBytes(StandardCharsets.UTF_8),b=sub.getBytes(StandardCharsets.UTF_8);ByteBuffer input=ByteBuffer.allocate(8+a.length+b.length);input.putInt(a.length).put(a).putInt(b.length).put(b);return "oidc:"+HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(input.array()));}
     private static String literal(String s){return "'"+s.replace("'","''")+"'";}
     private static void provision(UUID ws,String p,String role,String name)throws Exception{String sql=read("preprovision.sql").replace(" :'workspace_id'", " "+literal(ws.toString())).replace(" :'principal'"," "+literal(p)).replace(" :'role'"," "+literal(role)).replace(" :'workspace_name'"," "+literal(name)).replace("\\gset",";");execute(migratorSource,sql);}
     private static void provision(UUID ws,String p,String role,String name,boolean create)throws Exception{if(create){provision(ws,principal("https://issuer.example.com/","another-owner"),"OWNER",name);provision(ws,p,role,"");}else provision(ws,p,role,name);}
-    private static <T>T in(UUID ws,Supplier<T> operation){return tx.execute(t->{runtime.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws.toString());return operation.get();});}
+    static <T>T in(UUID ws,Supplier<T> operation){return tx.execute(t->{runtime.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws.toString());return operation.get();});}
     @Test void rolesAndOwnershipNoRuntimeDdlOrMembershipMutation(){
         new StagingDatabaseRoleGuard(runtime).verify();
         assertEquals("adops_runtime",runtime.queryForObject("SELECT current_user",String.class));assertEquals("adops_runtime",runtime.queryForObject("SELECT session_user",String.class));
         assertTrue(runtime.queryForObject("SELECT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication FROM pg_roles WHERE rolname=current_user",Boolean.class));
         assertFalse(runtime.queryForObject("SELECT pg_has_role(current_user,'adops_owner','MEMBER')",Boolean.class));assertFalse(runtime.queryForObject("SELECT has_schema_privilege(current_user,'public','CREATE') OR has_database_privilege(current_user,current_database(),'CREATE,TEMP')",Boolean.class));
         assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles r ON r.oid=c.relowner WHERE n.nspname='public' AND c.relkind='r' AND r.rolname<>'adops_owner'",Integer.class));
-        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(72,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
-        assertEquals(java.util.stream.IntStream.rangeClosed(1,73).filter(v->v!=14).boxed().toList(),runtime.queryForList("SELECT CAST(version AS int) FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY CAST(version AS int)",Integer.class));
+        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(73,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
+        assertEquals(java.util.stream.IntStream.rangeClosed(1,74).filter(v->v!=14).boxed().toList(),runtime.queryForList("SELECT CAST(version AS int) FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY CAST(version AS int)",Integer.class));
         for(String sql:List.of("CREATE TABLE public.forbidden(id int)","CREATE TEMP TABLE forbidden(id int)","CREATE SCHEMA forbidden","CREATE ROLE forbidden","SET ROLE adops_owner","ALTER TABLE s1_workspace DISABLE ROW LEVEL SECURITY","TRUNCATE s1_workspace","DELETE FROM catalog_rule","INSERT INTO catalog_version(version,source_sha256,rule_count) VALUES('bad','"+HASH+"',184)"))assertThrows(DataAccessException.class,()->runtime.execute(sql),sql);
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("INSERT INTO s1_member(workspace_id,principal,role) VALUES(?,?,'OWNER')",ws1,"oidc:"+HASH)));
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("UPDATE s1_member SET role='OWNER' WHERE principal=?",principal)));
@@ -3955,7 +3959,7 @@ class StagingDatabaseRolesPostgresTest {
     private static String serpConfirm(UUID project,UUID config,UUID imported,com.fasterxml.jackson.databind.JsonNode r,String previewHash,String key){
         return in(ws1,()->runtime.queryForObject(SERP_CONFIRM_SQL,String.class,ws1,project,imported,serpReceiptId(r),config,r.path("fileSha256").asText(),r.path("nativeFileSha256").asText(),r.path("bindingSha256").asText(),r.path("declarationSha256").asText(),previewHash,principal,key,HASH));
     }
-    private static String state(DataAccessException e){return ((SQLException)e.getMostSpecificCause()).getSQLState();}
+    static String state(DataAccessException e){return ((SQLException)e.getMostSpecificCause()).getSQLState();}
     @Test void v045MaskedSerpIndependentProofAndImmutableScope()throws Exception{
         var mapper=new ObjectMapper().findAndRegisterModules();UUID project=UUID.randomUUID(),config=UUID.randomUUID();
         in(ws1,()->{runtime.update("INSERT INTO s1_project(workspace_id,id,name) VALUES(?,?,'V045 masked SERP fixture')",ws1,project);runtime.update("INSERT INTO s1_config(workspace_id,project_id,id,version,payload) VALUES(?,?,?,1,'{\"siteUrl\":\"https://example.com/\"}')",ws1,project,config);runtime.update("UPDATE s1_project SET current_config_id=? WHERE workspace_id=? AND id=?",config,ws1,project);return true;});
@@ -5527,7 +5531,7 @@ class StagingDatabaseRolesPostgresTest {
         v066DdlCase(25,"[\"N-10\",\"F-08\"]",0,true,false,null);
         v066DdlCase(25,"[\"M-70\"]",0,false,false,"s6ab_v25_required_rule");
         v066DdlCase(24,"[\"N-10\"]",0,false,false,"s6aa_v24_required_rule");
-        v066DdlCase(32,"[\"N-10\"]",0,false,false,"s6_stored_plan_evaluator_revision_check");
+        v066DdlCase(33,"[\"N-10\"]",0,false,false,"s6_stored_plan_evaluator_revision_check");
         v066DdlCase(25,"[\"N-10\"]",6,false,false,"s6_stored_plan_graph_policies_check");
         v066DdlCase(5,"[\"N-10\"]",4,false,false,"s6_stored_plan_graph_policies_check");
         v066DdlCase(4,"[\"N-10\"]",1,false,false,"s6_stored_plan_evaluator_revision_check");
@@ -5837,7 +5841,7 @@ class StagingDatabaseRolesPostgresTest {
         v068DdlCase(27,"[\"M-63\"]",5,false,false,null);
         v068DdlCase(27,"[\"M-63\",\"N-05\",\"F-17\"]",5,true,true,null);
         v068DdlCase(27,"[\"M-63\",\"F-08\"]",0,true,false,null);
-        v068DdlCase(32,"[\"M-63\"]",0,false,false,"s6_stored_plan_evaluator_revision_check");
+        v068DdlCase(33,"[\"M-63\"]",0,false,false,"s6_stored_plan_evaluator_revision_check");
         v068DdlCase(27,"[\"M-63\"]",6,false,false,"s6_stored_plan_graph_policies_check");
         v068DdlCase(27,"[\"M-63\",\"N-05\"]",0,false,false,"s6_stored_plan_joint_revision_check");
         v068DdlCase(27,"[\"M-63\",\"F-08\"]",0,false,false,"s6_stored_plan_joint_revision_check");
@@ -6228,7 +6232,12 @@ class StagingDatabaseRolesPostgresTest {
         assertEquals(1L,java.util.regex.Pattern.compile("\\bs6ah_prior_outer_revision\\s*\\(").matcher(wrapperBody).results().count());
         assertTrue(wrapperBody.contains("prior_revision:=s6ah_prior_outer_revision(revision,rules);"));
         assertTrue(wrapperBody.contains("THEN prior_revision"));
-        var top=runtime.queryForMap(sql,"s6ah_prior_outer_revision");
+        var last=runtime.queryForMap(sql,"s6ah_prior_outer_revision");
+        assertEquals("plpgsql",last.get("lanname"));assertEquals("i",last.get("volatility"));assertEquals(Boolean.TRUE,last.get("proisstrict"));assertEquals(Boolean.FALSE,last.get("prosecdef"));assertEquals("adops_owner",last.get("rolname"));
+        String lastBody=(String)last.get("prosrc");
+        assertEquals(1L,java.util.regex.Pattern.compile("\\bs6ai_prior_outer_revision\\s*\\(").matcher(lastBody).results().count());
+        assertTrue(lastBody.contains("prior_revision:=s6ai_prior_outer_revision(revision,rules);"));assertTrue(lastBody.contains("THEN prior_revision"));
+        var top=runtime.queryForMap(sql,"s6ai_prior_outer_revision");
         assertEquals("sql",top.get("lanname"));assertEquals("i",top.get("volatility"));assertEquals(Boolean.TRUE,top.get("proisstrict"));assertEquals(Boolean.FALSE,top.get("prosecdef"));assertEquals("adops_owner",top.get("rolname"));
         assertEquals("stored-import-evaluator-v26",runtime.queryForObject("SELECT s6ad_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v27",all));
         assertEquals("stored-import-evaluator-v27",runtime.queryForObject("SELECT s6ad_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v27","[\"M-63\"]"));
@@ -6242,11 +6251,11 @@ class StagingDatabaseRolesPostgresTest {
         assertEquals("stored-import-evaluator-v28",runtime.queryForObject("SELECT s6ag_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v30","[\"N-03\",\"N-26\"]"));
         assertEquals("stored-import-evaluator-v30",runtime.queryForObject("SELECT s6ag_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v30","[\"N-03\"]"));
         assertEquals("stored-import-evaluator-v29",runtime.queryForObject("SELECT s6ag_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v29",all));
-        assertEquals("stored-import-evaluator-v32",runtime.queryForObject("SELECT s6ag_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v32",all));
+        assertEquals("stored-import-evaluator-v33",runtime.queryForObject("SELECT s6ag_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v33",all));
         assertEquals("stored-import-evaluator-v30",runtime.queryForObject("SELECT s6ah_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v31","[\"N-14\",\"N-03\",\"N-01\"]"));
         assertEquals("stored-import-evaluator-v30",runtime.queryForObject("SELECT s6ah_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v31","[\"N-14\"]"));
         assertEquals("stored-import-evaluator-v30",runtime.queryForObject("SELECT s6ah_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v31","[\"N-14\",\"N-01\"]"));
-        assertEquals("stored-import-evaluator-v32",runtime.queryForObject("SELECT s6ah_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v32",all));
+        assertEquals("stored-import-evaluator-v33",runtime.queryForObject("SELECT s6ah_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v33",all));
         assertEquals(101,runtime.queryForObject("""
             SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN pg_roles r ON r.oid=p.proowner
             WHERE n.nspname='public' AND p.proname ~ '^s6(p|q|r|s|t|u|v|w|x|y|z|aa|ab|ac|ad|ae|af)_'
@@ -6359,7 +6368,7 @@ class StagingDatabaseRolesPostgresTest {
         v069DdlCase(26,"[\"N-26\"]",0,false,false,"s6ac_v26_required_rule");
         v069DdlCase(25,"[\"N-26\"]",0,false,false,"s6ab_v25_required_rule");
         v069DdlCase(24,"[\"N-26\"]",0,false,false,"s6aa_v24_required_rule");
-        v069DdlCase(32,"[\"N-26\"]",0,false,false,"s6_stored_plan_evaluator_revision_check");
+        v069DdlCase(33,"[\"N-26\"]",0,false,false,"s6_stored_plan_evaluator_revision_check");
         v069DdlCase(28,"[\"N-26\"]",6,false,false,"s6_stored_plan_graph_policies_check");
         v069DdlCase(28,"[\"N-26\",\"N-05\"]",0,false,false,"s6_stored_plan_joint_revision_check");
         v069DdlCase(28,"[\"N-26\",\"F-08\"]",0,false,false,"s6_stored_plan_joint_revision_check");
@@ -6688,10 +6697,10 @@ class StagingDatabaseRolesPostgresTest {
 
 
 
-    private static final String V070_QUERY_REASON="RETAINED_OWNER_DECLARED_GSC_QUERY_ROWS_90D",
+    static final String V070_QUERY_REASON="RETAINED_OWNER_DECLARED_GSC_QUERY_ROWS_90D",
         V070_MISSING_REASON="FRESH_COMPATIBLE_OWNER_DECLARED_QUERY_90D_REQUIRED",
         V070_EMPTY_REASON="NO_RETAINED_POSITIVE_GSC_QUERY_ROWS";
-    private static final List<String> V070_BASE_MISSING=List.of("APPROVED_BUSINESS_SCOPE","APPROVED_KEYWORD_INVENTORY","COMPETITOR_KEYWORD_OBSERVATIONS","INDEPENDENT_GSC_VERIFICATION","MARKET_LANGUAGE_AND_QUERY_TEXT","QUERY_PAGE_POSITION_CONCORDANCE","SEMANTIC_COVERAGE_VERIFICATION");
+    static final List<String> V070_BASE_MISSING=List.of("APPROVED_BUSINESS_SCOPE","APPROVED_KEYWORD_INVENTORY","COMPETITOR_KEYWORD_OBSERVATIONS","INDEPENDENT_GSC_VERIFICATION","MARKET_LANGUAGE_AND_QUERY_TEXT","QUERY_PAGE_POSITION_CONCORDANCE","SEMANTIC_COVERAGE_VERIFICATION");
     private static List<String> v070Missing(String extra){
         var missing=new ArrayList<>(V070_BASE_MISSING);if(extra!=null)missing.add(extra);Collections.sort(missing);return missing;
     }
@@ -6710,8 +6719,8 @@ class StagingDatabaseRolesPostgresTest {
         return parser.parse(UUID.randomUUID(),meta,raw.getBytes(StandardCharsets.UTF_8));
     }
     private static final String V070_QUERY_HEADER="Query,Clicks,Impressions,CTR,Position\n";
-    private static final String V070_SMALL_QUERY=V070_QUERY_HEADER+"synthetic query alpha,0,7,0%,25\nsynthetic zero,0,0,0%,0\nsynthetic query beta,1,101,~,5\nsynthetic unavailable,~,~,~,~\n";
-    private static UUID v070Import(GscQueryImportRepository imports,UUID workspace,UUID project,UUID config,String actor,java.time.LocalDate end,int days,
+    static final String V070_SMALL_QUERY=V070_QUERY_HEADER+"synthetic query alpha,0,7,0%,25\nsynthetic zero,0,0,0%,0\nsynthetic query beta,1,101,~,5\nsynthetic unavailable,~,~,~,~\n";
+    static UUID v070Import(GscQueryImportRepository imports,UUID workspace,UUID project,UUID config,String actor,java.time.LocalDate end,int days,
         ru.adops.app.connector.gsc.SearchConsoleConnector.SearchType type,boolean ownerFinal,String csv){
         var receipt=v070Receipt(workspace,project,config,end.minusDays(days-1),end,type,ownerFinal,csv);
         var preview=imports.preview(workspace,project,actor,config,"example.com",receipt);
@@ -6756,7 +6765,7 @@ class StagingDatabaseRolesPostgresTest {
         }
         cases.addAll(List.of(new Case(29,"[\"N-01\"]",5,false,false,null),new Case(29,"[\"N-01\",\"N-05\",\"F-17\"]",5,true,true,null),
             new Case(29,"[\"N-01\",\"F-08\"]",0,true,false,null),new Case(29,"[\"N-26\"]",0,false,false,"s6af_v29_required_rule"),
-            new Case(32,"[\"N-01\"]",0,false,false,"s6_stored_plan_evaluator_revision_check"),new Case(29,"[\"N-01\"]",6,false,false,"s6_stored_plan_graph_policies_check"),
+            new Case(33,"[\"N-01\"]",0,false,false,"s6_stored_plan_evaluator_revision_check"),new Case(29,"[\"N-01\"]",6,false,false,"s6_stored_plan_graph_policies_check"),
             new Case(29,"[\"N-01\",\"N-05\"]",0,false,false,"s6_stored_plan_joint_revision_check"),new Case(29,"[\"N-01\"]",0,true,false,"s6_stored_plan_joint_revision_check"),
             new Case(29,"[\"N-01\",\"F-17\"]",0,false,false,"s6l_elmo_policy_revision"),new Case(29,"[\"N-01\"]",0,false,true,"s6l_elmo_policy_revision")));
         for(var c:cases){
@@ -6872,7 +6881,7 @@ class StagingDatabaseRolesPostgresTest {
     }
 
 
-    private static void v070RawStart(StoredImportRepository.Plan p,UUID project,UUID run){
+    static void v070RawStart(StoredImportRepository.Plan p,UUID project,UUID run){
         assertEquals(1,runtime.update("INSERT INTO s6_stored_run(workspace_id,project_id,id,plan_id,created_by,plan_hash,idem_key,request_sha256,finished_at) VALUES(?,?,?,?,?,?,?,?,clock_timestamp())",
             ws1,project,run,p.planId(),principal,p.planHash(),UUID.randomUUID().toString(),HASH));
     }
@@ -6891,10 +6900,10 @@ class StagingDatabaseRolesPostgresTest {
             VALUES(?,?,?,'N-01','2026-12-23-v1','COMPLETED',?,false,?::jsonb,?::jsonb,?::jsonb,?,?)
             """,ws1,project,run,verdict,mapper.writeValueAsString(reasons),mapper.writeValueAsString(missing),mapper.writeValueAsString(evidence),matched,omitted));
     }
-    private static List<UUID> v070RawIds(UUID run){
+    static List<UUID> v070RawIds(UUID run){
         return runtime.queryForList("SELECT id FROM s6_stored_evidence WHERE run_id=? ORDER BY ordinal",UUID.class,run);
     }
-    private static void v070Reject(String label,DataAccessException failure,String diagnostic){
+    static void v070Reject(String label,DataAccessException failure,String diagnostic){
         assertEquals("P0001",state(failure),()->label+": "+failure.getMostSpecificCause().getMessage());
         assertTrue(failure.getMostSpecificCause().getMessage().contains(diagnostic),()->label+": "+failure.getMostSpecificCause().getMessage());
     }
@@ -7187,7 +7196,7 @@ class StagingDatabaseRolesPostgresTest {
         VALUES(?,?,?,?,?,'2026-12-23-v1',?,clock_timestamp(),'COMMITTED',?,?,true,?,?,?,?)
         RETURNING id
         """;
-    private static final ObjectMapper V071_JSON=new ObjectMapper().findAndRegisterModules();
+    static final ObjectMapper V071_JSON=new ObjectMapper().findAndRegisterModules();
     private static byte[] v071Native(String variant)throws Exception{
         Path path=Path.of("..","scripts","synthetic_serp_corpus_fixture.py");
         if(!Files.isRegularFile(path))path=Path.of("scripts","synthetic_serp_corpus_fixture.py");
@@ -7260,7 +7269,7 @@ class StagingDatabaseRolesPostgresTest {
             JOIN s3x_serp_corpus_preview p ON (i.workspace_id,i.project_id,i.preview_id)=(p.workspace_id,p.project_id,p.id) WHERE i.id=?
             """,Boolean.class,id)));
     }
-    private static <T>T v071Owner(Supplier<T> operation){
+    static <T>T v071Owner(Supplier<T> operation){
         return new TransactionTemplate(new DataSourceTransactionManager(Objects.requireNonNull(owner.getDataSource()))).execute(t->{
             owner.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws1.toString());return operation.get();});
     }
@@ -7627,13 +7636,13 @@ class StagingDatabaseRolesPostgresTest {
     }
 
 
-    private static final String V072_SOURCE="SERP_ADVANCED_CORPUS_OWNER",V072_KIND="SERP_CORPUS_PAIR",
+    static final String V072_SOURCE="SERP_ADVANCED_CORPUS_OWNER",V072_KIND="SERP_CORPUS_PAIR",
         V072_REASON="RETAINED_SERP_CORPUS_PAIR_THREE_COMMON_URLS";
-    private static final List<String> V072_MISSING=List.of("APPROVED_MARKET_DEVICE_SCOPE_VERIFICATION","APPROVED_QUERY_INVENTORY","INDEPENDENT_NATIVE_REPORT_VERIFICATION",
+    static final List<String> V072_MISSING=List.of("APPROVED_MARKET_DEVICE_SCOPE_VERIFICATION","APPROVED_QUERY_INVENTORY","INDEPENDENT_NATIVE_REPORT_VERIFICATION",
         "MANUAL_INCOMPLETE_DEPTH_REVIEW","MANUAL_MIXED_INTENT_REVIEW","REPRESENTATIVE_SERP_COVERAGE","SIGNIFICANT_URL_PARAMETER_REVIEW");
-    private record V072Fixture(UUID project,UUID config,UUID corpus,com.fasterxml.jackson.databind.node.ObjectNode receipt){}
-    private static V072Fixture v072Fixture(String variant)throws Exception{return v072Fixture(variant,false);}
-    private static V072Fixture v072Fixture(String variant,boolean stale)throws Exception{
+    record V072Fixture(UUID project,UUID config,UUID corpus,com.fasterxml.jackson.databind.node.ObjectNode receipt){}
+    static V072Fixture v072Fixture(String variant)throws Exception{return v072Fixture(variant,false);}
+    static V072Fixture v072Fixture(String variant,boolean stale)throws Exception{
         UUID config=UUID.randomUUID(),project=v070Project(ws1,config,"V072 restricted synthetic corpus "+variant);
         var original=new SerpAdvancedImportRepository(runtime,V071_JSON,new DataSourceTransactionManager(runtimeSource));
         var observation=in(ws1,()->runtime.queryForObject("SELECT date_trunc('second',clock_timestamp()-interval '1 hour')",java.time.OffsetDateTime.class)).toInstant();
@@ -7658,7 +7667,7 @@ class StagingDatabaseRolesPostgresTest {
         assertTrue(v071ImportProof(corpus));
         return new V072Fixture(project,config,corpus,receipt);
     }
-    private static List<StoredImportRepository.SourceSelection> v072Selection(V072Fixture f){
+    static List<StoredImportRepository.SourceSelection> v072Selection(V072Fixture f){
         return List.of(new StoredImportRepository.SourceSelection(V072_SOURCE,f.corpus()));
     }
     private static StoredImportRepository.Plan v072Plan(StoredImportRepository repo,V072Fixture f){
@@ -7666,7 +7675,7 @@ class StagingDatabaseRolesPostgresTest {
         assertEquals("stored-import-evaluator-v30",p.evaluatorRevision());assertEquals(List.of("N-03"),p.supportedRuleIds());
         return p;
     }
-    private static void v072RawEvidence(StoredImportRepository.Plan p,V072Fixture f,UUID run,String source,UUID imported,String kind,String sha,List<Integer> ordinals){
+    static void v072RawEvidence(StoredImportRepository.Plan p,V072Fixture f,UUID run,String source,UUID imported,String kind,String sha,List<Integer> ordinals){
         var arr=V071_JSON.valueToTree(ordinals);
         assertEquals(ordinals.size(),runtime.update("""
             INSERT INTO s6_stored_evidence(workspace_id,project_id,run_id,id,source,import_id,normalized_sha256,kind,ordinal)
@@ -7675,20 +7684,20 @@ class StagingDatabaseRolesPostgresTest {
             WHERE p.id=? AND src->>'source'='SERP_ADVANCED_CORPUS_OWNER'
             """,ws1,f.project(),run,source,imported,sha,kind,arr.toString(),p.planId()));
     }
-    private static void v072RawResult(V072Fixture f,UUID run,String rule,String verdict,List<String> reason,List<String> missing,List<UUID> evidence,int matched,int omitted){
+    static void v072RawResult(V072Fixture f,UUID run,String rule,String verdict,List<String> reason,List<String> missing,List<UUID> evidence,int matched,int omitted){
         assertEquals(1,runtime.update("""
             INSERT INTO s6_stored_rule_result(workspace_id,project_id,run_id,rule_id,catalog_version,status,verdict,complete,reason_codes,missing_sources,evidence_ids,matched_evidence_count,omitted_evidence_count)
             VALUES(?,?,?,?,'2026-12-23-v1','COMPLETED',?,false,?::jsonb,?::jsonb,?::jsonb,?,?)
             """,ws1,f.project(),run,rule,verdict,V071_JSON.valueToTree(reason).toString(),V071_JSON.valueToTree(missing).toString(),
                 V071_JSON.valueToTree(evidence).toString(),matched,omitted));
     }
-    private static void v072RawPlan(V072Fixture f,List<String> rules,String selection){
+    static void v072RawPlan(V072Fixture f,List<String> rules,String selection){
         runtime.update("""
             INSERT INTO s6_stored_plan(workspace_id,project_id,id,config_version_id,catalog_version,created_by,rule_ids,sources,max_age_days,important_url_sha256,expires_at,plan_hash)
             VALUES(?,?,?,?,'2026-12-23-v1',?,?::jsonb,?::jsonb,30,'[]',clock_timestamp(),?)
             """,ws1,f.project(),UUID.randomUUID(),f.config(),principal,V071_JSON.valueToTree(rules).toString(),selection,HASH);
     }
-    private static void v072AssertRollback(V072Fixture f,UUID run){
+    static void v072AssertRollback(V072Fixture f,UUID run){
         assertEquals(0,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s6_stored_run WHERE project_id=? AND id=?",Integer.class,f.project(),run)));
         assertEquals(0,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s6_stored_evidence WHERE project_id=? AND run_id=?",Integer.class,f.project(),run)));
         assertEquals(0,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s6_stored_rule_result WHERE project_id=? AND run_id=?",Integer.class,f.project(),run)));
@@ -7792,7 +7801,7 @@ class StagingDatabaseRolesPostgresTest {
         for(int i=0;i<24;i++)over.add(V071_JSON.createObjectNode().put("source",V072_SOURCE).put("importId",UUID.randomUUID().toString()));
         var oversized=assertThrows(DataAccessException.class,()->in(ws1,()->{v072RawPlan(f,List.of("N-03"),over.toString());return true;}));
         v070Reject("absolute V30 source cap",oversized,"S6 invalid plan shape");
-        for(String patch:List.of("{\"evaluator_revision\":\"stored-import-evaluator-v32\"}","{\"rule_ids\":[\"N-01\"]}","{\"evaluator_revision\":\"stored-import-evaluator-v29\"}")){
+        for(String patch:List.of("{\"evaluator_revision\":\"stored-import-evaluator-v33\"}","{\"rule_ids\":[\"N-01\"]}","{\"evaluator_revision\":\"stored-import-evaluator-v29\"}")){
             var wrong=assertThrows(DataAccessException.class,()->in(ws1,()->runtime.queryForObject("""
                 SELECT s6m_plan_proof(jsonb_populate_record(p,?::jsonb)) FROM s6_stored_plan p WHERE p.id=?
                 """,Boolean.class,patch,plan.planId())));
@@ -7954,8 +7963,8 @@ class StagingDatabaseRolesPostgresTest {
     }
 
 
-    private static final String V073_KIND="SERP_CORPUS_HOST",V073_REASON="RETAINED_SERP_CORPUS_HOST_QUERY_INVENTORY";
-    private static final List<String> V073_MISSING=List.of("APPROVED_HOST_GROUPING_RULE","APPROVED_MARKET_DEVICE_SCOPE_VERIFICATION",
+    static final String V073_KIND="SERP_CORPUS_HOST",V073_REASON="RETAINED_SERP_CORPUS_HOST_QUERY_INVENTORY";
+    static final List<String> V073_MISSING=List.of("APPROVED_HOST_GROUPING_RULE","APPROVED_MARKET_DEVICE_SCOPE_VERIFICATION",
         "APPROVED_QUERY_INVENTORY","COMPETITORS_DOMAIN_LABS_OBSERVATIONS","INDEPENDENT_NATIVE_REPORT_VERIFICATION",
         "MANUAL_GEOGRAPHY_OFFER_AUDIENCE_REVIEW","MANUAL_INCOMPLETE_DEPTH_REVIEW","MANUAL_RELEVANT_COMPETITOR_SELECTION",
         "REPRESENTATIVE_SERP_COVERAGE","VERIFIED_QUERY_CLUSTER_MEMBERSHIP");
@@ -8051,7 +8060,7 @@ class StagingDatabaseRolesPostgresTest {
     @Test void v073RevisionGateAndFrozenSnapshotIndependentOfCaller()throws Exception{
         var repo=new StoredImportRepository(runtime,new ObjectMapper().findAndRegisterModules(),new DataSourceTransactionManager(runtimeSource));
         var f=v072Fixture("host:joint");var plan=v073Plan(repo,f,List.of("N-14"),v072Selection(f));
-        for(String patch:List.of("{\"evaluator_revision\":\"stored-import-evaluator-v32\"}","{\"rule_ids\":[\"N-01\"]}","{\"evaluator_revision\":\"stored-import-evaluator-v30\"}")){
+        for(String patch:List.of("{\"evaluator_revision\":\"stored-import-evaluator-v33\"}","{\"rule_ids\":[\"N-01\"]}","{\"evaluator_revision\":\"stored-import-evaluator-v30\"}")){
             var wrong=assertThrows(DataAccessException.class,()->in(ws1,()->runtime.queryForObject("""
                 SELECT s6m_plan_proof(jsonb_populate_record(p,?::jsonb)) FROM s6_stored_plan p WHERE p.id=?
                 """,Boolean.class,patch,plan.planId())));
@@ -8113,4 +8122,9 @@ class StagingDatabaseRolesPostgresTest {
         v070Reject("stale-only host cannot be positive",forbidden,"S6ah invalid corpus host ordinal or eligibility");v072AssertRollback(old,raw);
     }
 
+    @Test void preV074ArchivedV31RankRuleRemainsUnsupportedWithActualCorpusAndGsc(){StagingV074Fixture.archive();}
+    @Test void v074RankProofAclDriftRejected()throws Exception{StagingV074Fixture.acl();}
+    @Test void v074RestrictedRawWriterCannotForgeMemberRanksOrCommit()throws Exception{StagingV074Fixture.raw();}
+    @Test void v074RevisionGateAndFrozenSnapshotIndependentOfCaller()throws Exception{StagingV074Fixture.revisions();}
+    @Test void v074CompactRanksPreserveMemberAndHostOrdinalsAndExactMicros()throws Exception{StagingV074Fixture.compact();}
 }

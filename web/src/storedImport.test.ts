@@ -1,7 +1,8 @@
+import {rankAbsent,rankMissingFor} from './storedSerpCorpusMemberRanks';
 import {hostAbsent,hostMissingFor} from './storedSerpCorpusHost';
 import {overlapAbsent,overlapMissingFor} from './storedSerpCorpusOverlap';
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {parsePlan,parseRun,parseRule,parseEvidence,parseEvidenceForPlan,validateSnapshot,planRequest,parseImportantHashes,createPlan,startStored,loadStored,listStored,savePending,readPending,recoverPending,definiteNoStoredRun,type StoredPlan,type StoredRun,type StoredRule,type StoredEvidence,type ProviderSourceSnapshot,type ManualSourceSnapshot,type QuerySourceSnapshot,type Ga4SourceSnapshot,evaluatorV1,evaluatorV2,evaluatorV3,evaluatorV4,evaluatorV28,evaluatorV29,evaluatorV30,evaluatorV31,evaluatorForPlan,effectivePreQueryCollectionRevision,queryCollectionPositive,queryCollectionUnavailable,queryCollectionNoRows,queryCollectionMissingFor,providerCandidateRules,supportedFor} from './storedImport';
+import {parsePlan,parseRun,parseRule,parseEvidence,parseEvidenceForPlan,validateSnapshot,planRequest,parseImportantHashes,createPlan,startStored,loadStored,listStored,savePending,readPending,recoverPending,definiteNoStoredRun,type StoredPlan,type StoredRun,type StoredRule,type StoredEvidence,type ProviderSourceSnapshot,type ManualSourceSnapshot,type QuerySourceSnapshot,type Ga4SourceSnapshot,evaluatorV1,evaluatorV2,evaluatorV3,evaluatorV4,evaluatorV28,evaluatorV29,evaluatorV30,evaluatorV31,evaluatorV32,evaluatorForPlan,effectivePreQueryCollectionRevision,queryCollectionPositive,queryCollectionUnavailable,queryCollectionNoRows,queryCollectionMissingFor,providerCandidateRules,supportedFor} from './storedImport';
 const w='10000000-0000-0000-0000-000000000001',p='20000000-0000-0000-0000-000000000001',cv='30000000-0000-0000-0000-000000000001',planId='40000000-0000-0000-0000-000000000001',runId='50000000-0000-0000-0000-000000000001',open='60000000-0000-0000-0000-000000000001',crawl='70000000-0000-0000-0000-000000000001',e1='80000000-0000-0000-0000-000000000001',e2='90000000-0000-0000-0000-000000000001',sha='a'.repeat(64),created='2026-12-23T13:00:00Z',signal=new AbortController().signal;
 const known=['M-05','M-06','M-01','A-16',...Array.from({length:180},(_,i)=>'X-'+i)],rules=['M-05','M-06','M-01'];
 const req=planRequest(cv,rules,[{source:'OPENSEO',importId:open},{source:'CRAWLSEO',importId:crawl}],7,[sha],known);
@@ -208,5 +209,17 @@ describe('V073 archive and lawful mixed absence',()=>{
   const old:StoredPlan={...query29Plan([query90],ids),evaluatorRevision:evaluatorV30,supportedRuleIds:['N-01','N-03'],unsupportedRuleIds:['N-14']};expect(parsePlan(old,p,[...knownV29,'N-03','N-14'])).toEqual(old);expect(validateSnapshot(query29Run(old,[retained,missingPair,archived]),old,[retained,missingPair,archived],[q]).rules).toEqual([retained,missingPair,archived]);
   const current:StoredPlan={...old,evaluatorRevision:evaluatorV31,supportedRuleIds:ids,unsupportedRuleIds:[]},missingHost:StoredRule={...archived,status:'COMPLETED',reasonCodes:[hostAbsent],missingSources:hostMissingFor(hostAbsent),authorizesMetricPass:false};
   const rr=query29Run(current,[retained,missingPair,missingHost]);expect(validateSnapshot(rr,current,[retained,missingPair,missingHost],[q])).toEqual({run:rr,plan:current,rules:[retained,missingPair,missingHost],evidence:[q]});expect(()=>validateSnapshot(rr,current,[retained,missingPair,archived],[q])).toThrow();
+ });
+});
+
+describe('V074 historical N15 and mixed absence',()=>{
+ it('preserves V31 archived N15, V32 mixed absence independently from N03/N14/N01',()=>{
+  const ids=['N-01','N-03','N-14','N-15'],q=query29Evidence(1),retained=query29Rule(queryCollectionPositive,[q]);
+  const archived:StoredRule={ruleId:'N-15',status:'SKIPPED',verdict:'NO_DATA',complete:false,reasonCodes:['RULE_UNSUPPORTED'],missingSources:[],evidenceIds:[],matchedEvidenceCount:0,omittedEvidenceCount:0};
+  const missingPair:StoredRule={...archived,ruleId:'N-03',status:'COMPLETED',reasonCodes:[overlapAbsent],missingSources:overlapMissingFor(overlapAbsent),authorizesMetricPass:false};
+  const missingHost:StoredRule={...archived,ruleId:'N-14',status:'COMPLETED',reasonCodes:[hostAbsent],missingSources:hostMissingFor(hostAbsent),authorizesMetricPass:false};
+  const old:StoredPlan={...query29Plan([query90],ids),evaluatorRevision:evaluatorV31,supportedRuleIds:['N-01','N-03','N-14'],unsupportedRuleIds:['N-15']};expect(parsePlan(old,p,[...knownV29,'N-03','N-14','N-15'])).toEqual(old);expect(validateSnapshot(query29Run(old,[retained,missingPair,missingHost,archived]),old,[retained,missingPair,missingHost,archived],[q]).rules).toEqual([retained,missingPair,missingHost,archived]);
+  const current:StoredPlan={...old,evaluatorRevision:evaluatorV32,supportedRuleIds:ids,unsupportedRuleIds:[]},missingRank:StoredRule={...archived,status:'COMPLETED',reasonCodes:[rankAbsent],missingSources:rankMissingFor(rankAbsent),authorizesMetricPass:false};
+  const rr=query29Run(current,[retained,missingPair,missingHost,missingRank]);expect(validateSnapshot(rr,current,[retained,missingPair,missingHost,missingRank],[q])).toEqual({run:rr,plan:current,rules:[retained,missingPair,missingHost,missingRank],evidence:[q]});expect(()=>validateSnapshot(rr,current,[retained,missingPair,missingHost,archived],[q])).toThrow();
  });
 });

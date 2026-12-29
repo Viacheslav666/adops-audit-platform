@@ -723,6 +723,179 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
         }
     }
 
+
+    private static final String RANK_KIND="SERP_CORPUS_MEMBER_RANKS",RANK_REV="stored-import-evaluator-v32",RANK_POS="RETAINED_SERP_CORPUS_MEMBER_HOST_BEST_RANKS";
+    private static final List<String> RANK_MISSING=List.of("APPROVED_HOST_GROUPING_RULE","APPROVED_MARKET_DEVICE_SCOPE_VERIFICATION",
+        "APPROVED_QUERY_INVENTORY","APPROVED_RELEVANT_COMPETITOR_SET","GEO_AI_OVERVIEW_CITATION_OBSERVATIONS","INDEPENDENT_NATIVE_REPORT_VERIFICATION",
+        "MANUAL_INCOMPLETE_DEPTH_REVIEW","OPENSEO_SAVED_KEYWORDS_SNAPSHOT","VERIFIED_COMPARABLE_QUERY_PERIODS","VERIFIED_VISIBILITY_DENOMINATORS");
+    private JsonNode assertRankRule(JsonNode ruleList,String reason,int count){
+        var r=rule(ruleList,"N-15");assertEquals("COMPLETED",r.path("status").asText());assertEquals(count>0?"PARTIAL":"NO_DATA",r.path("verdict").asText());
+        assertTrue(r.path("complete").isBoolean());assertFalse(r.path("complete").asBoolean());
+        assertTrue(r.path("authorizesMetricPass").isBoolean());assertFalse(r.path("authorizesMetricPass").asBoolean());
+        assertEquals(List.of(reason),strings(r.path("reasonCodes")));var missing=new TreeSet<>(RANK_MISSING);
+        switch(reason){case ABSENT->missing.add("OWNER_SELECTED_SERP_CORPUS");case HOST_SHORT->missing.add("FRESH_ELIGIBLE_SERP_CORPUS_MEMBER");
+            case RANK_POS->{} default->fail("Unexpected N-15 reason");}
+        assertEquals(new ArrayList<>(missing),strings(r.path("missingSources")));
+        assertEquals(count,r.path("matchedEvidenceCount").asInt());assertEquals(0,r.path("omittedEvidenceCount").asInt());
+        assertEquals(count,r.path("evidenceIds").size());assertEquals(count,new HashSet<>(strings(r.path("evidenceIds"))).size());
+        for(String group:List.of("witnessGroups","jointWitnessGroups","browserWitnessGroups","canonryIssueWitnessGroups","serpWitnessGroups"))assertFalse(r.has(group));
+        return r;
+    }
+    private void assertMemberRanks(JsonNode evidence,JsonNode rule,JsonNode source,JsonNode corpus){
+        var statuses=source.path("receiptSummary").path("memberStatuses");var members=corpus.path("receipt").path("members");
+        var roster=new TreeSet<String>();
+        for(int i=0;i<members.size();i++)if(statuses.get(i).path("eligibleDepth10").asBoolean()){
+            assertEquals(10,members.get(i).path("rows").size());
+            for(var row:members.get(i).path("rows")){assertEquals("USABLE",row.path("url").path("state").asText());String hash=row.path("url").path("hostSha256").asText();assertTrue(hash.matches("[a-f0-9]{64}"));roster.add(hash);}
+        }
+        var hostIds=new HashMap<String,Integer>();int ord=0;for(String hash:roster)hostIds.put(hash,++ord);
+        var expected=new ArrayList<JsonNode>();var memberItems=new TreeMap<Integer,Map<Integer,List<Integer>>>();
+        for(int i=0;i<members.size();i++){
+            int member=i+1;var status=statuses.get(i);if(!status.path("eligibleDepth10").asBoolean()||!status.path("freshAtPlan").asBoolean())continue;
+            var e=json.createObjectNode().put("memberOrdinal",member).put("observedAt",status.path("observedAt").asText());
+            var byHost=new TreeMap<Integer,List<JsonNode>>();var groups=e.putArray("hostMatches");var rankOrder=new ArrayList<Integer>();var itemOrder=new ArrayList<Integer>();
+            for(var row:members.get(i).path("rows")){
+                int rank=row.path("rankGroup").asInt(),item=row.path("itemOrdinal").asInt();rankOrder.add(rank);itemOrder.add(item);
+                int host=hostIds.get(row.path("url").path("hostSha256").asText());byHost.computeIfAbsent(host,k->new ArrayList<>()).add(json.createObjectNode().put("rankGroup",rank).put("itemOrdinal",item));
+                memberItems.computeIfAbsent(host,k->new TreeMap<>()).computeIfAbsent(member,k->new ArrayList<>()).add(item);
+            }
+            assertEquals(java.util.stream.IntStream.rangeClosed(1,10).boxed().toList(),rankOrder);
+            assertEquals(10,new HashSet<>(itemOrder).size());assertEquals(itemOrder.stream().sorted().toList(),itemOrder);
+            for(var group:byHost.entrySet()){
+                var first=group.getValue().getFirst();var h=groups.addObject().put("hostOrdinal",group.getKey()).put("minRankGroup",first.path("rankGroup").asInt()).put("bestItemOrdinal",first.path("itemOrdinal").asInt());
+                h.set("rows",json.valueToTree(group.getValue()));
+            }
+            expected.add(e);
+        }
+        var actual=new ArrayList<JsonNode>();evidence.path("items").forEach(r->{if(RANK_KIND.equals(r.path("kind").asText()))actual.add(r);});
+        assertEquals(source.path("receiptSummary").path("freshEligibleCount").asInt(),expected.size());assertEquals(expected.size(),actual.size());
+        assertEquals(expected.size(),rule.path("matchedEvidenceCount").asInt());assertEquals(strings(rule.path("evidenceIds")),actual.stream().map(r->r.path("evidenceId").asText()).toList());
+        for(int i=0;i<actual.size();i++){
+            var row=actual.get(i);fields(row,"evidenceId","source","importId","normalizedSha256","kind","ordinal","sourceTrust","serpCorpusMemberRanks");
+            assertEquals(SOURCE,row.path("source").asText());assertEquals(source.path("importId"),row.path("importId"));assertEquals(source.path("normalizedSha256"),row.path("normalizedSha256"));
+            assertEquals("OWNER_UPLOADED_UNVERIFIED",row.path("sourceTrust").asText());assertEquals(expected.get(i).path("memberOrdinal"),row.path("ordinal"));
+            assertEquals(expected.get(i),row.path("serpCorpusMemberRanks"));
+            for(String host:roster)assertFalse(row.path("serpCorpusMemberRanks").toString().contains(host));
+            for(var m:members)for(var original:m.path("rows"))if(original.path("url").path("urlSha256").isTextual())assertFalse(row.path("serpCorpusMemberRanks").toString().contains(original.path("url").path("urlSha256").asText()));
+        }
+        var positiveHosts=new TreeMap<Integer,Map<Integer,List<Integer>>>();
+        for(var item:evidence.path("items"))if(HOST_KIND.equals(item.path("kind").asText())){
+            var host=item.path("serpCorpusHost");var matches=new TreeMap<Integer,List<Integer>>();
+            for(var m:host.path("memberMatches")){var rows=new ArrayList<Integer>();m.path("itemOrdinals").forEach(x->rows.add(x.asInt()));matches.put(m.path("memberOrdinal").asInt(),rows);}
+            positiveHosts.put(host.path("hostOrdinal").asInt(),matches);
+        }
+        if(!positiveHosts.isEmpty())assertEquals(memberItems,positiveHosts,"N14 and N15 must retain precisely the same original host-member-item partition");
+    }
+    private void denseMemberRanksScenario(boolean joint)throws Exception{
+        assertEquals("adops_runtime",db.queryForObject("SELECT current_user::text",String.class));
+        assertEquals("3s",db.queryForObject("SHOW lock_timeout",String.class));
+        assertEquals("15s",db.queryForObject("SHOW idle_in_transaction_session_timeout",String.class));
+        assertEquals("0",db.queryForObject("SHOW statement_timeout",String.class));
+        try(var c=context()){
+            MockMvc mvc=mvc(c);Instant obs=databaseObservation();List<Selection> dense=new ArrayList<>();
+            for(int i=0;i<10;i++)dense.add(hostOriginal(mvc,p,cfg,joint?"joint":"standalone","dense-"+i,i<8?8:9,obs));
+            long bytes=sourceBytes(p);
+            assertTrue(bytes>=(SerpCorpusReceipt.MAX_SOURCE_BYTES*95L+99)/100&&bytes<=SerpCorpusReceipt.MAX_SOURCE_BYTES,
+                "Actual selected dense original JSONB bytes must be within 95-100% of cap: "+bytes);
+            JsonNode saved=corpus(mvc,p,cfg,dense);
+            assertEquals(10,saved.path("receipt").path("eligibleDepth10Count").asInt());
+            long start=System.nanoTime();JsonNode plan=plan(mvc,p,request(cfg,joint?List.of("N-03","N-14","N-15"):List.of("N-14","N-15"),choice(saved)));long createMs=elapsed(start);
+            start=System.nanoTime();JsonNode planRead=storedRead(mvc,planPath(p,plan));long getPlanMs=elapsed(start);
+            start=System.nanoTime();JsonNode run=run(mvc,p,plan,key());long launchMs=elapsed(start);
+            // No enclosing transaction: actual secured controller response serialized after production transaction COMMIT.
+            String detail=runPath(p,run);
+            start=System.nanoTime();JsonNode runRead=storedRead(mvc,detail);long getRunMs=elapsed(start);
+            start=System.nanoTime();JsonNode rules=storedRead(mvc,detail+"/rules");long rulesMs=elapsed(start);
+            start=System.nanoTime();JsonNode evidence=storedRead(mvc,detail+"/evidence");long evidenceMs=elapsed(start);
+            int hosts=joint?71:100,pairs=joint?45:0,ranks=10;
+            assertEquals(plan,planRead);assertEquals(run,runRead);assertEquals(RANK_REV,run.path("evaluatorRevision").asText());
+            assertEquals(joint?3:2,run.path("verdictCounts").path("PARTIAL").asInt());
+            assertEquals(0,run.path("verdictCounts").path("PASS").asInt());assertTrue(run.path("quality").isNull());
+            assertEquals(joint?3:2,rules.path("total").asInt());assertEquals(hosts+pairs+ranks,evidence.path("total").asInt());
+            assertEquals(1,plan.path("sources").size());
+            JsonNode src=assertCorpusSnapshot(plan,saved,10,10,10,RANK_REV,"N-14"),hostRule=assertHostRule(rules,HOST_POS,hosts);
+            assertHosts(evidence,hostRule,src,saved); JsonNode rankRule=assertRankRule(rules,RANK_POS,ranks); assertMemberRanks(evidence,rankRule,src,saved); assertPhysicalKind(p,run,rankRule,ranks,RANK_KIND,"N-15"); assertTrue(Collections.disjoint(strings(rankRule.path("evidenceIds")),strings(hostRule.path("evidenceIds"))));assertPhysicalKind(p,run,hostRule,hosts,HOST_KIND,"N-14");
+            assertEquals(java.util.stream.IntStream.rangeClosed(1,hosts).boxed().toList(),
+                java.util.stream.StreamSupport.stream(evidence.path("items").spliterator(),false).filter(r->HOST_KIND.equals(r.path("kind").asText())).map(r->r.path("ordinal").asInt()).toList());
+            int commonHosts=0,singletons=0;
+            for(var item:evidence.path("items")){
+                if(HOST_KIND.equals(item.path("kind").asText())){
+                    var h=item.path("serpCorpusHost");int m=h.path("matchedQueryCount").asInt();
+                    if(m==1){singletons++;assertEquals(1,h.path("memberMatches").get(0).path("itemOrdinals").size());}
+                    else {commonHosts++;assertTrue(joint);assertEquals(10,m);for(var witness:h.path("memberMatches"))assertEquals(3,witness.path("itemOrdinals").size());}
+                }else if(RANK_KIND.equals(item.path("kind").asText())){var matches=item.path("serpCorpusMemberRanks").path("hostMatches");assertEquals(joint?8:10,matches.size());if(joint)assertEquals(1,java.util.stream.StreamSupport.stream(matches.spliterator(),false).filter(m->m.path("rows").size()==3&&m.path("minRankGroup").asInt()==1).count());}else{assertTrue(joint);assertEquals(KIND,item.path("kind").asText());assertEquals(3,item.path("serpCorpusPair").path("commonDistinctUrlCount").asInt());}
+            }
+            assertEquals(joint?1:0,commonHosts);assertEquals(joint?70:100,singletons);
+            if(joint){
+                JsonNode pairRule=assertRule(rules,POS,45);assertPairs(evidence,pairRule,src,saved,true);assertPhysical(p,run,pairRule,45);
+                assertTrue(Collections.disjoint(strings(pairRule.path("evidenceIds")),strings(hostRule.path("evidenceIds"))));assertTrue(Collections.disjoint(strings(pairRule.path("evidenceIds")),strings(rankRule.path("evidenceIds"))));
+            }else assertEquals(0,scoped(ws,()->db.queryForObject("SELECT count(*)::int FROM s6_stored_evidence WHERE run_id=? AND kind='SERP_CORPUS_PAIR'",Integer.class,uuid(run,"runId"))));
+            assertEquals(10,count(ws,"s3o_serp_advanced_import"));assertEquals(1,count(ws,"s3x_serp_corpus_import"));
+            System.out.printf(Locale.ROOT,"SERP corpus member ranks dense native fixture scenario=%s selected=10 actualJsonbBytes=%d positiveHosts=%d positivePairs=%d positiveMembers=%d createPlanMs=%d getPlanMs=%d launchCommitMs=%d getRunMs=%d rulesMs=%d evidenceMs=%d%n",
+                joint?"joint":"standalone",bytes,hosts,pairs,ranks,createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs);
+            assertTrue(java.util.stream.LongStream.of(createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs).max().orElseThrow()<=15000,
+                "Every actual dense member ranks operation including deferred commit must pass existing 15s budget");
+        }
+    }
+
+
+    @Test void denseRanksWithOneHundredHostsAndSixActualSecuredOperationsUnderBudget()throws Exception{denseMemberRanksScenario(false);}
+    @Test void denseRanksJointSeventyOneHostsFortyFivePairsAndSixActualSecuredOperationsUnderBudget()throws Exception{denseMemberRanksScenario(true);}
+
+    @Test void rankOnlyMixedSharedAdmissionFrozenReplayAndNoDataProof()throws Exception{
+        try(var c=context()){
+            MockMvc mvc=mvc(c);Instant obs=databaseObservation();
+            var a=hostOriginal(mvc,p,cfg,"repeat","rank-repeat",0,obs);
+            var b=hostOriginal(mvc,p,cfg,"standalone","rank-singleton",0,obs);
+            var missing=hostOriginal(mvc,p,cfg,"missing","rank-missing",0,obs);
+            var oldA=hostOriginal(mvc,p,cfg,"joint","rank-stale-a",0,obs.minus(Duration.ofDays(31)));
+            var oldB=hostOriginal(mvc,p,cfg,"joint","rank-stale-b",0,obs.minus(Duration.ofDays(31)));
+            var both=corpus(mvc,p,cfg,List.of(a,b));var one=corpus(mvc,p,cfg,List.of(a,missing));var stale=corpus(mvc,p,cfg,List.of(oldA,oldB));
+            String plans=path(p,"stored-import-plans"),runs=path(p,"stored-import-runs");var req=request(cfg,List.of("N-15"),choice(both));
+            error(writeStored(mvc,plans,ws,OWNER,req,null,false),403,null);
+            error(writeStored(mvc,plans,ws,VIEWER,req,null,true),403,"WORKSPACE_ACCESS_DENIED");
+            error(writeStored(mvc,plans,ws2,OWNER,req,null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("N-15"),new Choice(SOURCE,UUID.randomUUID())),null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("N-15")),null,true),400,null);
+            error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("N-03","N-14","N-15")),null,true),400,null);
+            error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("N-15"),choice(both),choice(both)),null,true),400,null);
+            var rankPlan=plan(mvc,p,req);String replayKey=key();var rankRun=run(mvc,p,rankPlan,replayKey);String detail=runPath(p,rankRun);
+            var src=assertCorpusSnapshot(rankPlan,both,2,2,2,RANK_REV,"N-15");var rankRules=storedRead(mvc,detail+"/rules");var rankEv=storedRead(mvc,detail+"/evidence");
+            var rr=assertRankRule(rankRules,RANK_POS,2);assertMemberRanks(rankEv,rr,src,both);assertPhysicalKind(p,rankRun,rr,2,RANK_KIND,"N-15");
+            assertEquals(2,rankEv.path("total").asInt());assertEquals(rankRun,run(mvc,p,rankPlan,replayKey));
+            var joint=plan(mvc,p,request(cfg,List.of("N-03","N-14","N-15"),choice(one)));var jr=run(mvc,p,joint,key());var js=assertCorpusSnapshot(joint,one,2,1,1,RANK_REV,"N-15");
+            var jrules=storedRead(mvc,runPath(p,jr)+"/rules");var je=storedRead(mvc,runPath(p,jr)+"/evidence");
+            assertMemberRanks(je,assertRankRule(jrules,RANK_POS,1),js,one);assertHosts(je,assertHostRule(jrules,HOST_POS,8),js,one);assertPairs(je,assertRule(jrules,SHORT,0),js,one,true);assertEquals(9,je.path("total").asInt());
+            var oldPlan=plan(mvc,p,request(cfg,List.of("N-15"),choice(stale)));String oldKey=key();var oldRun=run(mvc,p,oldPlan,oldKey);
+            var oldSource=assertCorpusSnapshot(oldPlan,stale,2,2,0,RANK_REV,"N-15");var oldRules=storedRead(mvc,runPath(p,oldRun)+"/rules");var oldEv=storedRead(mvc,runPath(p,oldRun)+"/evidence");
+            assertMemberRanks(oldEv,assertRankRule(oldRules,HOST_SHORT,0),oldSource,stale);assertEquals(0,oldEv.path("total").asInt());
+            var gsc=gscImport(mvc,p,cfg);Choice g=new Choice("GSC_QUERY_CSV",uuid(gsc,"importId"));
+            error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("N-15","N-01"),choice(both)),null,true),400,"INVALID_STORED_PLAN");
+            error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("N-03","N-14","N-15","N-01"),choice(both)),null,true),400,"INVALID_STORED_PLAN");
+            var absentPlan=plan(mvc,p,request(cfg,List.of("N-03","N-14","N-15","N-01"),g));var absentRun=run(mvc,p,absentPlan,key());var ar=storedRead(mvc,runPath(p,absentRun)+"/rules");
+            assertRankRule(ar,ABSENT,0);assertHostRule(ar,ABSENT,0);assertRule(ar,ABSENT,0);assertEquals(1,storedRead(mvc,runPath(p,absentRun)+"/evidence").path("total").asInt());
+            var mixedPlan=plan(mvc,p,request(cfg,List.of("N-03","N-14","N-15","N-01"),g,choice(both)));var mixedRun=run(mvc,p,mixedPlan,key());
+            var mixedSource=assertCorpusSnapshot(mixedPlan,both,2,2,2,RANK_REV,"N-15");var mixedRules=storedRead(mvc,runPath(p,mixedRun)+"/rules");var mixedEv=storedRead(mvc,runPath(p,mixedRun)+"/evidence");
+            assertMemberRanks(mixedEv,assertRankRule(mixedRules,RANK_POS,2),mixedSource,both);assertHosts(mixedEv,assertHostRule(mixedRules,HOST_POS,18),mixedSource,both);assertPairs(mixedEv,assertRule(mixedRules,BELOW,0),mixedSource,both,true);
+            assertEquals(21,mixedEv.path("total").asInt());assertTrue(Collections.disjoint(strings(rule(mixedRules,"N-01").path("evidenceIds")),strings(rule(mixedRules,"N-15").path("evidenceIds"))));
+            var pending=plan(mvc,p,request(cfg,List.of("N-15"),choice(stale)));
+            String originalJson=scoped(ws,()->db.queryForObject("SELECT pr.receipt::text FROM s3o_serp_advanced_import i JOIN s3o_serp_advanced_preview pr ON (i.workspace_id,i.project_id,i.preview_id)=(pr.workspace_id,pr.project_id,pr.id) WHERE i.workspace_id=? AND i.project_id=? AND i.id=?",String.class,ws,p,oldA.importId()));
+            ObjectNode altered=(ObjectNode)json.readTree(originalJson);altered.put("querySha256","0".repeat(64));int runCount=count(ws,"s6_stored_run");
+            replaceDisposableOriginal(p,oldA.importId(),altered.toString());
+            try{
+                for(String path:List.of(planPath(p,oldPlan),runPath(p,oldRun),runPath(p,oldRun)+"/rules",runPath(p,oldRun)+"/evidence"))error(getStored(mvc,path,ws,VIEWER),500,"INVALID_STORED_SOURCE");
+                error(writeStored(mvc,runs,ws,OWNER,launch(oldPlan),oldKey,true),500,"INVALID_STORED_SOURCE");
+                error(writeStored(mvc,runs,ws,OWNER,launch(pending),key(),true),500,"INVALID_STORED_SOURCE");
+                error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("N-15"),choice(stale)),null,true),500,"INVALID_STORED_SOURCE");assertEquals(runCount,count(ws,"s6_stored_run"));
+            }finally{replaceDisposableOriginal(p,oldA.importId(),originalJson);}
+            assertEquals(oldRun,run(mvc,p,oldPlan,oldKey));assertEquals(rankRun,run(mvc,p,rankPlan,replayKey));rotate(p);
+            assertEquals(rankRun,run(mvc,p,rankPlan,replayKey));assertEquals(rankEv,storedRead(mvc,detail+"/evidence"));
+            error(writeStored(mvc,runs,ws,OWNER,launch(pending),key(),true),409,"STORED_PLAN_STALE");
+            changeDisposableMembership(OWNER,false);assertEquals(rankRun,success(getStored(mvc,detail,ws,OWNER),200));
+            error(writeStored(mvc,runs,ws,OWNER,launch(rankPlan),replayKey,true),403,"WORKSPACE_ACCESS_DENIED");
+        }
+    }
+
     // Only the disposable PostgreSQL container; originals restored in finally and trigger always re-enabled before commit.
     private void replaceDisposableOriginal(UUID p,UUID id,String replacement)throws SQLException{
         try(Connection conn=migrator.getConnection()){

@@ -661,3 +661,25 @@ describe('UI8 V073 masked host counts, no extra detail acquisition',()=>{
   }
  });
 });
+
+describe('UI8 V074 masked member rank counts, no extra detail acquisition',()=>{
+ it('keeps saved report denominators distinct from member count and masks exact rank rows',async()=>{
+  const catalog=storedCatalog.map((r,i)=>i===storedCatalog.length-1?{...r,id:'N-15',title:'Synthetic rank'}:r);
+  const day='2026-12-22',first=day+'T00:00:00Z',second=day+'T00:00:01Z';
+  const source:import('./storedSerpCorpusOverlap').CorpusSourceSnapshot={source:'SERP_ADVANCED_CORPUS_OWNER',importId:storedImportId,configVersionId:cv,sourceVersion:'owner-selection-v1',normalizerRevision:'retained-serp-top10-corpus-v1',bindingRevision:'serp-corpus-binding-v1',normalizedSha256:b,importedAt,observationAt:observedAt,ageBasis:'OWNER_DECLARED_CORPUS_OLDEST_OBSERVATION',freshness:'FRESH',sourceTrust:'OWNER_UPLOADED_UNVERIFIED',populationCoverageKnown:false,authorizesMetricPass:false,receiptSummary:{expectedOriginSha256:h,nativeApiVersion:'3.0.0',searchDomainSha256:h,locationCode:2840,languageCode:'en',device:'DESKTOP',os:'WINDOWS',declaredUtcDay:day,observedAtMin:first,observedAtMax:second,coreSha256:h,sourceSetSha256:h,coreCount:3,eligibleDepth10Count:2,freshEligibleCount:2,selectedPairCount:3,eligiblePairCount:1,freshComparablePairCount:1,memberStatuses:[{ordinal:1,observedAt:first,eligibleDepth10:true,freshAtPlan:true},{ordinal:2,observedAt:second,eligibleDepth10:true,freshAtPlan:true},{ordinal:3,observedAt:second,eligibleDepth10:false,freshAtPlan:true}]}};
+  const plan:StoredPlan={planId:storedPlanId,planHash:h,projectId:p,configVersionId:cv,catalogVersionId:CATALOG,createdAt:planAt,expiresAt:expiry,mode:'STORED_IMPORT_ONLY',ruleIds:['N-15'],supportedRuleIds:['N-15'],unsupportedRuleIds:[],sources:[source],maxAgeDays:30,importantUrlSha256:[],evaluatorRevision:'stored-import-evaluator-v32'};
+  const ev:StoredEvidence[]=[first,second].map((time,i)=>({evidenceId:storedEvidenceId(i+1),source:source.source,importId:source.importId,normalizedSha256:b,kind:'SERP_CORPUS_MEMBER_RANKS',ordinal:i+1,sourceTrust:'OWNER_UPLOADED_UNVERIFIED',serpCorpusMemberRanks:{memberOrdinal:i+1,observedAt:time,hostMatches:[{hostOrdinal:1,minRankGroup:1,bestItemOrdinal:2,rows:Array.from({length:10},(_,j)=>({rankGroup:j+1,itemOrdinal:j+2}))}]}}));
+  const {rankPositive,rankMissingFor}=await import('./storedSerpCorpusMemberRanks'),row:StoredRule={...ruleResult('N-15','COMPLETED','PARTIAL',rankPositive,ev.map(e=>e.evidenceId),rankMissingFor(rankPositive)),authorizesMetricPass:false};
+  const f={plan,run:storedRun(plan,[row]),rules:[row],evidence:ev},fetch=mockEndpoints(storedEndpoints(f)),snap=await loadDashboard(w,p,catalog,null,null,signal,null,null,null,storedRunId),stored=selectedStored(snap)!;
+  expect(stored.plan.sources[0]?.serpCorpusCounts).toEqual({coreCount:3,eligibleDepth10Count:2,freshEligibleCount:2,selectedPairCount:3,eligiblePairCount:1,freshComparablePairCount:1});expect(stored.rules[0]?.matchedEvidenceCount).toBe(2);expect(stored.run.coverage.value).toBe(0);expect(stored.run.quality).toBeNull();
+  const out=exportDashboard(snap);for(const field of ['serpCorpusMemberRanks','hostMatches','bestItemOrdinal','rankGroup','memberStatuses','coreSha256','querySha256','receiptSummary'])expect(out).not.toContain(field);
+  expect(new Set(fetch.mock.calls.map(x=>x[0]))).toEqual(new Set(Object.keys(storedEndpoints(f))));
+  const {rankUnavailable}=await import('./storedSerpCorpusMemberRanks');
+  for(const zeroEligible of [true,false]){
+   const noSource:typeof source={...source,freshness:zeroEligible?'FRESH':'STALE',receiptSummary:{...source.receiptSummary,eligibleDepth10Count:zeroEligible?0:2,freshEligibleCount:0,eligiblePairCount:zeroEligible?0:1,freshComparablePairCount:0,memberStatuses:source.receiptSummary.memberStatuses.map(m=>({...m,eligibleDepth10:zeroEligible?false:m.eligibleDepth10,freshAtPlan:zeroEligible}))}};
+   const noPlan:StoredPlan={...plan,maxAgeDays:zeroEligible?30:1,sources:[noSource]},noRule:StoredRule={...ruleResult('N-15','COMPLETED','NO_DATA',rankUnavailable,[],rankMissingFor(rankUnavailable)),authorizesMetricPass:false},noFixture={plan:noPlan,run:storedRun(noPlan,[noRule]),rules:[noRule],evidence:[]};
+   const noFetch=mockEndpoints(storedEndpoints(noFixture)),noSnap=await loadDashboard(w,p,catalog,null,null,signal,null,null,null,storedRunId),counts=selectedStored(noSnap)!.plan.sources[0]!.serpCorpusCounts!;
+   expect(Object.is(counts.eligiblePairCount,zeroEligible?0:1)).toBe(true);expect(Object.is(counts.freshComparablePairCount,0)).toBe(true);expect(JSON.parse(exportDashboard(noSnap)).stored.plan.sources[0].serpCorpusCounts).toEqual(counts);expect(selectedStored(noSnap)!.rules[0]?.verdict).toBe('NO_DATA');expect(new Set(noFetch.mock.calls.map(x=>x[0]))).toEqual(new Set(Object.keys(storedEndpoints(noFixture))))
+  }
+ });
+});

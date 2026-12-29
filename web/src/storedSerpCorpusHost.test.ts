@@ -57,7 +57,7 @@ describe('V073 exact-host retained inventory',()=>{
   const form=(ids:string[],sources:Parameters<typeof planRequest>[2])=>planRequest(cfg,ids,sources,30,[],known);
   expect(evaluatorForPlan([selection],['N-14'])).toBe(evaluatorV31);expect(form(['N-14'],[selection]).sourceImports).toEqual([selection]);expect(form(['N-03','N-14'],[selection]).sourceImports).toEqual([selection]);expect(form(['N-01','N-14'],[query,selection]).sourceImports).toEqual([query,selection]);expect(form(['N-01','N-03','N-14'],[query]).sourceImports).toEqual([query]);
   for(const [ids,sources] of [[['N-14'],[query]],[['N-03','N-14'],[query]],[['N-14'],[query,selection]],[['N-01','N-14'],[selection]],[['N-01','N-14'],[query,{...selection,importId:query.importId}]],[['N-01'],[selection]]] as [string[],Parameters<typeof planRequest>[2]][])expect(()=>form(ids,sources)).toThrow();
-  expect(()=>parsePlan({...hostPlan,evaluatorRevision:'stored-import-evaluator-v32'},p,known)).toThrow();expect(()=>parsePlan({...hostPlan,evaluatorRevision:evaluatorV30},p,known)).toThrow();
+  expect(()=>parsePlan({...hostPlan,evaluatorRevision:'stored-import-evaluator-v33'},p,known)).toThrow();expect(()=>parsePlan({...hostPlan,evaluatorRevision:evaluatorV30},p,known)).toThrow();
  });
 });
 

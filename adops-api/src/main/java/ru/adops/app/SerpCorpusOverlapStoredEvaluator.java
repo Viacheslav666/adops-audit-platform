@@ -75,14 +75,17 @@ final class SerpCorpusOverlapStoredEvaluator {
         private final Snapshot snapshot;
         private final List<Pair> pairs;
         private final List<SerpCorpusHostStoredEvaluator.Host> hosts;
-        private Verified(UUID ws,UUID p,String catalog,Instant at,int age,Snapshot snapshot,List<Pair> pairs,List<SerpCorpusHostStoredEvaluator.Host> hosts){
+        private final List<SerpCorpusMemberRanksStoredEvaluator.MemberRanks> memberRanks;
+        private Verified(UUID ws,UUID p,String catalog,Instant at,int age,Snapshot snapshot,List<Pair> pairs,List<SerpCorpusHostStoredEvaluator.Host> hosts,List<SerpCorpusMemberRanksStoredEvaluator.MemberRanks> memberRanks){
             this.workspaceId=ws;this.projectId=p;this.catalog=catalog;this.planAt=at;this.age=age;
-            this.snapshot=snapshot;this.pairs=List.copyOf(pairs);this.hosts=List.copyOf(hosts);
+            this.snapshot=snapshot;this.pairs=List.copyOf(pairs);this.hosts=List.copyOf(hosts);this.memberRanks=List.copyOf(memberRanks);
         }
         Snapshot snapshot(){return snapshot;}
         List<Pair> pairs(){return pairs;}
         List<SerpCorpusHostStoredEvaluator.Host> hosts(){return hosts;}
         SerpCorpusHostStoredEvaluator.Host host(int ordinal){return hosts.stream().filter(x->x.hostOrdinal()==ordinal).findFirst().orElseThrow(SerpCorpusOverlapStoredEvaluator::invalid);}
+        List<SerpCorpusMemberRanksStoredEvaluator.MemberRanks> memberRanks(){return memberRanks;}
+        SerpCorpusMemberRanksStoredEvaluator.MemberRanks memberRanks(int ordinal){return memberRanks.stream().filter(x->x.memberOrdinal()==ordinal).findFirst().orElseThrow(SerpCorpusOverlapStoredEvaluator::invalid);}
         Pair pair(int ordinal){return pairs.stream().filter(x->x.pairOrdinal()==ordinal).findFirst().orElseThrow(SerpCorpusOverlapStoredEvaluator::invalid);}
         boolean matches(Plan plan,SourceData data){
             return Objects.equals(workspaceId,data.workspaceId())&&Objects.equals(projectId,plan.projectId())&&
@@ -136,7 +139,10 @@ final class SerpCorpusOverlapStoredEvaluator {
                 .sorted(Comparator.comparingInt(g->g.leftItemOrdinals().getFirst())).toList();
             if(common.size()>=3)pairs.add(new Pair(pairOrdinal(n,i,j),i,j,l.observedAt(),r.observedAt(),common.size(),common));
         }
-        return new Verified(ws,p,catalog,planAt,age,snapshot,pairs,SerpCorpusHostStoredEvaluator.derive(receipt.members(),summary));
+        var hosts=SerpCorpusHostStoredEvaluator.derive(receipt.members(),summary);
+        var memberRanks=SerpCorpusMemberRanksStoredEvaluator.derive(receipt.members(),summary);
+        SerpCorpusMemberRanksStoredEvaluator.validateHostPartition(memberRanks,hosts);
+        return new Verified(ws,p,catalog,planAt,age,snapshot,pairs,hosts,memberRanks);
     }
 
     private static Map<String,List<Integer>> groups(SerpCorpusReceipt.Member m){
