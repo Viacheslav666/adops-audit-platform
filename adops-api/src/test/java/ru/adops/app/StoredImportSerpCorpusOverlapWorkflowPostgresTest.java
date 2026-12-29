@@ -17,6 +17,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -77,7 +80,13 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
 
 
     @TestConfiguration @EnableWebMvc @EnableWebSecurity
-    static class WebFixture {
+    static class WebFixture implements WebMvcConfigurer {
+        @Override public void extendMessageConverters(List<HttpMessageConverter<?>> converters){
+            // @EnableWebMvc here has no Boot Jackson auto-configuration; preserve the
+            // converter/modules and mirror Boot's production ISO date-time setting.
+            for(var converter:converters)if(converter instanceof MappingJackson2HttpMessageConverter jackson)
+                jackson.getObjectMapper().disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        }
         @Bean SerpAdvancedImportController originalController(SerpAdvancedImportService service){return new SerpAdvancedImportController(service);}
         @Bean SerpAdvancedImportAdvice originalAdvice(){return new SerpAdvancedImportAdvice();}
         @Bean SerpCorpusController corpusController(SerpCorpusService service){return new SerpCorpusController(service);}

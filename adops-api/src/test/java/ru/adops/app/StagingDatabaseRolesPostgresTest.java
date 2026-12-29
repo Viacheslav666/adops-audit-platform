@@ -5523,7 +5523,7 @@ class StagingDatabaseRolesPostgresTest {
         v066DdlCase(25,"[\"N-10\",\"F-08\"]",0,true,false,null);
         v066DdlCase(25,"[\"M-70\"]",0,false,false,"s6ab_v25_required_rule");
         v066DdlCase(24,"[\"N-10\"]",0,false,false,"s6aa_v24_required_rule");
-        v066DdlCase(30,"[\"N-10\"]",0,false,false,"s6_stored_plan_evaluator_revision_check");
+        v066DdlCase(31,"[\"N-10\"]",0,false,false,"s6_stored_plan_evaluator_revision_check");
         v066DdlCase(25,"[\"N-10\"]",6,false,false,"s6_stored_plan_graph_policies_check");
         v066DdlCase(5,"[\"N-10\"]",4,false,false,"s6_stored_plan_graph_policies_check");
         v066DdlCase(4,"[\"N-10\"]",1,false,false,"s6_stored_plan_evaluator_revision_check");
@@ -5833,7 +5833,7 @@ class StagingDatabaseRolesPostgresTest {
         v068DdlCase(27,"[\"M-63\"]",5,false,false,null);
         v068DdlCase(27,"[\"M-63\",\"N-05\",\"F-17\"]",5,true,true,null);
         v068DdlCase(27,"[\"M-63\",\"F-08\"]",0,true,false,null);
-        v068DdlCase(30,"[\"M-63\"]",0,false,false,"s6_stored_plan_evaluator_revision_check");
+        v068DdlCase(31,"[\"M-63\"]",0,false,false,"s6_stored_plan_evaluator_revision_check");
         v068DdlCase(27,"[\"M-63\"]",6,false,false,"s6_stored_plan_graph_policies_check");
         v068DdlCase(27,"[\"M-63\",\"N-05\"]",0,false,false,"s6_stored_plan_joint_revision_check");
         v068DdlCase(27,"[\"M-63\",\"F-08\"]",0,false,false,"s6_stored_plan_joint_revision_check");
@@ -6205,14 +6205,20 @@ class StagingDatabaseRolesPostgresTest {
             assertTrue(body.contains("prior_revision:="+predecessor+"(revision,rules);"),fn);
             assertTrue(body.contains("THEN prior_revision"),fn);
             String invoke="SELECT "+fn+"(?,?::jsonb)";
-            for(int revision:List.of(27,28,29))assertEquals("stored-import-evaluator-v"+(27-i),runtime.queryForObject(invoke,String.class,"stored-import-evaluator-v"+revision,all),fn);
+            for(int revision:List.of(27,28,29,30))assertEquals("stored-import-evaluator-v"+(27-i),runtime.queryForObject(invoke,String.class,"stored-import-evaluator-v"+revision,all),fn);
             assertEquals("stored-import-evaluator-v8",runtime.queryForObject(invoke,String.class,"stored-import-evaluator-v8",all),fn);
             assertEquals("stored-import-evaluator-v99",runtime.queryForObject(invoke,String.class,"stored-import-evaluator-v99",all),fn);
             assertNull(runtime.queryForObject(invoke,String.class,null,all),fn);
             assertNull(runtime.queryForObject(invoke,String.class,"stored-import-evaluator-v27",(String)null),fn);
             assertNull(runtime.queryForObject(invoke,String.class,"stored-import-evaluator-v28",(String)null),fn);
         }
-        var top=runtime.queryForMap(sql,"s6af_prior_outer_revision");
+        var outer=runtime.queryForMap(sql,"s6af_prior_outer_revision");
+        assertEquals("plpgsql",outer.get("lanname"));assertEquals("i",outer.get("volatility"));assertEquals(Boolean.TRUE,outer.get("proisstrict"));assertEquals(Boolean.FALSE,outer.get("prosecdef"));assertEquals("adops_owner",outer.get("rolname"));
+        String outerBody=(String)outer.get("prosrc");
+        assertEquals(1L,java.util.regex.Pattern.compile("\\bs6ag_prior_outer_revision\\s*\\(").matcher(outerBody).results().count());
+        assertTrue(outerBody.contains("prior_revision:=s6ag_prior_outer_revision(revision,rules);"));
+        assertTrue(outerBody.contains("THEN prior_revision"));
+        var top=runtime.queryForMap(sql,"s6ag_prior_outer_revision");
         assertEquals("sql",top.get("lanname"));assertEquals("i",top.get("volatility"));assertEquals(Boolean.TRUE,top.get("proisstrict"));assertEquals(Boolean.FALSE,top.get("prosecdef"));assertEquals("adops_owner",top.get("rolname"));
         assertEquals("stored-import-evaluator-v26",runtime.queryForObject("SELECT s6ad_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v27",all));
         assertEquals("stored-import-evaluator-v27",runtime.queryForObject("SELECT s6ad_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v27","[\"M-63\"]"));
@@ -6220,6 +6226,13 @@ class StagingDatabaseRolesPostgresTest {
         assertEquals("stored-import-evaluator-v28",runtime.queryForObject("SELECT s6ae_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v28","[\"N-26\"]"));
         assertEquals("stored-import-evaluator-v28",runtime.queryForObject("SELECT s6af_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v29",all));
         assertEquals("stored-import-evaluator-v29",runtime.queryForObject("SELECT s6af_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v29","[\"N-01\"]"));
+        assertEquals("stored-import-evaluator-v28",runtime.queryForObject("SELECT s6af_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v30",all));
+        assertEquals("stored-import-evaluator-v30",runtime.queryForObject("SELECT s6af_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v30","[\"N-03\"]"));
+        assertEquals("stored-import-evaluator-v29",runtime.queryForObject("SELECT s6ag_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v30",all));
+        assertEquals("stored-import-evaluator-v28",runtime.queryForObject("SELECT s6ag_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v30","[\"N-03\",\"N-26\"]"));
+        assertEquals("stored-import-evaluator-v30",runtime.queryForObject("SELECT s6ag_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v30","[\"N-03\"]"));
+        assertEquals("stored-import-evaluator-v29",runtime.queryForObject("SELECT s6ag_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v29",all));
+        assertEquals("stored-import-evaluator-v31",runtime.queryForObject("SELECT s6ag_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v31",all));
         assertEquals(101,runtime.queryForObject("""
             SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN pg_roles r ON r.oid=p.proowner
             WHERE n.nspname='public' AND p.proname ~ '^s6(p|q|r|s|t|u|v|w|x|y|z|aa|ab|ac|ad|ae|af)_'
@@ -6332,7 +6345,7 @@ class StagingDatabaseRolesPostgresTest {
         v069DdlCase(26,"[\"N-26\"]",0,false,false,"s6ac_v26_required_rule");
         v069DdlCase(25,"[\"N-26\"]",0,false,false,"s6ab_v25_required_rule");
         v069DdlCase(24,"[\"N-26\"]",0,false,false,"s6aa_v24_required_rule");
-        v069DdlCase(30,"[\"N-26\"]",0,false,false,"s6_stored_plan_evaluator_revision_check");
+        v069DdlCase(31,"[\"N-26\"]",0,false,false,"s6_stored_plan_evaluator_revision_check");
         v069DdlCase(28,"[\"N-26\"]",6,false,false,"s6_stored_plan_graph_policies_check");
         v069DdlCase(28,"[\"N-26\",\"N-05\"]",0,false,false,"s6_stored_plan_joint_revision_check");
         v069DdlCase(28,"[\"N-26\",\"F-08\"]",0,false,false,"s6_stored_plan_joint_revision_check");
@@ -6729,7 +6742,7 @@ class StagingDatabaseRolesPostgresTest {
         }
         cases.addAll(List.of(new Case(29,"[\"N-01\"]",5,false,false,null),new Case(29,"[\"N-01\",\"N-05\",\"F-17\"]",5,true,true,null),
             new Case(29,"[\"N-01\",\"F-08\"]",0,true,false,null),new Case(29,"[\"N-26\"]",0,false,false,"s6af_v29_required_rule"),
-            new Case(30,"[\"N-01\"]",0,false,false,"s6_stored_plan_evaluator_revision_check"),new Case(29,"[\"N-01\"]",6,false,false,"s6_stored_plan_graph_policies_check"),
+            new Case(31,"[\"N-01\"]",0,false,false,"s6_stored_plan_evaluator_revision_check"),new Case(29,"[\"N-01\"]",6,false,false,"s6_stored_plan_graph_policies_check"),
             new Case(29,"[\"N-01\",\"N-05\"]",0,false,false,"s6_stored_plan_joint_revision_check"),new Case(29,"[\"N-01\"]",0,true,false,"s6_stored_plan_joint_revision_check"),
             new Case(29,"[\"N-01\",\"F-17\"]",0,false,false,"s6l_elmo_policy_revision"),new Case(29,"[\"N-01\"]",0,false,true,"s6l_elmo_policy_revision")));
         for(var c:cases){
