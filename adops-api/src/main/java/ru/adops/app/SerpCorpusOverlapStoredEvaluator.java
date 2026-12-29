@@ -74,12 +74,15 @@ final class SerpCorpusOverlapStoredEvaluator {
         private final int age;
         private final Snapshot snapshot;
         private final List<Pair> pairs;
-        private Verified(UUID ws,UUID p,String catalog,Instant at,int age,Snapshot snapshot,List<Pair> pairs){
+        private final List<SerpCorpusHostStoredEvaluator.Host> hosts;
+        private Verified(UUID ws,UUID p,String catalog,Instant at,int age,Snapshot snapshot,List<Pair> pairs,List<SerpCorpusHostStoredEvaluator.Host> hosts){
             this.workspaceId=ws;this.projectId=p;this.catalog=catalog;this.planAt=at;this.age=age;
-            this.snapshot=snapshot;this.pairs=List.copyOf(pairs);
+            this.snapshot=snapshot;this.pairs=List.copyOf(pairs);this.hosts=List.copyOf(hosts);
         }
         Snapshot snapshot(){return snapshot;}
         List<Pair> pairs(){return pairs;}
+        List<SerpCorpusHostStoredEvaluator.Host> hosts(){return hosts;}
+        SerpCorpusHostStoredEvaluator.Host host(int ordinal){return hosts.stream().filter(x->x.hostOrdinal()==ordinal).findFirst().orElseThrow(SerpCorpusOverlapStoredEvaluator::invalid);}
         Pair pair(int ordinal){return pairs.stream().filter(x->x.pairOrdinal()==ordinal).findFirst().orElseThrow(SerpCorpusOverlapStoredEvaluator::invalid);}
         boolean matches(Plan plan,SourceData data){
             return Objects.equals(workspaceId,data.workspaceId())&&Objects.equals(projectId,plan.projectId())&&
@@ -133,7 +136,7 @@ final class SerpCorpusOverlapStoredEvaluator {
                 .sorted(Comparator.comparingInt(g->g.leftItemOrdinals().getFirst())).toList();
             if(common.size()>=3)pairs.add(new Pair(pairOrdinal(n,i,j),i,j,l.observedAt(),r.observedAt(),common.size(),common));
         }
-        return new Verified(ws,p,catalog,planAt,age,snapshot,pairs);
+        return new Verified(ws,p,catalog,planAt,age,snapshot,pairs,SerpCorpusHostStoredEvaluator.derive(receipt.members(),summary));
     }
 
     private static Map<String,List<Integer>> groups(SerpCorpusReceipt.Member m){
@@ -209,13 +212,16 @@ final class SerpCorpusOverlapStoredEvaluator {
             (allFresh?"FRESH":"STALE").equals(s.freshness())&&e==r.eligibleDepth10Count()&&f==r.freshEligibleCount()&&
             choose2(n)==r.selectedPairCount()&&choose2(e)==r.eligiblePairCount()&&choose2(f)==r.freshComparablePairCount());
     }
-    static Outcome outcome(Plan plan,SourceData data){
-        if(data==null)return result(ABSENT,List.of());
-        require(data.serpCorpus()!=null&&data.serpCorpus().matches(plan,data)&&data.receipt()==null&&data.joint()==null&&
+    static void requireCorpus(Plan plan,SourceData data){
+        require(data!=null&&data.serpCorpus()!=null&&data.serpCorpus().matches(plan,data)&&data.receipt()==null&&data.joint()==null&&
             data.lighthouse()==null&&data.ga4AiReferral()==null&&data.browserComparison()==null&&data.canonryPageFinding()==null&&
             data.serpAdvanced()==null&&data.lighthouseDelivery()==null&&data.harImageResponse()==null&&data.canonryTrafficEvents()==null&&
             data.elmoAgentReadiness()==null&&data.elmoArticlePassages()==null&&data.harVideoResponse()==null&&
             data.elmoAuditManifest()==null&&data.canonryAgentJourney()==null);
+    }
+    static Outcome outcome(Plan plan,SourceData data){
+        if(data==null)return result(ABSENT,List.of());
+        requireCorpus(plan,data);
         var v=data.serpCorpus();var refs=v.pairs().stream().map(p->new EvidenceRef(SOURCE,v.snapshot().importId(),KIND,p.pairOrdinal())).toList();
         return result(v.snapshot().receiptSummary().freshEligibleCount()<2?INSUFFICIENT:refs.isEmpty()?NO_OVERLAP:POSITIVE,refs);
     }

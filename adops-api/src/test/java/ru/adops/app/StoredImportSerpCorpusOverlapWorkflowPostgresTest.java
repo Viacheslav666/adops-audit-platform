@@ -136,6 +136,23 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
             return new Selection(UUID.fromString(doc.path("importId").asText()),doc.path("receipt").path("normalizedSha256").asText());
         }finally{Arrays.fill(raw,(byte)0);}
     }
+    private Selection hostOriginal(MockMvc mvc,UUID project,UUID config,String variant,String query,int density,Instant observation)throws Exception{
+        byte[] raw=SerpCorpusHostNativeFixture.make(variant,query,density,observation);
+        assertTrue(raw.length<=524288);
+        try{
+            var pr=mvc.perform(post(path(project,"serp-advanced-import-previews")).with(user(OWNER).roles("OWNER")).with(csrf().asHeader())
+                .header("X-Workspace-Id",ws.toString()).contentType("application/json").content(upload(raw,config)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+            JsonNode preview=json.readTree(pr);
+            assertFalse(pr.contains("synthetic-v073-query"));assertFalse(pr.contains("example.com/fixture"));
+            String confirm=json.createObjectNode().put("previewId",preview.path("previewId").asText()).put("previewHash",preview.path("previewHash").asText()).put("confirmImport",true).toString();
+            var committed=mvc.perform(post(path(project,"serp-advanced-imports")).with(user(OWNER).roles("OWNER")).with(csrf().asHeader())
+                .header("X-Workspace-Id",ws.toString()).header("Idempotency-Key",key()).contentType("application/json").content(confirm))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+            var doc=json.readTree(committed);
+            return new Selection(UUID.fromString(doc.path("importId").asText()),doc.path("receipt").path("normalizedSha256").asText());
+        }finally{Arrays.fill(raw,(byte)0);}
+    }
     private String selection(UUID config,List<Selection> selected)throws Exception{
         var o=json.createObjectNode().put("configVersionId",config.toString()).put("catalogVersionId",CATALOG)
             .put("confirmAuthorizedAggregation",true).put("confirmDeclaredSelectedCore",true).put("acknowledgeUnverifiedAndNoCoverage",true);
@@ -239,7 +256,10 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
     private static int choose(int n){return n*(n-1)/2;}
     private static int pairOrdinal(int n,int i,int j){return ((i-1)*(2*n-i))/2+j-i;}
     private JsonNode assertSnapshot(JsonNode plan,JsonNode corpus,int n,int e,int f){
-        assertEquals(REV,plan.path("evaluatorRevision").asText());assertTrue(strings(plan.path("supportedRuleIds")).contains("N-03"));
+        assertCorpusSnapshot(plan,corpus,n,e,f,REV,"N-03");return oneSource(plan,SOURCE);
+    }
+    private JsonNode assertCorpusSnapshot(JsonNode plan,JsonNode corpus,int n,int e,int f,String expectedRevision,String ruleId){
+        assertEquals(expectedRevision,plan.path("evaluatorRevision").asText());assertTrue(strings(plan.path("supportedRuleIds")).contains(ruleId));
         JsonNode source=oneSource(plan,SOURCE),receipt=corpus.path("receipt"),summary=source.path("receiptSummary");
         fields(source,"source","importId","configVersionId","sourceVersion","normalizerRevision","bindingRevision","normalizedSha256","importedAt","observationAt","ageBasis","freshness","sourceTrust","populationCoverageKnown","authorizesMetricPass","receiptSummary");
         assertEquals(corpus.path("corpusId"),source.path("importId"));assertEquals(corpus.path("configVersionId"),source.path("configVersionId"));
@@ -299,7 +319,8 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
         }
         return groups;
     }
-    private void assertPairs(JsonNode evidence,JsonNode rule,JsonNode source,JsonNode corpus){
+    private void assertPairs(JsonNode evidence,JsonNode rule,JsonNode source,JsonNode corpus){assertPairs(evidence,rule,source,corpus,false);}
+    private void assertPairs(JsonNode evidence,JsonNode rule,JsonNode source,JsonNode corpus,boolean sharedHost){
         var expected=new ArrayList<Integer>();var expectedPayloads=new ArrayList<JsonNode>();var summary=source.path("receiptSummary");var statuses=summary.path("memberStatuses");
         var members=corpus.path("receipt").path("members");int n=members.size();
         for(int i=1;i<=n;i++)for(int j=i+1;j<=n;j++){
@@ -316,7 +337,7 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
                 g.set("leftItemOrdinals",json.valueToTree(left.get(hash)));g.set("rightItemOrdinals",json.valueToTree(right.get(hash)));}
             expectedPayloads.add(pair);
         }
-        var actual=new ArrayList<JsonNode>();evidence.path("items").forEach(r->{if(SOURCE.equals(r.path("source").asText()))actual.add(r);});
+        var actual=new ArrayList<JsonNode>();evidence.path("items").forEach(r->{if(SOURCE.equals(r.path("source").asText())&&(!sharedHost||KIND.equals(r.path("kind").asText())))actual.add(r);});
         assertEquals(expected.size(),actual.size());assertEquals(expected.size(),rule.path("matchedEvidenceCount").asInt());
         assertEquals(expected,actual.stream().map(r->r.path("ordinal").asInt()).toList());
         assertEquals(strings(rule.path("evidenceIds")),actual.stream().map(r->r.path("evidenceId").asText()).toList());
@@ -343,12 +364,13 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
         var confirm=json.createObjectNode().put("previewId",pr.path("previewId").asText()).put("previewHash",pr.path("previewHash").asText()).put("confirmOwnerUpload",true);
         return success(writeStored(mvc,path(project,"gsc-query-imports"),ws,OWNER,confirm,key(),true),201);
     }
-    private void assertPhysical(UUID project,JsonNode run,JsonNode rule,int expected){
+    private void assertPhysical(UUID project,JsonNode run,JsonNode rule,int expected){assertPhysicalKind(project,run,rule,expected,KIND,"N-03");}
+    private void assertPhysicalKind(UUID project,JsonNode run,JsonNode rule,int expected,String kind,String ruleId){
         UUID runId=uuid(run,"runId");
-        assertEquals(expected,scoped(ws,()->db.queryForObject("SELECT count(*)::int FROM s6_stored_evidence WHERE workspace_id=? AND project_id=? AND run_id=? AND source=? AND kind=?",Integer.class,ws,project,runId,SOURCE,KIND)).intValue());
-        var rows=scoped(ws,()->db.queryForList("SELECT id::text FROM s6_stored_evidence WHERE workspace_id=? AND project_id=? AND run_id=? AND source=? AND kind=? ORDER BY ordinal",String.class,ws,project,runId,SOURCE,KIND));
+        assertEquals(expected,scoped(ws,()->db.queryForObject("SELECT count(*)::int FROM s6_stored_evidence WHERE workspace_id=? AND project_id=? AND run_id=? AND source=? AND kind=?",Integer.class,ws,project,runId,SOURCE,kind)).intValue());
+        var rows=scoped(ws,()->db.queryForList("SELECT id::text FROM s6_stored_evidence WHERE workspace_id=? AND project_id=? AND run_id=? AND source=? AND kind=? ORDER BY ordinal",String.class,ws,project,runId,SOURCE,kind));
         assertEquals(strings(rule.path("evidenceIds")),rows);
-        assertEquals(1,scoped(ws,()->db.queryForObject("SELECT count(*)::int FROM s6_stored_rule_result WHERE workspace_id=? AND project_id=? AND run_id=? AND rule_id='N-03' AND witness_groups IS NULL AND joint_witness_groups IS NULL AND browser_witness_groups IS NULL AND canonry_issue_witness_groups IS NULL AND serp_witness_groups IS NULL",Integer.class,ws,project,runId)).intValue());
+        assertEquals(1,scoped(ws,()->db.queryForObject("SELECT count(*)::int FROM s6_stored_rule_result WHERE workspace_id=? AND project_id=? AND run_id=? AND rule_id=? AND witness_groups IS NULL AND joint_witness_groups IS NULL AND browser_witness_groups IS NULL AND canonry_issue_witness_groups IS NULL AND serp_witness_groups IS NULL",Integer.class,ws,project,runId,ruleId)).intValue());
     }
 
     @Test void denseTenDistinctNativeMembersFortyFivePairsAndSixSecuredHttpOperationsUnderBudget()throws Exception{
@@ -503,6 +525,204 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
             error(getStored(mvc,detail,ws,VIEWER),403,"WORKSPACE_ACCESS_DENIED");
         }
     }
+
+    private static final String HOST_KIND="SERP_CORPUS_HOST",HOST_REV="stored-import-evaluator-v31",
+        HOST_POS="RETAINED_SERP_CORPUS_HOST_QUERY_INVENTORY",HOST_SHORT="FRESH_ELIGIBLE_SERP_CORPUS_MEMBER_REQUIRED";
+    private static final List<String> HOST_MISSING=List.of("APPROVED_HOST_GROUPING_RULE","APPROVED_MARKET_DEVICE_SCOPE_VERIFICATION",
+        "APPROVED_QUERY_INVENTORY","COMPETITORS_DOMAIN_LABS_OBSERVATIONS","INDEPENDENT_NATIVE_REPORT_VERIFICATION",
+        "MANUAL_GEOGRAPHY_OFFER_AUDIENCE_REVIEW","MANUAL_INCOMPLETE_DEPTH_REVIEW","MANUAL_RELEVANT_COMPETITOR_SELECTION",
+        "REPRESENTATIVE_SERP_COVERAGE","VERIFIED_QUERY_CLUSTER_MEMBERSHIP");
+
+    private JsonNode assertHostRule(JsonNode ruleList,String reason,int count){
+        var r=rule(ruleList,"N-14");
+        assertEquals("COMPLETED",r.path("status").asText());assertEquals(count>0?"PARTIAL":"NO_DATA",r.path("verdict").asText());
+        assertTrue(r.path("complete").isBoolean());assertFalse(r.path("complete").asBoolean());
+        assertTrue(r.path("authorizesMetricPass").isBoolean());assertFalse(r.path("authorizesMetricPass").asBoolean());
+        assertEquals(List.of(reason),strings(r.path("reasonCodes")));
+        var missing=new TreeSet<>(HOST_MISSING);
+        switch(reason){
+            case ABSENT->missing.add("OWNER_SELECTED_SERP_CORPUS");
+            case HOST_SHORT->missing.add("FRESH_ELIGIBLE_SERP_CORPUS_MEMBER");
+            case HOST_POS->{}
+            default->fail("Unexpected N-14 reason");
+        }
+        assertEquals(new ArrayList<>(missing),strings(r.path("missingSources")));
+        assertEquals(count,r.path("matchedEvidenceCount").asInt());assertEquals(0,r.path("omittedEvidenceCount").asInt());
+        assertEquals(count,r.path("evidenceIds").size());assertEquals(count,new HashSet<>(strings(r.path("evidenceIds"))).size());
+        for(String group:List.of("witnessGroups","jointWitnessGroups","browserWitnessGroups","canonryIssueWitnessGroups","serpWitnessGroups"))assertFalse(r.has(group));
+        return r;
+    }
+    private void assertHosts(JsonNode evidence,JsonNode rule,JsonNode source,JsonNode corpus){
+        var roster=new TreeMap<String,TreeMap<Integer,List<Integer>>>();
+        var statuses=source.path("receiptSummary").path("memberStatuses");var members=corpus.path("receipt").path("members");
+        for(int i=0;i<members.size();i++){
+            int member=i+1;var status=statuses.get(i);if(!status.path("eligibleDepth10").asBoolean())continue;
+            var rows=members.get(i).path("rows");assertEquals(10,rows.size());
+            for(var row:rows){
+                assertEquals("USABLE",row.path("url").path("state").asText());
+                String host=row.path("url").path("hostSha256").asText();assertTrue(host.matches("[a-f0-9]{64}"));
+                // Full eligible roster, including stale-only hosts, establishes ordinal before freshness filtering.
+                roster.computeIfAbsent(host,k->new TreeMap<>());
+                if(status.path("freshAtPlan").asBoolean())roster.get(host).computeIfAbsent(member,k->new ArrayList<>()).add(row.path("itemOrdinal").asInt());
+            }
+        }
+        var expected=new ArrayList<JsonNode>();int ord=0;
+        for(var group:roster.values()){
+            ord++;if(group.isEmpty())continue;
+            var e=json.createObjectNode().put("hostOrdinal",ord).put("matchedQueryCount",group.size());
+            var matches=e.putArray("memberMatches");
+            for(var match:group.entrySet()){
+                var m=matches.addObject().put("memberOrdinal",match.getKey()).put("observedAt",statuses.get(match.getKey()-1).path("observedAt").asText());
+                m.set("itemOrdinals",json.valueToTree(match.getValue()));
+            }
+            expected.add(e);
+        }
+        var actual=new ArrayList<JsonNode>();evidence.path("items").forEach(r->{if(HOST_KIND.equals(r.path("kind").asText()))actual.add(r);});
+        assertEquals(expected.size(),actual.size());assertEquals(expected.size(),rule.path("matchedEvidenceCount").asInt());
+        assertEquals(strings(rule.path("evidenceIds")),actual.stream().map(r->r.path("evidenceId").asText()).toList());
+        var partition=new TreeMap<Integer,Set<Integer>>();
+        for(int i=0;i<actual.size();i++){
+            var row=actual.get(i);fields(row,"evidenceId","source","importId","normalizedSha256","kind","ordinal","sourceTrust","serpCorpusHost");
+            assertEquals(SOURCE,row.path("source").asText());assertEquals(source.path("importId"),row.path("importId"));
+            assertEquals(source.path("normalizedSha256"),row.path("normalizedSha256"));assertEquals("OWNER_UPLOADED_UNVERIFIED",row.path("sourceTrust").asText());
+            assertEquals(expected.get(i).path("hostOrdinal"),row.path("ordinal"));assertEquals(expected.get(i),row.path("serpCorpusHost"));
+            for(var m:row.path("serpCorpusHost").path("memberMatches"))for(var item:m.path("itemOrdinals"))
+                assertTrue(partition.computeIfAbsent(m.path("memberOrdinal").asInt(),k->new TreeSet<>()).add(item.asInt()),"One original item must belong to exactly one positive host");
+            for(String host:roster.keySet())assertFalse(row.path("serpCorpusHost").toString().contains(host));
+        }
+        for(int i=0;i<members.size();i++){
+            var st=statuses.get(i);
+            if(st.path("eligibleDepth10").asBoolean()&&st.path("freshAtPlan").asBoolean()){
+                var expectedItems=new TreeSet<Integer>();members.get(i).path("rows").forEach(x->expectedItems.add(x.path("itemOrdinal").asInt()));
+                assertEquals(10,expectedItems.size());assertEquals(expectedItems,partition.get(i+1));
+            }else assertFalse(partition.containsKey(i+1));
+        }
+    }
+
+    private void denseHostScenario(boolean joint)throws Exception{
+        assertEquals("adops_runtime",db.queryForObject("SELECT current_user::text",String.class));
+        assertEquals("3s",db.queryForObject("SHOW lock_timeout",String.class));
+        assertEquals("15s",db.queryForObject("SHOW idle_in_transaction_session_timeout",String.class));
+        assertEquals("0",db.queryForObject("SHOW statement_timeout",String.class));
+        try(var c=context()){
+            MockMvc mvc=mvc(c);Instant obs=databaseObservation();List<Selection> dense=new ArrayList<>();
+            for(int i=0;i<10;i++)dense.add(hostOriginal(mvc,p,cfg,joint?"joint":"standalone","dense-"+i,i<8?8:9,obs));
+            long bytes=sourceBytes(p);
+            assertTrue(bytes>=(SerpCorpusReceipt.MAX_SOURCE_BYTES*95L+99)/100&&bytes<=SerpCorpusReceipt.MAX_SOURCE_BYTES,
+                "Actual selected dense original JSONB bytes must be within 95-100% of cap: "+bytes);
+            JsonNode saved=corpus(mvc,p,cfg,dense);
+            assertEquals(10,saved.path("receipt").path("eligibleDepth10Count").asInt());
+            long start=System.nanoTime();JsonNode plan=plan(mvc,p,request(cfg,joint?List.of("N-03","N-14"):List.of("N-14"),choice(saved)));long createMs=elapsed(start);
+            start=System.nanoTime();JsonNode planRead=storedRead(mvc,planPath(p,plan));long getPlanMs=elapsed(start);
+            start=System.nanoTime();JsonNode run=run(mvc,p,plan,key());long launchMs=elapsed(start);
+            // No enclosing transaction: actual secured controller response serialized after production transaction COMMIT.
+            String detail=runPath(p,run);
+            start=System.nanoTime();JsonNode runRead=storedRead(mvc,detail);long getRunMs=elapsed(start);
+            start=System.nanoTime();JsonNode rules=storedRead(mvc,detail+"/rules");long rulesMs=elapsed(start);
+            start=System.nanoTime();JsonNode evidence=storedRead(mvc,detail+"/evidence");long evidenceMs=elapsed(start);
+            int hosts=joint?71:100,pairs=joint?45:0;
+            assertEquals(plan,planRead);assertEquals(run,runRead);assertEquals(HOST_REV,run.path("evaluatorRevision").asText());
+            assertEquals(joint?2:1,run.path("verdictCounts").path("PARTIAL").asInt());
+            assertEquals(0,run.path("verdictCounts").path("PASS").asInt());assertTrue(run.path("quality").isNull());
+            assertEquals(joint?2:1,rules.path("total").asInt());assertEquals(hosts+pairs,evidence.path("total").asInt());
+            assertEquals(1,plan.path("sources").size());
+            JsonNode src=assertCorpusSnapshot(plan,saved,10,10,10,HOST_REV,"N-14"),hostRule=assertHostRule(rules,HOST_POS,hosts);
+            assertHosts(evidence,hostRule,src,saved);assertPhysicalKind(p,run,hostRule,hosts,HOST_KIND,"N-14");
+            assertEquals(java.util.stream.IntStream.rangeClosed(1,hosts).boxed().toList(),
+                java.util.stream.StreamSupport.stream(evidence.path("items").spliterator(),false).filter(r->HOST_KIND.equals(r.path("kind").asText())).map(r->r.path("ordinal").asInt()).toList());
+            int commonHosts=0,singletons=0;
+            for(var item:evidence.path("items")){
+                if(HOST_KIND.equals(item.path("kind").asText())){
+                    var h=item.path("serpCorpusHost");int m=h.path("matchedQueryCount").asInt();
+                    if(m==1){singletons++;assertEquals(1,h.path("memberMatches").get(0).path("itemOrdinals").size());}
+                    else {commonHosts++;assertTrue(joint);assertEquals(10,m);for(var witness:h.path("memberMatches"))assertEquals(3,witness.path("itemOrdinals").size());}
+                }else{assertTrue(joint);assertEquals(KIND,item.path("kind").asText());assertEquals(3,item.path("serpCorpusPair").path("commonDistinctUrlCount").asInt());}
+            }
+            assertEquals(joint?1:0,commonHosts);assertEquals(joint?70:100,singletons);
+            if(joint){
+                JsonNode pairRule=assertRule(rules,POS,45);assertPairs(evidence,pairRule,src,saved,true);assertPhysical(p,run,pairRule,45);
+                assertTrue(Collections.disjoint(strings(pairRule.path("evidenceIds")),strings(hostRule.path("evidenceIds"))));
+            }else assertEquals(0,scoped(ws,()->db.queryForObject("SELECT count(*)::int FROM s6_stored_evidence WHERE run_id=? AND kind='SERP_CORPUS_PAIR'",Integer.class,uuid(run,"runId"))));
+            assertEquals(10,count(ws,"s3o_serp_advanced_import"));assertEquals(1,count(ws,"s3x_serp_corpus_import"));
+            System.out.printf(Locale.ROOT,"SERP corpus host dense native fixture scenario=%s selected=10 actualJsonbBytes=%d positiveHosts=%d positivePairs=%d createPlanMs=%d getPlanMs=%d launchCommitMs=%d getRunMs=%d rulesMs=%d evidenceMs=%d%n",
+                joint?"joint":"standalone",bytes,hosts,pairs,createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs);
+            assertTrue(java.util.stream.LongStream.of(createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs).max().orElseThrow()<=15000,
+                "Every actual dense host operation including deferred commit must pass existing 15s budget");
+        }
+    }
+
+    @Test void denseHostOneHundredAndSixActualSecuredOperationsUnderBudget()throws Exception{denseHostScenario(false);}
+    @Test void denseJointSeventyOneHostsFortyFivePairsAndSixActualSecuredOperationsUnderBudget()throws Exception{denseHostScenario(true);}
+
+    @Test void hostExplicitSharedSelectionIndependentOutcomesAndNoDataProof()throws Exception{
+        try(var c=context()){
+            MockMvc mvc=mvc(c);Instant obs=databaseObservation();
+            var a=hostOriginal(mvc,p,cfg,"repeat","repeat",0,obs);
+            var b=hostOriginal(mvc,p,cfg,"standalone","singleton",0,obs);
+            var missing=hostOriginal(mvc,p,cfg,"missing","missing",0,obs);
+            var oldA=hostOriginal(mvc,p,cfg,"joint","stale-a",0,obs.minus(Duration.ofDays(31)));
+            var oldB=hostOriginal(mvc,p,cfg,"joint","stale-b",0,obs.minus(Duration.ofDays(31)));
+            var both=corpus(mvc,p,cfg,List.of(a,b));
+            var one=corpus(mvc,p,cfg,List.of(a,missing));
+            var stale=corpus(mvc,p,cfg,List.of(oldA,oldB));
+            String plans=path(p,"stored-import-plans"),runs=path(p,"stored-import-runs");
+            var goodReq=request(cfg,List.of("N-03","N-14"),choice(both));
+            error(writeStored(mvc,plans,ws,OWNER,goodReq,null,false),403,null);
+            error(writeStored(mvc,plans,ws,VIEWER,goodReq,null,true),403,"WORKSPACE_ACCESS_DENIED");
+            error(writeStored(mvc,plans,ws2,OWNER,goodReq,null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("N-14"),new Choice(SOURCE,UUID.randomUUID())),null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("N-14")),null,true),400,null);
+            error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("N-03","N-14")),null,true),400,null);
+            error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("N-14"),choice(both),choice(both)),null,true),400,null);
+            var plan=plan(mvc,p,goodReq);String replayKey=key();var run=run(mvc,p,plan,replayKey);String detail=runPath(p,run);
+            var source=assertCorpusSnapshot(plan,both,2,2,2,HOST_REV,"N-14");var rules=storedRead(mvc,detail+"/rules");var ev=storedRead(mvc,detail+"/evidence");
+            var hr=assertHostRule(rules,HOST_POS,18);var pr=assertRule(rules,BELOW,0);
+            assertHosts(ev,hr,source,both);assertPairs(ev,pr,source,both,true);
+            assertEquals(18,ev.path("total").asInt());assertTrue(java.util.stream.StreamSupport.stream(ev.path("items").spliterator(),false)
+                .anyMatch(x->x.path("serpCorpusHost").path("memberMatches").get(0).path("itemOrdinals").size()==3));
+            assertEquals(run,run(mvc,p,plan,replayKey));
+            var onePlan=plan(mvc,p,request(cfg,List.of("N-03","N-14"),choice(one)));var oneRun=run(mvc,p,onePlan,key());
+            var oneSource=assertCorpusSnapshot(onePlan,one,2,1,1,HOST_REV,"N-14");var oneRules=storedRead(mvc,runPath(p,oneRun)+"/rules");var oneEv=storedRead(mvc,runPath(p,oneRun)+"/evidence");
+            assertHosts(oneEv,assertHostRule(oneRules,HOST_POS,8),oneSource,one);assertPairs(oneEv,assertRule(oneRules,SHORT,0),oneSource,one,true);
+            var oldPlan=plan(mvc,p,request(cfg,List.of("N-03","N-14"),choice(stale)));String oldKey=key();var oldRun=run(mvc,p,oldPlan,oldKey);
+            var oldSource=assertCorpusSnapshot(oldPlan,stale,2,2,0,HOST_REV,"N-14");var oldRules=storedRead(mvc,runPath(p,oldRun)+"/rules");var oldEv=storedRead(mvc,runPath(p,oldRun)+"/evidence");
+            assertHosts(oldEv,assertHostRule(oldRules,HOST_SHORT,0),oldSource,stale);assertPairs(oldEv,assertRule(oldRules,SHORT,0),oldSource,stale,true);
+            assertEquals(0,oldEv.path("total").asInt());
+            JsonNode gsc=gscImport(mvc,p,cfg);Choice g=new Choice("GSC_QUERY_CSV",uuid(gsc,"importId"));
+            error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("N-14","N-01"),choice(both)),null,true),400,"INVALID_STORED_PLAN");
+            error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("N-03","N-14","N-01"),choice(both)),null,true),400,"INVALID_STORED_PLAN");
+            var absentPlan=plan(mvc,p,request(cfg,List.of("N-03","N-14","N-01"),g));var absentRun=run(mvc,p,absentPlan,key());
+            var absentRules=storedRead(mvc,runPath(p,absentRun)+"/rules");
+            assertHostRule(absentRules,ABSENT,0);assertRule(absentRules,ABSENT,0);assertEquals(1,storedRead(mvc,runPath(p,absentRun)+"/evidence").path("total").asInt());
+            var mixedPlan=plan(mvc,p,request(cfg,List.of("N-03","N-14","N-01"),g,choice(both)));var mixedRun=run(mvc,p,mixedPlan,key());
+            var mixedSource=assertCorpusSnapshot(mixedPlan,both,2,2,2,HOST_REV,"N-14");var mixedRules=storedRead(mvc,runPath(p,mixedRun)+"/rules");
+            var mixedEv=storedRead(mvc,runPath(p,mixedRun)+"/evidence");assertHosts(mixedEv,assertHostRule(mixedRules,HOST_POS,18),mixedSource,both);
+            assertPairs(mixedEv,assertRule(mixedRules,BELOW,0),mixedSource,both,true);assertEquals(19,mixedEv.path("total").asInt());
+            assertTrue(Collections.disjoint(strings(rule(mixedRules,"N-01").path("evidenceIds")),strings(rule(mixedRules,"N-14").path("evidenceIds"))));
+            // Even a frozen no-data plan/run requires independent original V045 proof, including stale rows.
+            var pending=plan(mvc,p,request(cfg,List.of("N-14"),choice(stale)));
+            String originalJson=scoped(ws,()->db.queryForObject("SELECT pr.receipt::text FROM s3o_serp_advanced_import i JOIN s3o_serp_advanced_preview pr ON (i.workspace_id,i.project_id,i.preview_id)=(pr.workspace_id,pr.project_id,pr.id) WHERE i.workspace_id=? AND i.project_id=? AND i.id=?",String.class,ws,p,oldA.importId()));
+            ObjectNode altered=(ObjectNode)json.readTree(originalJson);altered.put("querySha256","0".repeat(64));
+            int runCount=count(ws,"s6_stored_run");
+            replaceDisposableOriginal(p,oldA.importId(),altered.toString());
+            try{
+                for(String path:List.of(planPath(p,oldPlan),runPath(p,oldRun),runPath(p,oldRun)+"/rules",runPath(p,oldRun)+"/evidence"))
+                    error(getStored(mvc,path,ws,VIEWER),500,"INVALID_STORED_SOURCE");
+                error(writeStored(mvc,runs,ws,OWNER,launch(oldPlan),oldKey,true),500,"INVALID_STORED_SOURCE");
+                error(writeStored(mvc,runs,ws,OWNER,launch(pending),key(),true),500,"INVALID_STORED_SOURCE");
+                error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("N-14"),choice(stale)),null,true),500,"INVALID_STORED_SOURCE");
+                assertEquals(runCount,count(ws,"s6_stored_run"));
+            }finally{replaceDisposableOriginal(p,oldA.importId(),originalJson);}
+            assertEquals(oldRun,run(mvc,p,oldPlan,oldKey));
+            assertEquals(run,run(mvc,p,plan,replayKey));rotate(p);
+            assertEquals(run,run(mvc,p,plan,replayKey));assertEquals(ev,storedRead(mvc,detail+"/evidence"));
+            error(writeStored(mvc,runs,ws,OWNER,launch(pending),key(),true),409,"STORED_PLAN_STALE");
+            changeDisposableMembership(OWNER,false);
+            assertEquals(run,success(getStored(mvc,detail,ws,OWNER),200));
+            error(writeStored(mvc,runs,ws,OWNER,launch(plan),replayKey,true),403,"WORKSPACE_ACCESS_DENIED");
+        }
+    }
+
     // Only the disposable PostgreSQL container; originals restored in finally and trigger always re-enabled before commit.
     private void replaceDisposableOriginal(UUID p,UUID id,String replacement)throws SQLException{
         try(Connection conn=migrator.getConnection()){
