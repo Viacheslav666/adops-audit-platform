@@ -182,6 +182,8 @@ class StagingDatabaseRolesPostgresTest {
         assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
         seedV28BeforeV070(ownerSource);
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("70").load().migrate();
+        assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
+        Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("71").load().migrate();
         // Run exact grant script twice to confirm repeatable privilege reconciliation.
         execute(migratorSource,read("grants.sql"));execute(migratorSource,read("grants.sql"));runtime=new JdbcTemplate(runtimeSource);tx=new TransactionTemplate(new DataSourceTransactionManager(runtimeSource));
         principal=principal(ISSUER,SUB);provision(ws1,principal,"OWNER","Lab One");provision(ws2,principal,"VIEWER","Lab Two",true); // explicit owner creates second workspace, then viewer separately
@@ -1128,8 +1130,8 @@ class StagingDatabaseRolesPostgresTest {
         assertTrue(runtime.queryForObject("SELECT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication FROM pg_roles WHERE rolname=current_user",Boolean.class));
         assertFalse(runtime.queryForObject("SELECT pg_has_role(current_user,'adops_owner','MEMBER')",Boolean.class));assertFalse(runtime.queryForObject("SELECT has_schema_privilege(current_user,'public','CREATE') OR has_database_privilege(current_user,current_database(),'CREATE,TEMP')",Boolean.class));
         assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles r ON r.oid=c.relowner WHERE n.nspname='public' AND c.relkind='r' AND r.rolname<>'adops_owner'",Integer.class));
-        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(69,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
-        assertEquals(java.util.stream.IntStream.rangeClosed(1,70).filter(v->v!=14).boxed().toList(),runtime.queryForList("SELECT CAST(version AS int) FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY CAST(version AS int)",Integer.class));
+        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(70,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
+        assertEquals(java.util.stream.IntStream.rangeClosed(1,71).filter(v->v!=14).boxed().toList(),runtime.queryForList("SELECT CAST(version AS int) FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY CAST(version AS int)",Integer.class));
         for(String sql:List.of("CREATE TABLE public.forbidden(id int)","CREATE TEMP TABLE forbidden(id int)","CREATE SCHEMA forbidden","CREATE ROLE forbidden","SET ROLE adops_owner","ALTER TABLE s1_workspace DISABLE ROW LEVEL SECURITY","TRUNCATE s1_workspace","DELETE FROM catalog_rule","INSERT INTO catalog_version(version,source_sha256,rule_count) VALUES('bad','"+HASH+"',184)"))assertThrows(DataAccessException.class,()->runtime.execute(sql),sql);
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("INSERT INTO s1_member(workspace_id,principal,role) VALUES(?,?,'OWNER')",ws1,"oidc:"+HASH)));
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("UPDATE s1_member SET role='OWNER' WHERE principal=?",principal)));
@@ -7138,5 +7140,376 @@ class StagingDatabaseRolesPostgresTest {
         new StagingDatabaseRoleGuard(runtime).verify();
     }
 
+
+    // V071 source-only role adversaries. Native synthetic inputs go through the exact
+    // unchanged Python V045 adapter and the actual independent Java V045 import repository.
+    private static final String V071_PREVIEW_INSERT="""
+        INSERT INTO s3x_serp_corpus_preview(workspace_id,project_id,id,config_version_id,catalog_version,created_by,
+            created_at,expires_at,receipt,selected_sources,source_set_sha256,core_sha256,normalized_sha256,preview_hash,
+            confirm_authorized_aggregation,confirm_declared_selected_core,acknowledge_unverified_and_no_coverage)
+        VALUES(?,?,?,?,'2026-12-23-v1',?,clock_timestamp(),clock_timestamp(),?::jsonb,?::jsonb,?,?,?,?,?,?,?)
+        RETURNING preview_hash
+        """;
+    private static final String V071_IMPORT_INSERT="""
+        INSERT INTO s3x_serp_corpus_import(workspace_id,project_id,id,preview_id,config_version_id,catalog_version,created_by,
+            created_at,status,idem_key,request_sha256,confirm_corpus,source_set_sha256,core_sha256,normalized_sha256,preview_hash)
+        VALUES(?,?,?,?,?,'2026-12-23-v1',?,clock_timestamp(),'COMMITTED',?,?,true,?,?,?,?)
+        RETURNING id
+        """;
+    private static final ObjectMapper V071_JSON=new ObjectMapper().findAndRegisterModules();
+    private static byte[] v071Native(String variant)throws Exception{
+        Path path=Path.of("..","scripts","synthetic_serp_corpus_fixture.py");
+        if(!Files.isRegularFile(path))path=Path.of("scripts","synthetic_serp_corpus_fixture.py");
+        assertTrue(Files.isRegularFile(path));
+        var process=new ProcessBuilder("python3","-B",path.toString(),"--variant",variant,"--output","-").start();
+        try{
+            assertTrue(process.waitFor(30,java.util.concurrent.TimeUnit.SECONDS),"Offline synthetic native adapter timed out");
+            assertEquals(0,process.exitValue(),"Offline synthetic native adapter failed");
+            byte[] raw=process.getInputStream().readAllBytes();
+            assertTrue(raw.length>0&&raw.length<=524288);
+            return raw;
+        }finally{if(process.isAlive())process.destroyForcibly();}
+    }
+    private static SerpAdvancedImportRepository.Import v071Original(UUID project,UUID config,String variant)throws Exception{
+        var original=new SerpAdvancedImportRepository(runtime,V071_JSON,new DataSourceTransactionManager(runtimeSource));
+        var scope=original.currentForPreview(ws1,project,principal);
+        assertEquals(config,scope.id());
+        var binding=new ru.adops.app.connector.serp.SerpAdvancedReportParser.Binding(ws1,project,config,"2026-12-23-v1",scope.origin());
+        var parsed=ru.adops.app.connector.serp.SerpAdvancedReportParser.parse(binding,UUID.randomUUID(),scope.parsedAt(),v071Native(variant));
+        var pr=original.preview(ws1,project,principal,config,scope.origin(),parsed);
+        var im=original.confirm(ws1,project,principal,pr.previewId(),pr.previewHash(),UUID.randomUUID().toString());
+        assertEquals(parsed,im.receipt());return im;
+    }
+    private static com.fasterxml.jackson.databind.node.ArrayNode v071Selected(SerpAdvancedImportRepository.Import... sources){
+        var selected=V071_JSON.createArrayNode();
+        java.util.Arrays.stream(sources).sorted(Comparator.comparing(s->s.importId().toString())).forEach(s->
+            selected.addObject().put("importId",s.importId().toString()).put("normalizedSha256",s.receipt().normalizedSha256()));
+        return selected;
+    }
+    private static com.fasterxml.jackson.databind.node.ObjectNode v071Derive(UUID project,UUID config,UUID id,com.fasterxml.jackson.databind.JsonNode selection){
+        try{
+            String encoded=in(ws1,()->runtime.queryForObject("SELECT s3x_serp_corpus_derive(?,?,?,'2026-12-23-v1',?,?::jsonb,clock_timestamp())::text",String.class,
+                ws1,project,config,id,selection.toString()));
+            return (com.fasterxml.jackson.databind.node.ObjectNode)V071_JSON.readTree(encoded);
+        }catch(DataAccessException e){throw e;}catch(Exception e){throw new AssertionError("Invalid fixture receipt",e);}
+    }
+    private static UUID v071Id(com.fasterxml.jackson.databind.JsonNode receipt){return UUID.fromString(receipt.path("receiptId").asText());}
+    private static com.fasterxml.jackson.databind.node.ObjectNode v071ForgeRehash(com.fasterxml.jackson.databind.node.ObjectNode receipt){
+        receipt.put("normalizedSha256",runtime.queryForObject("SELECT s3x_serp_corpus_normalized_digest(?::jsonb)",String.class,receipt.toString()));
+        return receipt;
+    }
+    private static String v071RawPreview(UUID project,UUID config,String actor,com.fasterxml.jackson.databind.JsonNode selection,
+        com.fasterxml.jackson.databind.JsonNode metadata,String payload,boolean acknowledge){
+        return in(ws1,()->runtime.queryForObject(V071_PREVIEW_INSERT,String.class,ws1,project,v071Id(metadata),config,actor,payload,selection.toString(),
+            metadata.path("sourceSetSha256").asText(),metadata.path("coreSha256").asText(),metadata.path("normalizedSha256").asText(),HASH,true,true,acknowledge));
+    }
+    private static String v071Preview(UUID project,UUID config,com.fasterxml.jackson.databind.JsonNode selection,com.fasterxml.jackson.databind.JsonNode r){
+        return v071RawPreview(project,config,principal,selection,r,r.toString(),true);
+    }
+    private static String v071ConfirmHash(UUID project,UUID preview,String hash,String actor,String key){
+        return runtime.queryForObject("""
+            SELECT s3x_serp_corpus_request_digest(jsonb_populate_record(NULL::s3x_serp_corpus_import,
+                jsonb_build_object('workspace_id',?::text,'project_id',?::text,'created_by',?::text,'idem_key',?::text,
+                'preview_id',?::text,'preview_hash',?::text,'confirm_corpus',true)))
+            """,String.class,ws1.toString(),project.toString(),actor,key,preview.toString(),hash);
+    }
+    private static UUID v071RawConfirm(UUID project,UUID config,UUID id,com.fasterxml.jackson.databind.JsonNode r,String previewHash,String actor,String key,String requestSha){
+        return in(ws1,()->runtime.queryForObject(V071_IMPORT_INSERT,UUID.class,ws1,project,id,v071Id(r),config,actor,key,requestSha,
+            r.path("sourceSetSha256").asText(),r.path("coreSha256").asText(),r.path("normalizedSha256").asText(),previewHash));
+    }
+    private static UUID v071Confirm(UUID project,UUID config,com.fasterxml.jackson.databind.JsonNode r,String hash,String key){
+        return v071RawConfirm(project,config,UUID.randomUUID(),r,hash,principal,key,v071ConfirmHash(project,v071Id(r),hash,principal,key));
+    }
+    private static boolean v071PreviewProof(UUID id){
+        return Boolean.TRUE.equals(in(ws1,()->runtime.queryForObject("SELECT s3x_serp_corpus_preview_proof(p) FROM s3x_serp_corpus_preview p WHERE id=?",Boolean.class,id)));
+    }
+    private static boolean v071ImportProof(UUID id){
+        return Boolean.TRUE.equals(in(ws1,()->runtime.queryForObject("""
+            SELECT s3x_serp_corpus_import_proof(p,i) FROM s3x_serp_corpus_import i
+            JOIN s3x_serp_corpus_preview p ON (i.workspace_id,i.project_id,i.preview_id)=(p.workspace_id,p.project_id,p.id) WHERE i.id=?
+            """,Boolean.class,id)));
+    }
+    private static <T>T v071Owner(Supplier<T> operation){
+        return new TransactionTemplate(new DataSourceTransactionManager(Objects.requireNonNull(owner.getDataSource()))).execute(t->{
+            owner.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws1.toString());return operation.get();});
+    }
+    private static void v071OwnerTriggers(String table,boolean enabled){
+        assertTrue(Set.of("s3x_serp_corpus_preview","s3x_serp_corpus_import").contains(table));
+        owner.execute("ALTER TABLE "+table+(enabled?" ENABLE":" DISABLE")+" TRIGGER USER");
+    }
+    @Test void v071CorpusDirectRestrictedProofAndImmutableScope()throws Exception{
+        UUID config=UUID.randomUUID(),project=v070Project(ws1,config,"V071 synthetic corpus direct proof");
+        var a=v071Original(project,config,"alpha");var b=v071Original(project,config,"beta");
+        var c=v071Original(project,config,"gamma");
+        var selected=v071Selected(a,b);var r=v071Derive(project,config,UUID.randomUUID(),selected);
+        assertEquals(2,r.path("coreCount").asInt());assertEquals(2,r.path("eligibleDepth10Count").asInt());
+        for(var member:r.path("members")){
+            var rows=member.path("rows");assertEquals(10,rows.size());assertEquals(2,rows.get(0).path("itemOrdinal").asInt());
+            assertEquals(rows.get(0).path("url").path("urlSha256"),rows.get(1).path("url").path("urlSha256"));
+            assertNotEquals(rows.get(0).path("rankGroup"),rows.get(0).path("rankAbsolute"));
+        }
+        String ph=v071Preview(project,config,selected,r);assertTrue(v071PreviewProof(v071Id(r)));
+        String key=UUID.randomUUID().toString();UUID im=v071Confirm(project,config,r,ph,key);assertTrue(v071ImportProof(im));
+        assertEquals(0,in(ws2,()->runtime.queryForObject("SELECT count(*)::int FROM s3x_serp_corpus_preview WHERE id=?",Integer.class,v071Id(r))));
+        assertEquals(0,in(ws2,()->runtime.queryForObject("SELECT count(*)::int FROM s3x_serp_corpus_import WHERE id=?",Integer.class,im)));
+        // A forged composite immutable record (no persisted edits) with regressed,
+        // future or exclusive-expiry timestamp is never a historical proof.
+        for(String badTime:List.of("p.created_at-interval '1 microsecond'","clock_timestamp()+interval '1 second'","p.expires_at")){
+            String proofSql="SELECT s3x_serp_corpus_import_proof(p,jsonb_populate_record(NULL::s3x_serp_corpus_import,to_jsonb(i)||jsonb_build_object('created_at',"+badTime+"))) FROM s3x_serp_corpus_import i JOIN s3x_serp_corpus_preview p ON (i.workspace_id,i.project_id,i.preview_id)=(p.workspace_id,p.project_id,p.id) WHERE i.id=?";
+            assertEquals("XX000",state(assertThrows(DataAccessException.class,()->in(ws1,()->runtime.queryForObject(proofSql,Boolean.class,im)))));
+        }
+        assertEquals("P71A9",state(assertThrows(DataAccessException.class,()->v071Confirm(project,config,r,ph,key))));
+        assertEquals("P71A6",state(assertThrows(DataAccessException.class,()->v071Confirm(project,config,r,ph,UUID.randomUUID().toString()))));
+        // Reversed input is canonicalized by the pure selected-set derivation, but raw guard must reject noncanonical selection.
+        var reversed=V071_JSON.createArrayNode().add(selected.get(1)).add(selected.get(0));
+        var reverseReceipt=v071Derive(project,config,UUID.randomUUID(),reversed);
+        assertEquals(r.path("sourceSetSha256"),reverseReceipt.path("sourceSetSha256"));
+        assertEquals(r.path("coreSha256"),reverseReceipt.path("coreSha256"));
+        assertNotEquals(r.path("normalizedSha256"),reverseReceipt.path("normalizedSha256"));
+        assertEquals("XX000",state(assertThrows(DataAccessException.class,()->v071Preview(project,config,reversed,reverseReceipt))));
+        String secondHash=v071Preview(project,config,selected,reverseReceipt);
+        assertEquals("P71A7",state(assertThrows(DataAccessException.class,()->v071Confirm(project,config,reverseReceipt,secondHash,UUID.randomUUID().toString()))));
+        var overlap=v071Selected(a,c);var overlapReceipt=v071Derive(project,config,UUID.randomUUID(),overlap);
+        assertEquals(2,overlapReceipt.path("coreCount").asInt());assertEquals(1,overlapReceipt.path("eligibleDepth10Count").asInt());
+        assertEquals("MISSING_RANK_GROUP",overlapReceipt.path("members").findValuesAsText("eligibilityReason").stream().filter("MISSING_RANK_GROUP"::equals).findFirst().orElseThrow());
+        String overlapHash=v071Preview(project,config,overlap,overlapReceipt);
+        assertEquals("P71A4",state(assertThrows(DataAccessException.class,()->v071Confirm(project,config,overlapReceipt,"b".repeat(64),UUID.randomUUID().toString()))));
+        assertEquals("XX000",state(assertThrows(DataAccessException.class,()->v071RawConfirm(project,config,UUID.randomUUID(),overlapReceipt,overlapHash,principal,UUID.randomUUID().toString(),HASH))));
+        UUID second=v071Confirm(project,config,overlapReceipt,overlapHash,UUID.randomUUID().toString());assertTrue(v071ImportProof(second));
+        assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("UPDATE s3x_serp_corpus_preview SET preview_hash=? WHERE id=?",HASH,v071Id(r))));
+        assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("DELETE FROM s3x_serp_corpus_import WHERE id=?",im)));
+        assertThrows(DataAccessException.class,()->runtime.execute("TRUNCATE s3x_serp_corpus_preview"));
+        assertThrows(DataAccessException.class,()->runtime.execute("TRUNCATE s3x_serp_corpus_import"));
+        // No V071 source admission into existing V29 or archived evaluator contracts.
+        assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("INSERT INTO s6_stored_plan(workspace_id,project_id,id,config_version_id,catalog_version,created_by,rule_ids,sources,max_age_days,important_url_sha256,expires_at,plan_hash) VALUES(?,?,?,?,'2026-12-23-v1',?,'[\"N-01\"]',?::jsonb,90,'[]',clock_timestamp(),?)",
+            ws1,project,UUID.randomUUID(),config,principal,"[{\"source\":\"SERP_ADVANCED_CORPUS_OWNER\",\"importId\":\""+im+"\"}]",HASH)));
+        UUID rotated=UUID.randomUUID();in(ws1,()->{runtime.update("INSERT INTO s1_config(workspace_id,project_id,id,version,payload) VALUES(?,?,?,2,'{\"siteUrl\":\"https://other.example.com/\"}')",ws1,project,rotated);
+            runtime.update("UPDATE s1_project SET current_config_id=? WHERE workspace_id=? AND id=?",rotated,ws1,project);return true;});
+        assertTrue(v071ImportProof(im));assertTrue(v071ImportProof(second));
+        assertEquals("P71A0",state(assertThrows(DataAccessException.class,()->v071Confirm(project,config,reverseReceipt,secondHash,UUID.randomUUID().toString()))));
+        assertEquals(3,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3o_serp_advanced_import WHERE project_id=?",Integer.class,project)));
+        assertEquals(3,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3o_serp_advanced_preview WHERE project_id=?",Integer.class,project)));
+    }
+    @Test void v071CorpusIndependentForgeryAndOriginalPreflight()throws Exception{
+        UUID config=UUID.randomUUID(),project=v070Project(ws1,config,"V071 synthetic corpus forgery");
+        var a=v071Original(project,config,"alpha");var b=v071Original(project,config,"beta");
+        var duplicate=v071Original(project,config,"duplicate-query");var adjacent=v071Original(project,config,"adjacent-day");
+        var context=v071Original(project,config,"context");var selected=v071Selected(a,b);
+        for(var invalid:List.of(v071Selected(a,adjacent),v071Selected(a,context)))
+            assertEquals("P71AD",state(assertThrows(DataAccessException.class,()->v071Derive(project,config,UUID.randomUUID(),invalid))));
+        assertEquals("P71AE",state(assertThrows(DataAccessException.class,()->v071Derive(project,config,UUID.randomUUID(),v071Selected(a,duplicate)))));
+        var missing=selected.deepCopy();((com.fasterxml.jackson.databind.node.ObjectNode)missing.get(0)).put("importId",UUID.randomUUID().toString());
+        assertEquals("P71AB",state(assertThrows(DataAccessException.class,()->v071Derive(project,config,UUID.randomUUID(),missing))));
+        UUID otherCfg=UUID.randomUUID(),otherProject=v070Project(ws1,otherCfg,"V071 synthetic foreign project");
+        var foreign=v071Original(otherProject,otherCfg,"alpha");
+        assertEquals("P71AB",state(assertThrows(DataAccessException.class,()->v071Derive(project,config,UUID.randomUUID(),v071Selected(a,foreign)))));
+        var wrongHash=selected.deepCopy();((com.fasterxml.jackson.databind.node.ObjectNode)wrongHash.get(0)).put("normalizedSha256",HASH);
+        assertEquals("P71AC",state(assertThrows(DataAccessException.class,()->v071Derive(project,config,UUID.randomUUID(),wrongHash))));
+        var decimal=v071Derive(project,config,UUID.randomUUID(),selected);
+        String decimalPayload=runtime.queryForObject("SELECT jsonb_set(?::jsonb,'{coreCount}','2.0'::jsonb)::text",String.class,decimal.toString());
+        assertTrue(decimalPayload.contains("\"coreCount\": 2.0"));
+        // PostgreSQL may normalize exponent spelling to the same canonical integer at the JSONB boundary.
+        // Our guard enforces observable canonical JSONB, not unobservable original lexical input.
+        String exponent=runtime.queryForObject("SELECT jsonb_set(?::jsonb,'{coreCount}','2e0'::jsonb)::text",String.class,decimal.toString());
+        assertEquals(runtime.queryForObject("SELECT ?::jsonb::text",String.class,decimal.toString()),exponent);
+        assertEquals("XX000",state(assertThrows(DataAccessException.class,()->v071RawPreview(project,config,principal,selected,decimal,decimalPayload,true))));
+        var forged=v071Derive(project,config,UUID.randomUUID(),selected);forged.put("eligibleDepth10Count",1);v071ForgeRehash(forged);
+        assertEquals("XX000",state(assertThrows(DataAccessException.class,()->v071Preview(project,config,selected,forged))));
+        var wrongRow=v071Derive(project,config,UUID.randomUUID(),selected);
+        ((com.fasterxml.jackson.databind.node.ObjectNode)wrongRow.at("/members/0/rows/0/url")).put("urlSha256","f".repeat(64));v071ForgeRehash(wrongRow);
+        assertEquals("XX000",state(assertThrows(DataAccessException.class,()->v071Preview(project,config,selected,wrongRow))));
+        var extra=v071Derive(project,config,UUID.randomUUID(),selected);extra.put("unexpected",true);
+        assertEquals("XX000",state(assertThrows(DataAccessException.class,()->v071Preview(project,config,selected,extra))));
+        var repeated=V071_JSON.createArrayNode().add(selected.get(0)).add(selected.get(0));
+        var repeatCandidate=v071Derive(project,config,UUID.randomUUID(),selected);
+        assertEquals("XX000",state(assertThrows(DataAccessException.class,()->v071Preview(project,config,repeated,repeatCandidate))));
+        var flags=v071Derive(project,config,UUID.randomUUID(),selected);
+        String viewer=principal(ISSUER,"v071-corpus-viewer-"+UUID.randomUUID());provision(ws1,viewer,"VIEWER","");
+        assertEquals("XX000",state(assertThrows(DataAccessException.class,()->v071RawPreview(project,config,viewer,selected,flags,flags.toString(),true))));
+        assertEquals("P71AA",state(assertThrows(DataAccessException.class,()->v071Confirm(project,config,flags,HASH,UUID.randomUUID().toString()))));
+        assertEquals("XX000",state(assertThrows(DataAccessException.class,()->v071RawPreview(project,config,principal,selected,flags,flags.toString(),false))));
+        assertEquals(0,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3x_serp_corpus_preview WHERE project_id=?",Integer.class,project)));
+        var good=v071Derive(project,config,UUID.randomUUID(),selected);String ph=v071Preview(project,config,selected,good);
+        UUID goodId=v071Id(good),im=v071Confirm(project,config,good,ph,UUID.randomUUID().toString());
+        String saved=in(ws1,()->runtime.queryForObject("SELECT receipt::text FROM s3x_serp_corpus_preview WHERE id=?",String.class,goodId));
+        // Disposable controlled corruption: never repair by dropping original sources or accepting unproved counters.
+        v071OwnerTriggers("s3x_serp_corpus_preview",false);
+        try{
+            assertEquals(1,v071Owner(()->owner.update("UPDATE s3x_serp_corpus_preview SET receipt=jsonb_set(receipt,'{coreCount}','2.0'::jsonb) WHERE id=?",goodId)));
+        }finally{v071OwnerTriggers("s3x_serp_corpus_preview",true);}
+        try{assertEquals("XX000",state(assertThrows(DataAccessException.class,()->v071ImportProof(im))));}
+        finally{
+            v071OwnerTriggers("s3x_serp_corpus_preview",false);
+            try{assertEquals(1,v071Owner(()->owner.update("UPDATE s3x_serp_corpus_preview SET receipt=?::jsonb WHERE id=?",saved,goodId)));}
+            finally{v071OwnerTriggers("s3x_serp_corpus_preview",true);}
+        }
+        assertTrue(v071ImportProof(im));assertTrue(v071PreviewProof(goodId));
+    }
+    @Test void v071CorpusAclDriftRejected(){
+        var guard=new StagingDatabaseRoleGuard(runtime);guard.verify();
+        var probes=List.of(
+            List.of("GRANT EXECUTE ON FUNCTION s3x_serp_corpus_derive(uuid,uuid,uuid,text,uuid,jsonb,timestamptz) TO adops_gsc_fixture_worker","REVOKE EXECUTE ON FUNCTION s3x_serp_corpus_derive(uuid,uuid,uuid,text,uuid,jsonb,timestamptz) FROM adops_gsc_fixture_worker"),
+            List.of("GRANT EXECUTE ON FUNCTION s3x_serp_corpus_normalized_digest(jsonb) TO PUBLIC","REVOKE EXECUTE ON FUNCTION s3x_serp_corpus_normalized_digest(jsonb) FROM PUBLIC"),
+            List.of("GRANT UPDATE(receipt) ON s3x_serp_corpus_preview TO adops_runtime","REVOKE UPDATE(receipt) ON s3x_serp_corpus_preview FROM adops_runtime"),
+            List.of("GRANT SELECT(selected_sources) ON s3x_serp_corpus_preview TO adops_gsc_fixture_worker","REVOKE SELECT(selected_sources) ON s3x_serp_corpus_preview FROM adops_gsc_fixture_worker"),
+            List.of("GRANT SELECT(normalized_sha256) ON s3x_serp_corpus_import TO PUBLIC","REVOKE SELECT(normalized_sha256) ON s3x_serp_corpus_import FROM PUBLIC"),
+            List.of("GRANT SELECT ON s3x_serp_corpus_import TO adops_runtime WITH GRANT OPTION","REVOKE GRANT OPTION FOR SELECT ON s3x_serp_corpus_import FROM adops_runtime"),
+            List.of("REVOKE EXECUTE ON FUNCTION s3x_serp_corpus_import_proof(s3x_serp_corpus_preview,s3x_serp_corpus_import) FROM adops_runtime","GRANT EXECUTE ON FUNCTION s3x_serp_corpus_import_proof(s3x_serp_corpus_preview,s3x_serp_corpus_import) TO adops_runtime"),
+            List.of("ALTER TABLE s3x_serp_corpus_preview NO FORCE ROW LEVEL SECURITY","ALTER TABLE s3x_serp_corpus_preview FORCE ROW LEVEL SECURITY"));
+        for(var probe:probes){owner.execute(probe.get(0));try{assertThrows(IllegalStateException.class,guard::verify);}finally{owner.execute(probe.get(1));}}
+        guard.verify();
+        owner.execute("CREATE FUNCTION s3x_serp_corpus_selected(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT $1'");
+        try{assertThrows(IllegalStateException.class,guard::verify);}
+        finally{owner.execute("DROP FUNCTION s3x_serp_corpus_selected(text)");}
+        owner.update("UPDATE flyway_schema_history SET version='999' WHERE version='071'");
+        try{assertThrows(IllegalStateException.class,guard::verify);}
+        finally{owner.update("UPDATE flyway_schema_history SET version='071' WHERE version='999'");}
+        guard.verify();
+    }
+
+    @Test void v071CorpusExactIndependentCensusLimits()throws Exception{
+        UUID config=UUID.randomUUID(),project=v070Project(ws1,config,"V071 synthetic corpus quota census");
+        var a=v071Original(project,config,"alpha");var b=v071Original(project,config,"beta");var selection=v071Selected(a,b);
+        List<UUID> honest=new ArrayList<>();com.fasterxml.jackson.databind.node.ObjectNode first=null;
+        String firstHash=null;
+        for(int i=0;i<10;i++){
+            var r=v071Derive(project,config,UUID.randomUUID(),selection);
+            String h=v071Preview(project,config,selection,r);honest.add(v071Id(r));
+            if(i==0){first=r;firstHash=h;}
+        }
+        assertNotNull(first);assertNotNull(firstHash);
+        var capped=v071Derive(project,config,UUID.randomUUID(),selection);
+        assertEquals("P71A2",state(assertThrows(DataAccessException.class,()->v071Preview(project,config,selection,capped))));
+        // Deterministic strict boundary (no flaky claim of landing on clock_timestamp exactly).
+        assertEquals(1,runtime.queryForObject("""
+            SELECT count(*)::int FROM (VALUES ('2001-01-02T00:00:00Z'::timestamptz),('2001-01-02T00:00:00.000001Z'::timestamptz),
+                ('2001-01-01T23:59:59.999999Z'::timestamptz)) a(created_at)
+            WHERE created_at>'2001-01-02T01:00:00Z'::timestamptz-interval '1 hour'
+            """,Integer.class));
+        UUID firstId=honest.getFirst();
+        var original=in(ws1,()->runtime.queryForMap("SELECT created_at,expires_at,preview_hash FROM s3x_serp_corpus_preview WHERE id=?",firstId));
+        // Disposable census-only retime: original V045 commits are untouched. This
+        // temporarily old unconfirmed preview is NOT represented as valid proof
+        // (its original-source chronology is necessarily newer). Restore immediately.
+        v071OwnerTriggers("s3x_serp_corpus_preview",false);
+        try{
+            assertEquals(1,v071Owner(()->owner.update("""
+                WITH t AS (SELECT clock_timestamp()-interval '1 hour'-interval '1 second' AS stamp)
+                UPDATE s3x_serp_corpus_preview p SET created_at=t.stamp,expires_at=t.stamp+interval '15 minutes',
+                preview_hash=s3x_serp_corpus_preview_digest(jsonb_populate_record(NULL::s3x_serp_corpus_preview,
+                    to_jsonb(p)||jsonb_build_object('created_at',t.stamp,'expires_at',t.stamp+interval '15 minutes')))
+                FROM t WHERE p.id=?
+                """,firstId)));
+        }finally{v071OwnerTriggers("s3x_serp_corpus_preview",true);}
+        try{
+            assertEquals(9,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3x_serp_corpus_preview WHERE project_id=? AND created_at>clock_timestamp()-interval '1 hour'",Integer.class,project)));
+            v071Preview(project,config,selection,capped);honest.add(v071Id(capped));
+        }finally{
+            v071OwnerTriggers("s3x_serp_corpus_preview",false);
+            try{assertEquals(1,v071Owner(()->owner.update("UPDATE s3x_serp_corpus_preview SET created_at=?,expires_at=?,preview_hash=? WHERE id=?",original.get("created_at"),original.get("expires_at"),original.get("preview_hash"),firstId)));}
+            finally{v071OwnerTriggers("s3x_serp_corpus_preview",true);}
+        }
+        assertTrue(v071PreviewProof(firstId));assertTrue(v071PreviewProof(v071Id(capped)));
+        // Guard census only in this isolated disposable test: temporary clones
+        // have deliberately different row IDs from their receiptId and never
+        // participate in source/proof/read API. All source and actual guard
+        // fixtures above are real adapter-generated committed V045 reports.
+        // The lifetime preview bound ordinarily prevents 101 imports; probe
+        // the independent import guard with an isolated 100-row census.
+        String cloneSql="""
+            INSERT INTO s3x_serp_corpus_preview(workspace_id,project_id,id,config_version_id,catalog_version,created_by,created_at,expires_at,
+                receipt,selected_sources,source_set_sha256,core_sha256,normalized_sha256,preview_hash,confirm_authorized_aggregation,confirm_declared_selected_core,acknowledge_unverified_and_no_coverage)
+            SELECT p.workspace_id,p.project_id,gen_random_uuid(),p.config_version_id,p.catalog_version,p.created_by,p.created_at,p.expires_at,
+                p.receipt,p.selected_sources,encode(sha256(convert_to('synthetic-v071-quota-census-'||g::text,'UTF8')),'hex'),p.core_sha256,p.normalized_sha256,
+                p.preview_hash,true,true,true FROM s3x_serp_corpus_preview p CROSS JOIN generate_series(1,?) g WHERE p.id=?
+            """;
+        String fake="id<>(receipt->>'receiptId')::uuid";
+        v071OwnerTriggers("s3x_serp_corpus_preview",false);
+        try{assertEquals(89,v071Owner(()->owner.update(cloneSql,89,firstId)));}
+        finally{v071OwnerTriggers("s3x_serp_corpus_preview",true);}
+        try{
+            assertEquals(100,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3x_serp_corpus_preview WHERE project_id=?",Integer.class,project)));
+            var exceeds=v071Derive(project,config,UUID.randomUUID(),selection);
+            assertEquals("P71A1",state(assertThrows(DataAccessException.class,()->v071Preview(project,config,selection,exceeds))));
+        }finally{
+            v071OwnerTriggers("s3x_serp_corpus_preview",false);
+            try{assertEquals(89,v071Owner(()->owner.update("DELETE FROM s3x_serp_corpus_preview WHERE project_id=? AND "+fake,project)));}
+            finally{v071OwnerTriggers("s3x_serp_corpus_preview",true);}
+        }
+        assertEquals(11,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3x_serp_corpus_preview WHERE project_id=?",Integer.class,project)));
+        v071OwnerTriggers("s3x_serp_corpus_preview",false);v071OwnerTriggers("s3x_serp_corpus_import",false);
+        try{
+            v071Owner(()->{
+                assertEquals(100,owner.update(cloneSql,100,firstId));
+                assertEquals(100,owner.update("""
+                    INSERT INTO s3x_serp_corpus_import(workspace_id,project_id,id,preview_id,config_version_id,catalog_version,created_by,created_at,status,idem_key,
+                        request_sha256,confirm_corpus,source_set_sha256,core_sha256,normalized_sha256,preview_hash)
+                    SELECT workspace_id,project_id,gen_random_uuid(),id,config_version_id,catalog_version,created_by,created_at,'COMMITTED',id::text,
+                        ?,true,source_set_sha256,core_sha256,normalized_sha256,preview_hash FROM s3x_serp_corpus_preview WHERE project_id=? AND id<>(receipt->>'receiptId')::uuid
+                    """,HASH,project));return true;});
+        }finally{v071OwnerTriggers("s3x_serp_corpus_import",true);v071OwnerTriggers("s3x_serp_corpus_preview",true);}
+        var intended=first;String intendedHash=firstHash;
+        try{
+            assertEquals(100,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3x_serp_corpus_import WHERE project_id=?",Integer.class,project)));
+            assertEquals("P71A8",state(assertThrows(DataAccessException.class,()->v071Confirm(project,config,intended,intendedHash,UUID.randomUUID().toString()))));
+        }finally{
+            v071OwnerTriggers("s3x_serp_corpus_preview",false);v071OwnerTriggers("s3x_serp_corpus_import",false);
+            try{
+                v071Owner(()->{
+                    assertEquals(100,owner.update("DELETE FROM s3x_serp_corpus_import WHERE project_id=? AND preview_id IN (SELECT id FROM s3x_serp_corpus_preview WHERE project_id=? AND "+fake+")",project,project));
+                    assertEquals(100,owner.update("DELETE FROM s3x_serp_corpus_preview WHERE project_id=? AND "+fake,project));return true;});
+            }finally{v071OwnerTriggers("s3x_serp_corpus_import",true);v071OwnerTriggers("s3x_serp_corpus_preview",true);}
+        }
+        assertEquals(0,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3x_serp_corpus_import WHERE project_id=?",Integer.class,project)));
+        assertTrue(v071PreviewProof(firstId));assertTrue(v071ImportProof(v071Confirm(project,config,intended,intendedHash,UUID.randomUUID().toString())));
+        assertEquals(2,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s3o_serp_advanced_import WHERE project_id=?",Integer.class,project)));
+    }
+
+    @Test void v071CorpusExactIndependentDigestGolden()throws Exception{
+        // Independently calculated fixed UTF-8 token vector; never persisted as a source.
+        String ws="00000000-0000-0000-0000-000000000001",p="00000000-0000-0000-0000-000000000002",
+            cfg="00000000-0000-0000-0000-000000000003",preview="00000000-0000-0000-0000-000000000004",
+            a="7fffffff-0000-0000-0000-000000000001",b="80000000-0000-0000-0000-000000000001";
+        String core="39bf1c6b586da943a88e017030d5a9d5d62b2d4630fea1086b0381d6d71bc842",
+            set="33160582b220c0f79290bd9751f18556e5ac60eda2815905855e4d5d739ec2ae",
+            normalized="08bb410d44785a2be164783eb18bd1b600ade6e25128bdca1f10740ac89c64ab",
+            previewHash="573aaf8f8f212b16a98606f59f9159309cd11a220ca82d5e4f7ef0feaac05b43";
+        var reversed=V071_JSON.createArrayNode();
+        reversed.addObject().put("importId",b).put("normalizedSha256","c".repeat(64));
+        reversed.addObject().put("importId",a).put("normalizedSha256","b".repeat(64));
+        String canonical=runtime.queryForObject("SELECT s3x_serp_corpus_selected(?::jsonb)::text",String.class,reversed.toString());
+        assertEquals(a,V071_JSON.readTree(canonical).get(0).path("importId").asText());
+        assertEquals(set,runtime.queryForObject("SELECT s3x_serp_corpus_source_set_digest(?::uuid,?::uuid,?::uuid,'2026-12-23-v1',?::jsonb)",String.class,ws,p,cfg,reversed.toString()));
+        String receipt="""
+            {"receiptId":"%s","workspaceId":"%s","projectId":"%s","configVersionId":"%s","catalogVersionId":"2026-12-23-v1",
+             "expectedOriginSha256":"%s","source":"SERP_ADVANCED_CORPUS_OWNER","sourceVersion":"owner-selection-v1",
+             "normalizerRevision":"retained-serp-top10-corpus-v1","bindingRevision":"serp-corpus-binding-v1","sourceTrust":"OWNER_UPLOADED_UNVERIFIED",
+             "populationCoverageKnown":false,"authorizesMetricPass":false,"nativeApiVersion":"0.1.1","searchDomainSha256":"%s",
+             "locationCode":1,"languageCode":"en","device":"DESKTOP","os":"WINDOWS","declaredUtcDay":"2026-01-01",
+             "observedAtMin":"2026-01-01T00:00:00Z","observedAtMax":"2026-01-01T23:59:59Z","coreCount":2,"eligibleDepth10Count":0,
+             "coreSha256":"%s","sourceSetSha256":"%s","members":[
+               {"importId":"%s","normalizedSha256":"%s","querySha256":"%s","observedAt":"2026-01-01T00:00:00Z",
+                 "importCreatedAt":"2026-01-02T00:00:00.123456Z","spellState":"NONE_REPORTED","nativeItemsState":"NOT_AVAILABLE",
+                 "eligibleDepth10":false,"eligibilityReason":"NATIVE_ITEMS_NOT_RETAINED","rows":[]},
+               {"importId":"%s","normalizedSha256":"%s","querySha256":"%s","observedAt":"2026-01-01T23:59:59Z",
+                 "importCreatedAt":"2026-01-02T00:00:00.654321Z","spellState":"CORRECTION_REPORTED","nativeItemsState":"ARRAY_RETAINED",
+                 "eligibleDepth10":false,"eligibilityReason":"QUERY_CORRECTION_REPORTED","rows":[
+                   {"itemOrdinal":9,"rankGroup":3,"rankAbsolute":7,"page":1,"position":"LEFT","url":{"state":"UNAVAILABLE","urlSha256":null,"hostSha256":null}}]}],
+             "normalizedSha256":"%s"}
+            """.formatted(preview,ws,p,cfg,"d".repeat(64),"e".repeat(64),core,set,a,"b".repeat(64),"a".repeat(64),b,"c".repeat(64),"f".repeat(64),normalized);
+        assertEquals(core,runtime.queryForObject("SELECT s3x_serp_corpus_core_digest(?::jsonb)",String.class,receipt));
+        assertEquals(normalized,runtime.queryForObject("SELECT s3x_serp_corpus_normalized_digest(?::jsonb)",String.class,receipt));
+        assertEquals(previewHash,runtime.queryForObject("""
+            SELECT s3x_serp_corpus_preview_digest(jsonb_populate_record(NULL::s3x_serp_corpus_preview,
+                jsonb_build_object('workspace_id',?::text,'project_id',?::text,'config_version_id',?::text,'catalog_version','2026-12-23-v1','id',?::text,
+                'created_by','тестовый actor','created_at','2026-01-02T00:00:01.123456Z','expires_at','2026-01-02T00:15:01.123456Z',
+                'confirm_authorized_aggregation',true,'confirm_declared_selected_core',true,'acknowledge_unverified_and_no_coverage',true,'normalized_sha256',?::text)))
+            """,String.class,ws,p,cfg,preview,normalized));
+        assertEquals("aaed5965b25bf477a6fc1da8370395e83e551d3744f460ef2737cd28ee0b1438",runtime.queryForObject("""
+            SELECT s3x_serp_corpus_request_digest(jsonb_populate_record(NULL::s3x_serp_corpus_import,
+                jsonb_build_object('workspace_id',?::text,'project_id',?::text,'created_by','тестовый actor','idem_key','synthetic-key-0123456',
+                'preview_id',?::text,'preview_hash',?::text,'confirm_corpus',true)))
+            """,String.class,ws,p,preview,previewHash));
+    }
 
 }

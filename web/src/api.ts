@@ -1,7 +1,7 @@
 import {parseCatalog,parseSession} from './model';
 type ApiRequest={method:'GET'|'POST';path:string};
 /** Opt-in response checks for new strict owner-import endpoints. Legacy calls keep their existing contract. */
-export type JsonResponsePolicy={expectedStatus:number;problem:(input:unknown,status:number)=>boolean};
+export type JsonResponsePolicy={expectedStatus:number;problem:(input:unknown,status:number)=>boolean;parseBody?:(raw:string)=>unknown};
 function noStore(response:Response){return response.headers.get('cache-control')?.split(',').some(v=>v.trim().toLowerCase()==='no-store')===true&&!response.headers.has('etag')}
 export class ApiError extends Error{constructor(public readonly status:number,public readonly problemCode?:string,public readonly request?:ApiRequest,public readonly problemStatusMatches=false,public readonly problemRow?:number|null,public readonly problemGroup?:number|null,public readonly problemProfile?:number|null){super('HTTP '+status)}}
 const unauthorizedListeners=new Set<()=>void>();
@@ -13,13 +13,13 @@ async function decode(response:Response,request:ApiRequest,policy?:JsonResponseP
   if(response.status===401)reportUnauthorized();
   let problemCode:string|undefined,problemRow:number|null|undefined,problemGroup:number|null|undefined,problemProfile:number|null|undefined,problemStatusMatches=false;
   if(response.headers.get('content-type')?.includes('json')){
-   try{const p:unknown=await response.json();if(isRecord(p)&&typeof p.code==='string'){problemStatusMatches=policy?noStore(response)&&response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()==='application/problem+json'&&policy.problem(p,response.status):p.status===response.status;if(!policy||problemStatusMatches)problemCode=p.code;if(policy&&problemStatusMatches&&(p.row===null||typeof p.row==='number'))problemRow=p.row;if(policy&&problemStatusMatches){if(p.groupOrdinal===null||typeof p.groupOrdinal==='number')problemGroup=p.groupOrdinal;if(p.profileOrdinal===null||typeof p.profileOrdinal==='number')problemProfile=p.profileOrdinal;}}}catch{/* HTTP status remains authoritative */}
+   try{const p:unknown=policy?.parseBody?policy.parseBody(await response.text()):await response.json();if(isRecord(p)&&typeof p.code==='string'){problemStatusMatches=policy?noStore(response)&&response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()==='application/problem+json'&&policy.problem(p,response.status):p.status===response.status;if(!policy||problemStatusMatches)problemCode=p.code;if(policy&&problemStatusMatches&&(p.row===null||typeof p.row==='number'))problemRow=p.row;if(policy&&problemStatusMatches){if(p.groupOrdinal===null||typeof p.groupOrdinal==='number')problemGroup=p.groupOrdinal;if(p.profileOrdinal===null||typeof p.profileOrdinal==='number')problemProfile=p.profileOrdinal;}}}catch{/* HTTP status remains authoritative */}
   }
   throw new ApiError(response.status,problemCode,request,problemStatusMatches,problemRow,problemGroup,problemProfile);
  }
  if(policy&&(response.status!==policy.expectedStatus||!noStore(response)||response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()!=='application/json'))throw Error('Сервис вернул непроверяемый ответ');
  if(!response.headers.get('content-type')?.includes('application/json'))throw Error('Сервис вернул не JSON');
- return response.json() as Promise<unknown>;
+ return policy?.parseBody?policy.parseBody(await response.text()):response.json() as Promise<unknown>;
 }
 function workspaceHeaders(workspaceId?:string):Record<string,string>{if(workspaceId===undefined)return {};if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(workspaceId))throw Error('Некорректная рабочая область');return {'X-Workspace-Id':workspaceId}}
 function ensureApiPath(path:string){if(!path.startsWith('/api/v1/')||path.startsWith('//')||path.includes('\\'))throw Error('Некорректный адрес API')}

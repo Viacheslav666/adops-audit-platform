@@ -20,6 +20,8 @@ jobs:
         run: python -m unittest discover -s scripts -p "test_normalize_browser_comparison_report.py"
       - name: S3o offline masked saved SERP Advanced validator (stdlib, no network)
         run: python -m unittest discover -s scripts -p "test_normalize_saved_serp_advanced.py"
+      - name: Verify synthetic V071 saved corpus inputs through pinned offline V045 adapter
+        run: python -m unittest discover -s scripts -p "test_synthetic_serp_corpus_fixture.py"
       - name: Validate offline masked saved Lighthouse delivery adapter (fixture only)
         run: python -m unittest discover -s scripts -p "test_normalize_saved_lighthouse_delivery.py"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -364,6 +366,10 @@ jobs:
         env:
           ADOPS_SERP_ADVANCED_IMPORT_UI_SMOKE: fixture
         run: python scripts/browser_smoke_s3o_serp_advanced.py
+      - name: S3x owner-selected saved SERP corpus, F5 recovery and history (synthetic only)
+        env:
+          ADOPS_SERP_CORPUS_UI_SMOKE: fixture
+        run: python scripts/browser_smoke_s3x_serp_corpus.py
       - name: S3p masked owner Lighthouse delivery import through local API (synthetic fixture only)
         env:
           ADOPS_LIGHTHOUSE_DELIVERY_IMPORT_UI_SMOKE: fixture
