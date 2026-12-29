@@ -70,6 +70,7 @@ class StagingDatabaseRolesPostgresTest {
         owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','N-26',145,'PARTIAL','UNIMPLEMENTED','{\"id\":\"N-26\",\"mode\":\"PARTIAL\",\"readiness\":\"UNIMPLEMENTED\"}')");
         owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','N-01',146,'PARTIAL','UNIMPLEMENTED','{\"id\":\"N-01\",\"mode\":\"PARTIAL\",\"readiness\":\"UNIMPLEMENTED\"}')");
         owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','N-03',147,'PARTIAL','UNIMPLEMENTED','{\"id\":\"N-03\",\"mode\":\"PARTIAL\",\"readiness\":\"UNIMPLEMENTED\"}')");
+        owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','N-14',148,'PARTIAL','UNIMPLEMENTED','{\"id\":\"N-14\",\"mode\":\"PARTIAL\",\"readiness\":\"UNIMPLEMENTED\"}')");
         assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
         seedV1BeforeV019(ownerSource);
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("19").load().migrate();
