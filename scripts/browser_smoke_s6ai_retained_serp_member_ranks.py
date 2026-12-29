@@ -243,14 +243,27 @@ with sync_playwright() as pw:
             rank=result.get_by_label("Сохранённые минимальные группы органического ранга (N-15)",exact=True)
             expect(rank).to_be_visible(timeout=20000)
             expect(rank.get_by_text(re.compile(r"Положительные отчёты: 2\."))).to_be_visible(timeout=20000)
-            for m in expected_ranks:
-                expect(rank.get_by_text(re.compile(rf"Отчёт №{m['memberOrdinal']} · UTC"))).to_be_visible()
-                for h in m["hostMatches"]:
-                    # Same exact host/min/ordinal may occur for both reports.
+            member_nodes=rank.locator(":scope > ol > li")
+            expect(member_nodes).to_have_count(len(expected_ranks))
+            for member_index,m in enumerate(expected_ranks):
+                member=member_nodes.nth(member_index)
+                expect(member).to_be_visible()
+                expect(member.locator(":scope > a")).to_have_text(f'Отчёт №{m["memberOrdinal"]}')
+                expect(member.locator(":scope > div > p")).to_have_text(f'Отчёт №{m["memberOrdinal"]} · UTC {m["observedAt"]}.')
+                host_nodes=member.locator(":scope > div > ul > li")
+                expect(host_nodes).to_have_count(len(m["hostMatches"]))
+                for host_index,h in enumerate(m["hostMatches"]):
+                    host_node=host_nodes.nth(host_index)
+                    expect(host_node).to_be_visible()
                     label=f'Хост №{h["hostOrdinal"]}: минимальный rank_group {h["minRankGroup"]}; исходный номер лучшей строки {h["bestItemOrdinal"]}.'
-                    expect(rank.get_by_text(label,exact=True).first).to_be_visible()
-                    for row in h["rows"]:
-                        expect(rank.get_by_text(f'rank_group {row["rankGroup"]} · исходная строка {row["itemOrdinal"]}',exact=True).first).to_be_visible()
+                    # Exact direct React text, excluding the nested list of rank evidence.
+                    direct=host_node.evaluate("(node) => Array.from(node.childNodes).filter(child => child.nodeType === 3).map(child => child.textContent).join('')")
+                    assert direct==label
+                    row_nodes=host_node.locator(":scope > ul > li")
+                    expect(row_nodes).to_have_count(len(h["rows"]))
+                    expect(row_nodes).to_have_text([f'rank_group {row["rankGroup"]} · исходная строка {row["itemOrdinal"]}' for row in h["rows"]])
+                    for row_index in range(len(h["rows"])):
+                        expect(row_nodes.nth(row_index)).to_be_visible()
             expect(rank.get_by_text(re.compile("не сравнение видимости",re.IGNORECASE))).to_be_visible()
             if joint:
                 host=result.get_by_label("Сохранённая инвентаризация хостов N-14",exact=True)

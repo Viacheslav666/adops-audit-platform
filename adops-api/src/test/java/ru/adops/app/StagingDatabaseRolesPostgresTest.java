@@ -6236,7 +6236,7 @@ class StagingDatabaseRolesPostgresTest {
         assertEquals("plpgsql",last.get("lanname"));assertEquals("i",last.get("volatility"));assertEquals(Boolean.TRUE,last.get("proisstrict"));assertEquals(Boolean.FALSE,last.get("prosecdef"));assertEquals("adops_owner",last.get("rolname"));
         String lastBody=(String)last.get("prosrc");
         assertEquals(1L,java.util.regex.Pattern.compile("\\bs6ai_prior_outer_revision\\s*\\(").matcher(lastBody).results().count());
-        assertTrue(lastBody.contains("prior_revision:=s6ai_prior_outer_revision(revision,rules);"));assertTrue(lastBody.contains("THEN prior_revision"));
+        assertTrue(lastBody.contains("prior_revision:=s6ai_prior_outer_revision(revision,rules);"));assertTrue(lastBody.contains("RETURN CASE WHEN prior_revision='stored-import-evaluator-v31' THEN 'stored-import-evaluator-v30' ELSE prior_revision END;"));
         var top=runtime.queryForMap(sql,"s6ai_prior_outer_revision");
         assertEquals("sql",top.get("lanname"));assertEquals("i",top.get("volatility"));assertEquals(Boolean.TRUE,top.get("proisstrict"));assertEquals(Boolean.FALSE,top.get("prosecdef"));assertEquals("adops_owner",top.get("rolname"));
         assertEquals("stored-import-evaluator-v26",runtime.queryForObject("SELECT s6ad_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v27",all));
@@ -6255,6 +6255,7 @@ class StagingDatabaseRolesPostgresTest {
         assertEquals("stored-import-evaluator-v30",runtime.queryForObject("SELECT s6ah_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v31","[\"N-14\",\"N-03\",\"N-01\"]"));
         assertEquals("stored-import-evaluator-v30",runtime.queryForObject("SELECT s6ah_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v31","[\"N-14\"]"));
         assertEquals("stored-import-evaluator-v30",runtime.queryForObject("SELECT s6ah_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v31","[\"N-14\",\"N-01\"]"));
+        assertEquals("stored-import-evaluator-v30",runtime.queryForObject("SELECT s6ah_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v32","[\"N-15\",\"N-14\",\"N-03\",\"N-01\"]"));
         assertEquals("stored-import-evaluator-v33",runtime.queryForObject("SELECT s6ah_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v33",all));
         assertEquals(101,runtime.queryForObject("""
             SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN pg_roles r ON r.oid=p.proowner
