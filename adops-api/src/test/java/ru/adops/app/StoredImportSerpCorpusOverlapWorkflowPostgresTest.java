@@ -932,6 +932,255 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
             }catch(RuntimeException|SQLException|Error e){conn.rollback();throw e;}
         }
     }
+
+    private static final String FEATURE_SOURCE="SERP_ADVANCED_OWNER",FEATURE_KIND="SERP_FEATURE_BLOCK",FEATURE_REV="stored-import-evaluator-v33";
+    private static final String FEATURE_POS="RETAINED_SERP_TOP_LEVEL_FEATURE_BLOCKS",FEATURE_ABSENT="OWNER_SELECTED_SERP_REPORT_REQUIRED",
+        FEATURE_STALE="FRESH_COMPATIBLE_SERP_REPORT_REQUIRED",FEATURE_CORRECTION="SERP_QUERY_CORRECTION_REPORTED",FEATURE_EMPTY="NO_RETAINED_SERP_FEATURE_BLOCK";
+    private static final List<String> FEATURE_MISSING=List.of("APPROVED_QUERY_CLUSTER_AND_MARKET_SCOPE","CONTENT_TYPE_CLASSIFICATION",
+        "INDEPENDENT_NATIVE_SERP_VERIFICATION","LOCAL_PACK_OBSERVATIONS","MANUAL_AMBIGUOUS_INTENT_REVIEW","REPRESENTATIVE_SERP_COVERAGE",
+        "TARGET_PAGE_CONTENT_EVIDENCE","VERIFIED_QUERY_INTENT_MATCH");
+    private record FeatureOriginal(Selection selection,JsonNode raw,JsonNode receipt){}
+    private FeatureOriginal featureOriginal(MockMvc mvc,UUID project,UUID config,String variant,String query,Instant observation)throws Exception{
+        byte[] raw=SerpFeatureBlockNativeFixture.make(variant,query,observation);
+        assertTrue(raw.length<=524288);
+        try{
+            var input=json.readTree(raw);
+            var preview=success(mvc.perform(post(path(project,"serp-advanced-import-previews")).with(user(OWNER).roles("OWNER")).with(csrf().asHeader())
+                .header("X-Workspace-Id",ws.toString()).contentType("application/json").content(upload(raw,config))).andReturn(),201);
+            String confirmed=json.createObjectNode().put("previewId",preview.path("previewId").asText()).put("previewHash",preview.path("previewHash").asText()).put("confirmImport",true).toString();
+            var committed=success(mvc.perform(post(path(project,"serp-advanced-imports")).with(user(OWNER).roles("OWNER")).with(csrf().asHeader())
+                .header("X-Workspace-Id",ws.toString()).header("Idempotency-Key",key()).contentType("application/json").content(confirmed)).andReturn(),201);
+            Selection selected=new Selection(uuid(committed,"importId"),committed.path("receipt").path("normalizedSha256").asText());
+            // Independently retain the exact offline mask input, not a reconstruction from summary counts.
+            return new FeatureOriginal(selected,input,committed.path("receipt"));
+        }finally{Arrays.fill(raw,(byte)0);}
+    }
+    private Choice featureChoice(FeatureOriginal feature){return new Choice(FEATURE_SOURCE,feature.selection().importId());}
+    private JsonNode assertFeatureRule(JsonNode ruleList,String reason,int count){
+        var r=rule(ruleList,"N-04");fields(r,"ruleId","status","verdict","complete","reasonCodes","missingSources","evidenceIds","matchedEvidenceCount","omittedEvidenceCount","authorizesMetricPass");
+        assertEquals("COMPLETED",r.path("status").asText());assertEquals(count>0?"PARTIAL":"NO_DATA",r.path("verdict").asText());
+        assertTrue(r.path("complete").isBoolean());assertFalse(r.path("complete").asBoolean());
+        assertTrue(r.path("authorizesMetricPass").isBoolean());assertFalse(r.path("authorizesMetricPass").asBoolean());
+        assertEquals(List.of(reason),strings(r.path("reasonCodes")));
+        var missing=new TreeSet<>(FEATURE_MISSING);
+        switch(reason){
+            case FEATURE_POS->{}
+            case FEATURE_ABSENT->missing.add("OWNER_SELECTED_SERP_REPORT");
+            case FEATURE_STALE->missing.add("FRESH_COMPATIBLE_SERP_REPORT");
+            case FEATURE_CORRECTION->missing.add("UNCORRECTED_REPORTED_QUERY_CONTEXT");
+            case FEATURE_EMPTY->missing.add("RETAINED_SERP_FEATURE_BLOCKS");
+            default->fail("Unexpected N-04 reason");
+        }
+        assertEquals(List.copyOf(missing),strings(r.path("missingSources")));
+        assertEquals(count,r.path("matchedEvidenceCount").asInt());assertEquals(0,r.path("omittedEvidenceCount").asInt());
+        assertEquals(count,r.path("evidenceIds").size());assertEquals(count,new HashSet<>(strings(r.path("evidenceIds"))).size());return r;
+    }
+    private void assertFeatureEvidence(UUID project,JsonNode run,JsonNode evidence,JsonNode r,JsonNode source,FeatureOriginal original,int f,int snippets,int paa){
+        var actual=new ArrayList<JsonNode>();evidence.path("items").forEach(x->{if(FEATURE_KIND.equals(x.path("kind").asText()))actual.add(x);});
+        assertEquals(f,actual.size());assertEquals(strings(r.path("evidenceIds")),actual.stream().map(x->x.path("evidenceId").asText()).toList());
+        if(f>0){
+            assertNotNull(original);assertEquals("FRESH",source.path("freshness").asText());
+            assertEquals("NONE_REPORTED",source.path("receipt").path("spellState").asText());
+            assertEquals(original.selection().importId().toString(),source.path("importId").asText());assertEquals(original.selection().normalizedSha256(),source.path("normalizedSha256").asText());
+            assertEquals(snippets,source.path("receipt").path("counts").path("featuredSnippetItems").asInt());assertEquals(paa,source.path("receipt").path("counts").path("paaItems").asInt());
+            var expected=new ArrayList<JsonNode>();for(var item:original.raw().path("items"))if(Set.of("FEATURED_SNIPPET","PEOPLE_ALSO_ASK").contains(item.path("type").asText()))
+                expected.add(json.createObjectNode().put("itemOrdinal",item.path("itemOrdinal").asInt()).put("blockType",item.path("type").asText()).put("observedAt",original.raw().path("observedAt").asText()));
+            assertEquals(f,expected.size());assertEquals(expected,actual.stream().map(x->x.path("serpFeatureBlock")).toList());
+            assertEquals(snippets,actual.stream().filter(x->"FEATURED_SNIPPET".equals(x.path("serpFeatureBlock").path("blockType").asText())).count());
+            assertEquals(paa,actual.stream().filter(x->"PEOPLE_ALSO_ASK".equals(x.path("serpFeatureBlock").path("blockType").asText())).count());
+            for(var item:actual){
+                fields(item,"evidenceId","source","importId","normalizedSha256","kind","ordinal","sourceTrust","serpFeatureBlock");
+                fields(item.path("serpFeatureBlock"),"itemOrdinal","blockType","observedAt");
+                assertEquals(source.path("importId"),item.path("importId"));assertEquals(source.path("normalizedSha256"),item.path("normalizedSha256"));
+                assertEquals("OWNER_UPLOADED_UNVERIFIED",item.path("sourceTrust").asText());assertEquals(FEATURE_SOURCE,item.path("source").asText());
+                assertEquals(item.path("ordinal"),item.path("serpFeatureBlock").path("itemOrdinal"));
+                assertEquals(Instant.parse(source.path("observationAt").asText()),Instant.parse(item.path("serpFeatureBlock").path("observedAt").asText()));
+            }
+        }
+        UUID id=uuid(run,"runId");
+        assertEquals(f,scoped(ws,()->db.queryForObject("SELECT count(*)::int FROM s6_stored_evidence WHERE workspace_id=? AND project_id=? AND run_id=? AND source=? AND kind=?",Integer.class,ws,project,id,FEATURE_SOURCE,FEATURE_KIND)).intValue());
+        assertEquals(strings(r.path("evidenceIds")),scoped(ws,()->db.queryForList("SELECT id::text FROM s6_stored_evidence WHERE workspace_id=? AND project_id=? AND run_id=? AND source=? AND kind=? ORDER BY ordinal",String.class,ws,project,id,FEATURE_SOURCE,FEATURE_KIND)));
+        assertEquals(1,scoped(ws,()->db.queryForObject("SELECT count(*)::int FROM s6_stored_rule_result WHERE workspace_id=? AND project_id=? AND run_id=? AND rule_id='N-04' AND witness_groups IS NULL AND joint_witness_groups IS NULL AND browser_witness_groups IS NULL AND canonry_issue_witness_groups IS NULL AND serp_witness_groups IS NULL",Integer.class,ws,project,id)).intValue());
+    }
+    private record MeasuredFeatureRun(JsonNode plan,JsonNode run,JsonNode rules,JsonNode evidence, long createMs,long getPlanMs,long launchMs,long getRunMs,long rulesMs,long evidenceMs){}
+    private MeasuredFeatureRun measuredFeature(MockMvc mvc,UUID project,JsonNode request)throws Exception{
+        long start=System.nanoTime();JsonNode plan=plan(mvc,project,request);long createMs=elapsed(start);
+        start=System.nanoTime();JsonNode planRead=storedRead(mvc,planPath(project,plan));long getPlanMs=elapsed(start);
+        start=System.nanoTime();JsonNode run=run(mvc,project,plan,key());long launchMs=elapsed(start);
+        // No surrounding transaction: the secured HTTP response returns after the production commit.
+        String detail=runPath(project,run);
+        start=System.nanoTime();JsonNode runRead=storedRead(mvc,detail);long getRunMs=elapsed(start);
+        start=System.nanoTime();JsonNode rules=storedRead(mvc,detail+"/rules");long rulesMs=elapsed(start);
+        start=System.nanoTime();JsonNode evidence=storedRead(mvc,detail+"/evidence");long evidenceMs=elapsed(start);
+        assertEquals(plan,planRead);assertEquals(run,runRead);assertEquals(FEATURE_REV,run.path("evaluatorRevision").asText());
+        assertTrue(run.path("quality").isNull());assertEquals(0,run.path("verdictCounts").path("PASS").asInt());
+        assertTrue(java.util.stream.LongStream.of(createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs).max().orElseThrow()<=15000,
+            "Every actual V075 measured operation including secured launch commit must pass existing 15s budget: "+List.of(createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs));
+        return new MeasuredFeatureRun(plan,run,rules,evidence,createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs);
+    }
+    private void featureTiming(String name,int selected,long selectedBytes,FeatureOriginal feature,int hosts,int pairs,int members,int blocks,MeasuredFeatureRun timed){
+        System.out.printf(Locale.ROOT,"SERP feature blocks native fixture scenario=%s selected=%d actualJsonbBytes=%d featureNativeItems=%d featureRetainedItems=%d featureSnippets=%d featurePaa=%d positiveHosts=%d positivePairs=%d positiveMembers=%d positiveBlocks=%d physicalRefs=%d createPlanMs=%d getPlanMs=%d launchCommitMs=%d getRunMs=%d rulesMs=%d evidenceMs=%d%n",
+            name,selected,selectedBytes,feature.raw().path("nativeItemsCount").asInt(),feature.raw().path("items").size(),
+            feature.receipt().path("counts").path("featuredSnippetItems").asInt(),feature.receipt().path("counts").path("paaItems").asInt(),hosts,pairs,members,blocks,timed.evidence().path("total").asInt(),
+            timed.createMs(),timed.getPlanMs(),timed.launchMs(),timed.getRunMs(),timed.rulesMs(),timed.evidenceMs());
+    }
+    private long selectedFeatureBytes(UUID project,UUID config,List<Selection> selected){
+        var ids=json.valueToTree(selected.stream().map(Selection::importId).map(UUID::toString).toList());
+        return scoped(ws,()->{
+            var results=db.queryForMap("""
+                SELECT count(*)::int AS selected,count(DISTINCT i.id)::int AS distinct_selected,
+                COALESCE(sum(octet_length(pr.receipt::text)),0)::bigint AS actual_bytes,
+                COALESCE(max(octet_length(pr.receipt::text)),0)::int AS max_receipt
+                FROM s3o_serp_advanced_import i JOIN s3o_serp_advanced_preview pr ON
+                (i.workspace_id,i.project_id,i.preview_id,i.config_version_id,i.catalog_version,i.file_sha256,i.native_file_sha256,i.binding_sha256,i.declaration_sha256,i.preview_hash,i.created_by)
+                =(pr.workspace_id,pr.project_id,pr.id,pr.config_version_id,pr.catalog_version,pr.file_sha256,pr.native_file_sha256,pr.binding_sha256,pr.declaration_sha256,pr.preview_hash,pr.created_by)
+                WHERE i.workspace_id=? AND i.project_id=? AND i.config_version_id=? AND i.catalog_version=? AND i.status='COMMITTED' AND i.confirm_import
+                AND i.id IN(SELECT value::uuid FROM jsonb_array_elements_text(?::jsonb) value)
+                """,ws,project,config,CATALOG,ids.toString());
+            assertEquals(selected.size(),results.get("selected"));assertEquals(selected.size(),results.get("distinct_selected"));
+            assertTrue(((Number)results.get("max_receipt")).intValue()<=1048576);
+            return ((Number)results.get("actual_bytes")).longValue();
+        });
+    }
+    private void assertFeatureRollingQuota(MockMvc mvc,Instant observation)throws Exception{
+        assertEquals(10,scoped(ws,()->db.queryForObject("SELECT count(*)::int FROM s3o_serp_advanced_preview WHERE project_id=? AND created_at>clock_timestamp()-interval '1 hour'",Integer.class,p)).intValue());
+        assertEquals(10,count(ws,"s3o_serp_advanced_preview"));assertEquals(10,count(ws,"s3o_serp_advanced_import"));
+        var raw=SerpFeatureBlockNativeFixture.make("standalone","eleventh-valid-v075",observation);
+        // Prove the eleventh request really parses as a valid native mask rather than malformed input.
+        var binding=new ru.adops.app.connector.serp.SerpAdvancedReportParser.Binding(ws,p,cfg,CATALOG,ORIGIN);
+        var parsed=ru.adops.app.connector.serp.SerpAdvancedReportParser.parse(binding,UUID.randomUUID(),observation.plusSeconds(3600),raw);
+        assertEquals(100,parsed.items().size());
+        var rejected=mvc.perform(post(path(p,"serp-advanced-import-previews")).with(user(OWNER).roles("OWNER")).with(csrf().asHeader())
+            .header("X-Workspace-Id",ws.toString()).contentType("application/json").content(upload(raw,cfg))).andReturn();
+        error(rejected,429,"SERP_PREVIEW_RATE_LIMIT");
+        assertEquals(10,count(ws,"s3o_serp_advanced_preview"));assertEquals(10,count(ws,"s3o_serp_advanced_import"));
+        assertEquals(10,scoped(ws,()->db.queryForObject("SELECT count(*)::int FROM s3o_serp_advanced_preview WHERE project_id=? AND created_at>clock_timestamp()-interval '1 hour'",Integer.class,p)).intValue());
+        Arrays.fill(raw,(byte)0);
+    }
+    private void denseFeatureScenario(boolean sharedOriginal)throws Exception{
+        assertEquals("adops_runtime",db.queryForObject("SELECT current_user::text",String.class));
+        assertEquals("3s",db.queryForObject("SHOW lock_timeout",String.class));assertEquals("15s",db.queryForObject("SHOW idle_in_transaction_session_timeout",String.class));
+        assertEquals("0",db.queryForObject("SHOW statement_timeout",String.class));
+        try(var c=context()){
+            MockMvc mvc=mvc(c);Instant obs=databaseObservation();List<Selection> selected=new ArrayList<>();
+            FeatureOriginal feature=null;
+            if(sharedOriginal){feature=featureOriginal(mvc,p,cfg,"joint","v075-eligible-block",obs);selected.add(feature.selection());}
+            for(int i=0;i<9;i++)selected.add(hostOriginal(mvc,p,cfg,"joint","v075-dense-"+i,9,obs));
+            if(!sharedOriginal)feature=featureOriginal(mvc,p,cfg,"standalone","v075-independent-block",obs);
+            int members=sharedOriginal?10:9,hosts=sharedOriginal?71:64,pairs=sharedOriginal?45:36,blocks=sharedOriginal?90:100;
+            assertEquals(sharedOriginal,selected.contains(feature.selection()));assertEquals(members,selected.size());
+            long bytes=selectedFeatureBytes(p,cfg,selected);
+            assertTrue(bytes>=(SerpCorpusReceipt.MAX_SOURCE_BYTES*95L+99)/100&&bytes<=SerpCorpusReceipt.MAX_SOURCE_BYTES,
+                "Actual selected V075 dense original JSONB bytes must be within 95-100% of cap: "+bytes);
+            JsonNode saved=corpus(mvc,p,cfg,selected);
+            assertEquals(members,saved.path("receipt").path("eligibleDepth10Count").asInt());
+            var timed=measuredFeature(mvc,p,request(cfg,List.of("N-03","N-04","N-14","N-15"),choice(saved),featureChoice(feature)));
+            assertEquals(2,timed.plan().path("sources").size());assertEquals(4,timed.run().path("verdictCounts").path("PARTIAL").asInt());
+            assertEquals(hosts+pairs+members+blocks,timed.evidence().path("total").asInt());
+            var source=assertCorpusSnapshot(timed.plan(),saved,members,members,members,FEATURE_REV,"N-14");
+            var hostRule=assertHostRule(timed.rules(),HOST_POS,hosts);var pairRule=assertRule(timed.rules(),POS,pairs);var memberRule=assertRankRule(timed.rules(),RANK_POS,members);
+            assertHosts(timed.evidence(),hostRule,source,saved);assertPairs(timed.evidence(),pairRule,source,saved,true);assertMemberRanks(timed.evidence(),memberRule,source,saved);
+            assertPhysicalKind(p,timed.run(),hostRule,hosts,HOST_KIND,"N-14");assertPhysical(p,timed.run(),pairRule,pairs);assertPhysicalKind(p,timed.run(),memberRule,members,RANK_KIND,"N-15");
+            var featureRule=assertFeatureRule(timed.rules(),FEATURE_POS,blocks);
+            assertFeatureEvidence(p,timed.run(),timed.evidence(),featureRule,oneSource(timed.plan(),FEATURE_SOURCE),feature,blocks,blocks/2,blocks/2);
+            var union=new HashSet<String>();for(var r:List.of(hostRule,pairRule,memberRule,featureRule))for(String id:strings(r.path("evidenceIds")))assertTrue(union.add(id));
+            assertEquals(hosts+pairs+members+blocks,union.size());assertEquals(union,new HashSet<>(java.util.stream.StreamSupport.stream(timed.evidence().path("items").spliterator(),false).map(x->x.path("evidenceId").asText()).toList()));
+            assertEquals(10,count(ws,"s3o_serp_advanced_import"));assertEquals(1,count(ws,"s3x_serp_corpus_import"));
+            featureTiming(sharedOriginal?"shared-member":"independent-original",members,bytes,feature,hosts,pairs,members,blocks,timed);
+            assertFeatureRollingQuota(mvc,obs);
+        }
+    }
+    @Test void denseFeature90WithTenCorpusMembers216RefsSixActualSecuredOperationsUnderBudget()throws Exception{denseFeatureScenario(true);}
+    @Test void denseFeature100WithNineCorpusMembers209RefsSixActualSecuredOperationsUnderBudget()throws Exception{denseFeatureScenario(false);}
+    @Test void denseStandalone100FeatureBlocksEvenNoUsableLegacyWitnessAndActualSecuredOperations()throws Exception{
+        try(var c=context()){
+            MockMvc mvc=mvc(c);var feature=featureOriginal(mvc,p,cfg,"standalone","dense-standalone-v075",databaseObservation());
+            long bytes=selectedFeatureBytes(p,cfg,List.of(feature.selection()));
+            var timed=measuredFeature(mvc,p,request(cfg,List.of("N-04","N-44","N-45"),featureChoice(feature)));
+            var r=assertFeatureRule(timed.rules(),FEATURE_POS,100);
+            assertEquals(100,timed.evidence().path("total").asInt());
+            assertFeatureEvidence(p,timed.run(),timed.evidence(),r,oneSource(timed.plan(),FEATURE_SOURCE),feature,100,50,50);
+            for(String legacy:List.of("N-44","N-45")){var row=rule(timed.rules(),legacy);assertEquals("NO_DATA",row.path("verdict").asText());assertEquals(0,row.path("evidenceIds").size());}
+            assertEquals(1,count(ws,"s3o_serp_advanced_import"));assertTrue(feature.raw().path("nativeItemsCount").asInt()>100);
+            featureTiming("standalone",1,bytes,feature,0,0,0,100,timed);
+        }
+    }
+    @Test void featureAndLegacySeparatePhysicalKindsCorrectedStaleEmptyAndExplicitMixedAdmission()throws Exception{
+        try(var c=context()){
+            MockMvc mvc=mvc(c);Instant obs=databaseObservation();
+            List<String> all=List.of("N-04","N-44","N-45","N-46","S-12");
+            var feature=featureOriginal(mvc,p,cfg,"mixed","small-mixed-v075",obs);
+            var timed=measuredFeature(mvc,p,request(cfg,all,featureChoice(feature)));
+            var r=assertFeatureRule(timed.rules(),FEATURE_POS,4);assertFeatureEvidence(p,timed.run(),timed.evidence(),r,oneSource(timed.plan(),FEATURE_SOURCE),feature,4,2,2);
+            for(String legacy:List.of("N-44","N-45","N-46","S-12")){
+                var row=rule(timed.rules(),legacy);assertEquals("PARTIAL",row.path("verdict").asText());
+                var ids=strings(row.path("evidenceIds"));assertFalse(ids.isEmpty());assertTrue(Collections.disjoint(ids,strings(r.path("evidenceIds"))));
+                for(String id:ids)assertTrue(java.util.stream.StreamSupport.stream(timed.evidence().path("items").spliterator(),false).anyMatch(x->id.equals(x.path("evidenceId").asText())&&"SERP_ROW".equals(x.path("kind").asText())));
+            }
+            var blockOrdinals=new HashSet<Integer>();var legacyOrdinals=new HashSet<Integer>();
+            for(var item:timed.evidence().path("items")){
+                if(FEATURE_KIND.equals(item.path("kind").asText()))blockOrdinals.add(item.path("ordinal").asInt());
+                else if("SERP_ROW".equals(item.path("kind").asText()))legacyOrdinals.add(item.path("ordinal").asInt());
+            }
+            assertEquals(Set.of(2,4,5,7),blockOrdinals);assertFalse(Collections.disjoint(blockOrdinals,legacyOrdinals));
+            featureTiming("legacy-mixed",1,selectedFeatureBytes(p,cfg,List.of(feature.selection())),feature,0,0,0,4,timed);
+            for(String scenario:List.of("corrected","stale","stale-corrected","empty")){
+                boolean stale=scenario.startsWith("stale"),corrected=scenario.contains("corrected");
+                var f=featureOriginal(mvc,p,cfg,corrected?"corrected":stale?"mixed":"empty",scenario+"-v075",stale?obs.minusSeconds(31*86400L):obs);
+                var pl=plan(mvc,p,request(cfg,all,featureChoice(f)));var rn=run(mvc,p,pl,key());var detail=runPath(p,rn);
+                var rules=storedRead(mvc,detail+"/rules");var evidence=storedRead(mvc,detail+"/evidence");
+                var no=assertFeatureRule(rules,stale?FEATURE_STALE:corrected?FEATURE_CORRECTION:FEATURE_EMPTY,0);
+                assertFeatureEvidence(p,rn,evidence,no,oneSource(pl,FEATURE_SOURCE),f,0,0,0);
+                if(corrected&&!stale){assertEquals("PARTIAL",rule(rules,"N-44").path("verdict").asText());assertEquals("PARTIAL",rule(rules,"N-45").path("verdict").asText());assertEquals("NO_DATA",rule(rules,"S-12").path("verdict").asText());}
+                if(scenario.equals("stale-corrected")){
+                    String before=featureReceiptText(p,f.selection().importId());var forged=(ObjectNode)json.readTree(before);forged.put("querySha256","0".repeat(64));
+                    replaceDisposableOriginal(p,f.selection().importId(),forged.toString());
+                    try{
+                        for(String url:List.of(planPath(p,pl),detail,detail+"/rules",detail+"/evidence"))error(getStored(mvc,url,ws,VIEWER),500,"INVALID_STORED_SOURCE");
+                        error(writeStored(mvc,path(p,"stored-import-plans"),ws,OWNER,request(cfg,all,featureChoice(f)),null,true),500,"INVALID_STORED_SOURCE");
+                    }finally{replaceDisposableOriginal(p,f.selection().importId(),before);}
+                    assertEquals(evidence,storedRead(mvc,detail+"/evidence"));
+                }
+            }
+            var members=List.of(hostOriginal(mvc,p,cfg,"joint","small-joint-a",0,obs),hostOriginal(mvc,p,cfg,"joint","small-joint-b",0,obs));
+            var corpus=corpus(mvc,p,cfg,members);
+            var absentPlan=plan(mvc,p,request(cfg,List.of("N-04","N-03","N-14","N-15"),choice(corpus)));var absentRun=run(mvc,p,absentPlan,key());
+            var absentDetail=runPath(p,absentRun);var absentRules=storedRead(mvc,absentDetail+"/rules");var absentEvidence=storedRead(mvc,absentDetail+"/evidence");
+            assertFeatureEvidence(p,absentRun,absentEvidence,assertFeatureRule(absentRules,FEATURE_ABSENT,0),null,null,0,0,0);
+            var allowedPlan=plan(mvc,p,request(cfg,List.of("N-04","N-44","N-01","N-15"),featureChoice(feature)));var allowedRun=run(mvc,p,allowedPlan,key());
+            var allowedDetail=runPath(p,allowedRun);var allowedRules=storedRead(mvc,allowedDetail+"/rules");
+            assertFeatureRule(allowedRules,FEATURE_POS,4);assertEquals("NO_DATA",rule(allowedRules,"N-01").path("verdict").asText());assertEquals("NO_DATA",rule(allowedRules,"N-15").path("verdict").asText());
+            for(var invalid:List.of(request(cfg,List.of("N-04"),choice(corpus)),request(cfg,List.of("N-04","N-15"),featureChoice(feature)),
+                    request(cfg,List.of("N-04","N-01"),featureChoice(feature)),request(cfg,List.of("N-04","N-44","N-15"),choice(corpus)))){
+                var rejected=writeStored(mvc,path(p,"stored-import-plans"),ws,OWNER,invalid,null,true);
+                assertTrue(Set.of(400,409,422).contains(rejected.getResponse().getStatus()),"Prior incompatible residual must be rejected");
+            }
+
+            var gs=gscImport(mvc,p,cfg);Choice g=new Choice("GSC_QUERY_CSV",uuid(gs,"importId"));
+            var gscPlan=plan(mvc,p,request(cfg,List.of("N-04","N-01"),g));var gscRun=run(mvc,p,gscPlan,key());var gscDetail=runPath(p,gscRun);
+            assertFeatureRule(storedRead(mvc,gscDetail+"/rules"),FEATURE_ABSENT,0);
+            var replayPlan=plan(mvc,p,request(cfg,List.of("N-04"),featureChoice(feature)));String replayKey=key();
+            var replayRun=run(mvc,p,replayPlan,replayKey);String replayUrl=runPath(p,replayRun);var replayEvidence=storedRead(mvc,replayUrl+"/evidence");
+            var pending=plan(mvc,p,request(cfg,List.of("N-04"),featureChoice(feature)));
+            String before=featureReceiptText(p,feature.selection().importId());var forged=(ObjectNode)json.readTree(before);forged.put("querySha256","0".repeat(64));
+            int runsBefore=count(ws,"s6_stored_run");
+            replaceDisposableOriginal(p,feature.selection().importId(),forged.toString());
+            try{
+                for(String url:List.of(planPath(p,replayPlan),replayUrl,replayUrl+"/rules",replayUrl+"/evidence"))error(getStored(mvc,url,ws,VIEWER),500,"INVALID_STORED_SOURCE");
+                error(writeStored(mvc,path(p,"stored-import-runs"),ws,OWNER,launch(replayPlan),replayKey,true),500,"INVALID_STORED_SOURCE");
+                error(writeStored(mvc,path(p,"stored-import-runs"),ws,OWNER,launch(pending),key(),true),500,"INVALID_STORED_SOURCE");
+                assertEquals(runsBefore,count(ws,"s6_stored_run"));
+            }finally{replaceDisposableOriginal(p,feature.selection().importId(),before);}
+            assertEquals(replayRun,run(mvc,p,replayPlan,replayKey));
+            assertEquals(7,count(ws,"s3o_serp_advanced_import"));
+            rotate(p);
+            assertEquals(replayRun,run(mvc,p,replayPlan,replayKey));assertEquals(replayEvidence,storedRead(mvc,replayUrl+"/evidence"));
+            error(writeStored(mvc,path(p,"stored-import-runs"),ws,OWNER,launch(pending),key(),true),409,"STORED_PLAN_STALE");
+        }
+    }
+    private String featureReceiptText(UUID p,UUID id){
+        return scoped(ws,()->db.queryForObject("SELECT pr.receipt::text FROM s3o_serp_advanced_import i JOIN s3o_serp_advanced_preview pr ON (i.workspace_id,i.project_id,i.preview_id)=(pr.workspace_id,pr.project_id,pr.id) WHERE i.workspace_id=? AND i.project_id=? AND i.id=?",String.class,ws,p,id));
+    }
     private long sourceBytes(UUID p){return scoped(ws,()->db.queryForObject(
         "SELECT COALESCE(sum(octet_length(pr.receipt::text)),0)::bigint FROM s3o_serp_advanced_import i JOIN s3o_serp_advanced_preview pr ON (i.workspace_id,i.project_id,i.preview_id)=(pr.workspace_id,pr.project_id,pr.id) WHERE i.workspace_id=? AND i.project_id=?",Long.class,ws,p));}
     private static long elapsed(long start){return TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-start);}

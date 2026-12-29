@@ -72,6 +72,7 @@ class StagingDatabaseRolesPostgresTest {
         owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','N-03',147,'PARTIAL','UNIMPLEMENTED','{\"id\":\"N-03\",\"mode\":\"PARTIAL\",\"readiness\":\"UNIMPLEMENTED\"}')");
         owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','N-14',148,'PARTIAL','UNIMPLEMENTED','{\"id\":\"N-14\",\"mode\":\"PARTIAL\",\"readiness\":\"UNIMPLEMENTED\"}')");
         owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','N-15',149,'AUTO','UNIMPLEMENTED','{\"id\":\"N-15\",\"mode\":\"AUTO\",\"readiness\":\"UNIMPLEMENTED\"}')");
+        owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','N-04',150,'PARTIAL','UNIMPLEMENTED','{\"id\":\"N-04\",\"mode\":\"PARTIAL\",\"readiness\":\"UNIMPLEMENTED\"}')");
         assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
         seedV1BeforeV019(ownerSource);
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("19").load().migrate();
@@ -196,6 +197,9 @@ class StagingDatabaseRolesPostgresTest {
         assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
         StagingV074Fixture.seed(ownerSource);
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("74").load().migrate();
+        assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
+        StagingV075Fixture.seed(ownerSource);
+        Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("75").load().migrate();
         // Run exact grant script twice to confirm repeatable privilege reconciliation.
         execute(migratorSource,read("grants.sql"));execute(migratorSource,read("grants.sql"));runtime=new JdbcTemplate(runtimeSource);tx=new TransactionTemplate(new DataSourceTransactionManager(runtimeSource));
         principal=principal(ISSUER,SUB);provision(ws1,principal,"OWNER","Lab One");provision(ws2,principal,"VIEWER","Lab Two",true); // explicit owner creates second workspace, then viewer separately
@@ -247,76 +251,7 @@ class StagingDatabaseRolesPostgresTest {
 
 
     static UUID seedV060Video(DataSource source,UUID workspace,UUID project,UUID config,String actor,String variant)throws Exception{
-        if(!Set.of("sealed","fresh","ordinary","dense","near","page_before").contains(variant))throw new IllegalArgumentException("V060 synthetic video variant");
-        var db=new JdbcTemplate(source);var tx0=new TransactionTemplate(new DataSourceTransactionManager(source));var mapper=new ObjectMapper().findAndRegisterModules();
-        var parsed=db.queryForObject("SELECT clock_timestamp()-interval '7200 seconds'",java.time.OffsetDateTime.class).toInstant();
-        String stem="/har/devtools-ea72e560/synthetic-video-"+(variant.equals("ordinary")?"ordinary-":"")+"writer-output";
-        byte[] raw;try(var stream=StagingDatabaseRolesPostgresTest.class.getResourceAsStream(stem+".masked.json")){assertNotNull(stream);raw=stream.readAllBytes();}
-        if(!variant.equals("sealed")){
-            byte[] nativeFixture;try(var stream=StagingDatabaseRolesPostgresTest.class.getResourceAsStream(stem+".har.json")){assertNotNull(stream);nativeFixture=stream.readAllBytes();}
-            byte[] manifest;try(var stream=StagingDatabaseRolesPostgresTest.class.getResourceAsStream("/har/devtools-ea72e560/synthetic-video-targets.json")){assertNotNull(stream);manifest=stream.readAllBytes();}
-            var f=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(raw);
-            assertEquals(f.path("nativeFileSha256").asText(),FixtureRegistry.sha(nativeFixture));assertEquals(f.path("nativeFileBytes").asInt(),nativeFixture.length);
-            assertEquals(f.path("approvedInventoryFileSha256").asText(),FixtureRegistry.sha(manifest));assertEquals(f.path("approvedInventoryFileBytes").asInt(),manifest.length);
-            var anchor=parsed.plusSeconds(3600).minusSeconds(variant.equals("near")?30*86400L:0).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
-            var millis=java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(java.time.ZoneOffset.UTC);
-            var fixed6=java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'000Z'").withZone(java.time.ZoneOffset.UTC);
-            var oldAnchor=java.time.Instant.parse(f.path("documentStartedAt").asText());long delta=java.time.Duration.between(oldAnchor,anchor).toMillis();
-            // Derive test-only native bytes by exact lexical replacement of every supported absolute
-            // page/entry start field, preserve all other native values and original relative differences.
-            String nativeText=new String(nativeFixture,java.nio.charset.StandardCharsets.UTF_8);
-            var pattern=java.util.regex.Pattern.compile("(\"startedDateTime\"\\s*:\\s*\")([^\"]+)(\")");
-            var matcher=pattern.matcher(nativeText);var shiftedText=new StringBuffer();int changes=0;
-            while(matcher.find()){
-                String old=matcher.group(2);var instant=java.time.Instant.parse(old);assertEquals(millis.format(instant),old);
-                matcher.appendReplacement(shiftedText,java.util.regex.Matcher.quoteReplacement(matcher.group(1)+millis.format(instant.plusMillis(delta))+matcher.group(3)));changes++;
-            }
-            matcher.appendTail(shiftedText);byte[] shifted=shiftedText.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            assertEquals(nativeFixture.length,shifted.length);
-            var original=mapper.readTree(nativeFixture);var changed=mapper.readTree(shifted);
-            assertEquals(original.path("log").path("pages").size()+original.path("log").path("entries").size(),changes);
-            var reversed=changed.deepCopy();
-            for(String section:List.of("pages","entries")){
-                var before=original.path("log").path(section);var after=changed.path("log").path(section);var restore=reversed.path("log").path(section);
-                assertEquals(before.size(),after.size());
-                for(int pos=0;pos<before.size();pos++){
-                    String old=before.get(pos).path("startedDateTime").asText();String now=after.get(pos).path("startedDateTime").asText();
-                    assertEquals(millis.format(java.time.Instant.parse(old).plusMillis(delta)),now);
-                    ((com.fasterxml.jackson.databind.node.ObjectNode)restore.get(pos)).put("startedDateTime",old);
-                }
-            }
-            assertEquals(original,reversed);
-            // The browser fixture independently reruns the actual offline adapter. This isolated
-            // DB test independently projects only the proven same native timestamps from the sealed mask.
-            f.put("nativeFileSha256",FixtureRegistry.sha(shifted)).put("nativeFileBytes",shifted.length);
-            f.put("documentStartedAt",fixed6.format(anchor)).put("pageStartedAt",fixed6.format(java.time.Instant.parse(f.path("pageStartedAt").asText()).plusMillis(delta)));
-            assertEquals(java.time.Instant.parse(changed.path("log").path("pages").get(0).path("startedDateTime").asText()),java.time.Instant.parse(f.path("pageStartedAt").asText()));
-            assertEquals(java.time.Instant.parse(changed.path("log").path("entries").get(f.path("documentOrdinal").asInt()-1).path("startedDateTime").asText()),anchor);
-            for(var row:f.path("rows")){
-                var obj=(com.fasterxml.jackson.databind.node.ObjectNode)row;var at=java.time.Instant.parse(obj.path("startedAt").asText()).plusMillis(delta);
-                obj.put("startedAt",fixed6.format(at));
-                assertEquals(java.time.Instant.parse(changed.path("log").path("entries").get(obj.path("ordinal").asInt()-1).path("startedDateTime").asText()),at);
-            }
-            if(variant.equals("dense")){
-                // Explicit additional synthetic masked-only cap fixture, not a native capture/preimage.
-                f.put("nativeFileSha256",runtimeHash(db,"V060 synthetic masked-only dense "+UUID.randomUUID())).put("documentOrdinal",2);
-                var approved=f.at("/approvedMedia/0");String hash=approved.path("resourceUrlSha256").asText(),mime=approved.path("declaredExpectedMime").asText();
-                f.putObject("counts").put("nativeEntriesCount",2000).put("approvedMediaCount",f.path("approvedMedia").size()).put("retainedCount",100).put("omittedUnknownCount",1899).put("omittedUnsupportedCount",0).put("omittedUnselectedCount",0).put("omittedNoneligibleCount",0).put("omittedLimitCount",0);
-                var rows=f.putArray("rows");for(int oi=1;oi<=100;oi++)rows.addObject().put("ordinal",oi<100?oi+2:2000).put("resourceUrlSha256",hash).put("startedAt",fixed6.format(anchor)).put("reportedStatus",oi%2==0?404:410).put("declaredExpectedMime",mime).put("reportedMime","UNRETAINED").put("candidateKind","REPORTED_HTTP_NOT_FOUND");
-            }else if(variant.equals("page_before")){
-                // Explicit synthetic masked-only alternate page chronology; no matching native preimage.
-                f.put("nativeFileSha256",runtimeHash(db,"V060 synthetic masked-only page before document "+UUID.randomUUID())).put("pageStartedAt",fixed6.format(anchor.minusMillis(1)));
-            }
-            raw=mapper.writeValueAsBytes(f);
-        }
-        var receipt=ru.adops.app.connector.har.HarVideoResponseReportParser.parse(new ru.adops.app.connector.har.HarVideoResponseReportParser.Binding(workspace,project,config,"2026-12-23-v1","https://example.com"),UUID.randomUUID(),parsed,raw);
-        String j=mapper.writeValueAsString(receipt);UUID imported=UUID.randomUUID();
-        tx0.executeWithoutResult(x->{
-            db.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,workspace.toString());
-            String previewHash=db.queryForObject(VIDEO_PREVIEW_SQL,String.class,workspace,project,receipt.receiptId(),config,receipt.fileSha256(),receipt.nativeFileSha256(),receipt.bindingSha256(),receipt.declarationSha256(),actor,j,HASH);
-            db.queryForObject(VIDEO_CONFIRM_SQL,String.class,workspace,project,imported,receipt.receiptId(),config,receipt.fileSha256(),receipt.nativeFileSha256(),receipt.bindingSha256(),receipt.declarationSha256(),previewHash,actor,UUID.randomUUID().toString(),HASH);
-        });
-        return imported;
+        return StagingV060VideoSeed.seedV060Video(source,workspace,project,config,actor,variant);
     }
 
     @Test void v060VideoDirectOriginalRefsAndConservativeAnchorProof()throws Exception{
@@ -1142,8 +1077,8 @@ class StagingDatabaseRolesPostgresTest {
         assertTrue(runtime.queryForObject("SELECT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication FROM pg_roles WHERE rolname=current_user",Boolean.class));
         assertFalse(runtime.queryForObject("SELECT pg_has_role(current_user,'adops_owner','MEMBER')",Boolean.class));assertFalse(runtime.queryForObject("SELECT has_schema_privilege(current_user,'public','CREATE') OR has_database_privilege(current_user,current_database(),'CREATE,TEMP')",Boolean.class));
         assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles r ON r.oid=c.relowner WHERE n.nspname='public' AND c.relkind='r' AND r.rolname<>'adops_owner'",Integer.class));
-        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(73,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
-        assertEquals(java.util.stream.IntStream.rangeClosed(1,74).filter(v->v!=14).boxed().toList(),runtime.queryForList("SELECT CAST(version AS int) FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY CAST(version AS int)",Integer.class));
+        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(74,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
+        assertEquals(java.util.stream.IntStream.rangeClosed(1,75).filter(v->v!=14).boxed().toList(),runtime.queryForList("SELECT CAST(version AS int) FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY CAST(version AS int)",Integer.class));
         for(String sql:List.of("CREATE TABLE public.forbidden(id int)","CREATE TEMP TABLE forbidden(id int)","CREATE SCHEMA forbidden","CREATE ROLE forbidden","SET ROLE adops_owner","ALTER TABLE s1_workspace DISABLE ROW LEVEL SECURITY","TRUNCATE s1_workspace","DELETE FROM catalog_rule","INSERT INTO catalog_version(version,source_sha256,rule_count) VALUES('bad','"+HASH+"',184)"))assertThrows(DataAccessException.class,()->runtime.execute(sql),sql);
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("INSERT INTO s1_member(workspace_id,principal,role) VALUES(?,?,'OWNER')",ws1,"oidc:"+HASH)));
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("UPDATE s1_member SET role='OWNER' WHERE principal=?",principal)));
@@ -2571,7 +2506,7 @@ class StagingDatabaseRolesPostgresTest {
         });
         return imported;
     }
-    private static String runtimeHash(JdbcTemplate db,String text){return db.queryForObject("SELECT encode(sha256(convert_to(?,'UTF8')),'hex')",String.class,text);}
+    static String runtimeHash(JdbcTemplate db,String text){return db.queryForObject("SELECT encode(sha256(convert_to(?,'UTF8')),'hex')",String.class,text);}
     static UUID seedV053Traffic(DataSource source,UUID workspace,UUID project,UUID config,String actor,String variant)throws Exception{
         if(!Set.of("sealed","fresh","dense","empty","near","stale").contains(variant))throw new IllegalArgumentException("V053 synthetic traffic variant");
         var db=new JdbcTemplate(source);var tx0=new TransactionTemplate(new DataSourceTransactionManager(source));var mapper=new ObjectMapper().findAndRegisterModules();
@@ -2835,8 +2770,8 @@ class StagingDatabaseRolesPostgresTest {
         guard.verify();
     }
 
-    private static final String VIDEO_PREVIEW_SQL="INSERT INTO s3_har_video_response_preview(workspace_id,project_id,id,config_version_id,catalog_version,file_sha256,native_file_sha256,binding_sha256,declaration_sha256,created_by,receipt,expires_at,preview_hash,already_held_native_report,authorized_project_scope,no_personal_secrets_or_restricted_data,acknowledge_unverified_and_no_coverage) VALUES(?,?,?,?,'2026-12-23-v1',?,?,?,?,?,?::jsonb,clock_timestamp(),?,true,true,true,true) RETURNING preview_hash";
-    private static final String VIDEO_CONFIRM_SQL="INSERT INTO s3_har_video_response_import(workspace_id,project_id,id,preview_id,config_version_id,catalog_version,file_sha256,native_file_sha256,binding_sha256,declaration_sha256,preview_hash,created_by,confirm_import,idem_key,request_sha256) VALUES(?,?,?,?,?,'2026-12-23-v1',?,?,?,?,?,?,true,?,?) RETURNING request_sha256";
+    static final String VIDEO_PREVIEW_SQL="INSERT INTO s3_har_video_response_preview(workspace_id,project_id,id,config_version_id,catalog_version,file_sha256,native_file_sha256,binding_sha256,declaration_sha256,created_by,receipt,expires_at,preview_hash,already_held_native_report,authorized_project_scope,no_personal_secrets_or_restricted_data,acknowledge_unverified_and_no_coverage) VALUES(?,?,?,?,'2026-12-23-v1',?,?,?,?,?,?::jsonb,clock_timestamp(),?,true,true,true,true) RETURNING preview_hash";
+    static final String VIDEO_CONFIRM_SQL="INSERT INTO s3_har_video_response_import(workspace_id,project_id,id,preview_id,config_version_id,catalog_version,file_sha256,native_file_sha256,binding_sha256,declaration_sha256,preview_hash,created_by,confirm_import,idem_key,request_sha256) VALUES(?,?,?,?,?,'2026-12-23-v1',?,?,?,?,?,?,true,?,?) RETURNING request_sha256";
     private static final String VIDEO_FILE_PROJECTION="(r-ARRAY['receiptId','workspaceId','projectId','configVersionId','catalogVersionId','source','sourceVersion','normalizerRevision','bindingRevision','sourceTrust','authorizesMetricPass','populationCoverageKnown','parsedAt','fileSha256','fileBytes','bindingSha256','declarationSha256','normalizedSha256'])||jsonb_build_object('schema','har-video-response-owner-file-v1')";
     private static String videoCanonical(com.fasterxml.jackson.databind.JsonNode r){
         return runtime.queryForObject("SELECT s3u_har_video_response_canonical("+VIDEO_FILE_PROJECTION+",'file') FROM (SELECT ?::jsonb AS r) x",String.class,r.toString());
@@ -6238,7 +6173,13 @@ class StagingDatabaseRolesPostgresTest {
         assertEquals(1L,java.util.regex.Pattern.compile("\\bs6ai_prior_outer_revision\\s*\\(").matcher(lastBody).results().count());
         assertTrue(lastBody.contains("prior_revision:=s6ai_prior_outer_revision(revision,rules);"));assertTrue(lastBody.contains("RETURN CASE WHEN prior_revision='stored-import-evaluator-v31' THEN 'stored-import-evaluator-v30' ELSE prior_revision END;"));
         var top=runtime.queryForMap(sql,"s6ai_prior_outer_revision");
-        assertEquals("sql",top.get("lanname"));assertEquals("i",top.get("volatility"));assertEquals(Boolean.TRUE,top.get("proisstrict"));assertEquals(Boolean.FALSE,top.get("prosecdef"));assertEquals("adops_owner",top.get("rolname"));
+        assertEquals("plpgsql",top.get("lanname"));assertEquals("i",top.get("volatility"));assertEquals(Boolean.TRUE,top.get("proisstrict"));assertEquals(Boolean.FALSE,top.get("prosecdef"));assertEquals("adops_owner",top.get("rolname"));
+        String topBody=(String)top.get("prosrc");
+        assertEquals(1L,java.util.regex.Pattern.compile("\\bs6aj_prior_outer_revision\\s*\\(").matcher(topBody).results().count());
+        assertTrue(topBody.contains("prior_revision:=s6aj_prior_outer_revision(revision,rules);"));assertTrue(topBody.contains("RETURN CASE WHEN prior_revision='stored-import-evaluator-v32' THEN 'stored-import-evaluator-v31' ELSE prior_revision END;"));
+        var leaf=runtime.queryForMap(sql,"s6aj_prior_outer_revision");
+        assertEquals("sql",leaf.get("lanname"));assertEquals("i",leaf.get("volatility"));assertEquals(Boolean.TRUE,leaf.get("proisstrict"));assertEquals(Boolean.FALSE,leaf.get("prosecdef"));assertEquals("adops_owner",leaf.get("rolname"));
+        assertEquals("stored-import-evaluator-v30",runtime.queryForObject("SELECT s6ah_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v33","[\"N-04\",\"N-15\",\"N-14\",\"N-03\",\"N-01\"]"));
         assertEquals("stored-import-evaluator-v26",runtime.queryForObject("SELECT s6ad_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v27",all));
         assertEquals("stored-import-evaluator-v27",runtime.queryForObject("SELECT s6ad_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v27","[\"M-63\"]"));
         assertEquals("stored-import-evaluator-v27",runtime.queryForObject("SELECT s6ae_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v28",all));
@@ -6251,12 +6192,12 @@ class StagingDatabaseRolesPostgresTest {
         assertEquals("stored-import-evaluator-v28",runtime.queryForObject("SELECT s6ag_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v30","[\"N-03\",\"N-26\"]"));
         assertEquals("stored-import-evaluator-v30",runtime.queryForObject("SELECT s6ag_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v30","[\"N-03\"]"));
         assertEquals("stored-import-evaluator-v29",runtime.queryForObject("SELECT s6ag_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v29",all));
-        assertEquals("stored-import-evaluator-v33",runtime.queryForObject("SELECT s6ag_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v33",all));
+        assertEquals("stored-import-evaluator-v34",runtime.queryForObject("SELECT s6ag_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v34",all));
         assertEquals("stored-import-evaluator-v30",runtime.queryForObject("SELECT s6ah_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v31","[\"N-14\",\"N-03\",\"N-01\"]"));
         assertEquals("stored-import-evaluator-v30",runtime.queryForObject("SELECT s6ah_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v31","[\"N-14\"]"));
         assertEquals("stored-import-evaluator-v30",runtime.queryForObject("SELECT s6ah_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v31","[\"N-14\",\"N-01\"]"));
         assertEquals("stored-import-evaluator-v30",runtime.queryForObject("SELECT s6ah_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v32","[\"N-15\",\"N-14\",\"N-03\",\"N-01\"]"));
-        assertEquals("stored-import-evaluator-v33",runtime.queryForObject("SELECT s6ah_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v33",all));
+        assertEquals("stored-import-evaluator-v34",runtime.queryForObject("SELECT s6ah_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v34",all));
         assertEquals(101,runtime.queryForObject("""
             SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN pg_roles r ON r.oid=p.proowner
             WHERE n.nspname='public' AND p.proname ~ '^s6(p|q|r|s|t|u|v|w|x|y|z|aa|ab|ac|ad|ae|af)_'
@@ -7802,7 +7743,7 @@ class StagingDatabaseRolesPostgresTest {
         for(int i=0;i<24;i++)over.add(V071_JSON.createObjectNode().put("source",V072_SOURCE).put("importId",UUID.randomUUID().toString()));
         var oversized=assertThrows(DataAccessException.class,()->in(ws1,()->{v072RawPlan(f,List.of("N-03"),over.toString());return true;}));
         v070Reject("absolute V30 source cap",oversized,"S6 invalid plan shape");
-        for(String patch:List.of("{\"evaluator_revision\":\"stored-import-evaluator-v33\"}","{\"rule_ids\":[\"N-01\"]}","{\"evaluator_revision\":\"stored-import-evaluator-v29\"}")){
+        for(String patch:List.of("{\"evaluator_revision\":\"stored-import-evaluator-v34\"}","{\"rule_ids\":[\"N-01\"]}","{\"evaluator_revision\":\"stored-import-evaluator-v29\"}")){
             var wrong=assertThrows(DataAccessException.class,()->in(ws1,()->runtime.queryForObject("""
                 SELECT s6m_plan_proof(jsonb_populate_record(p,?::jsonb)) FROM s6_stored_plan p WHERE p.id=?
                 """,Boolean.class,patch,plan.planId())));
@@ -8061,7 +8002,7 @@ class StagingDatabaseRolesPostgresTest {
     @Test void v073RevisionGateAndFrozenSnapshotIndependentOfCaller()throws Exception{
         var repo=new StoredImportRepository(runtime,new ObjectMapper().findAndRegisterModules(),new DataSourceTransactionManager(runtimeSource));
         var f=v072Fixture("host:joint");var plan=v073Plan(repo,f,List.of("N-14"),v072Selection(f));
-        for(String patch:List.of("{\"evaluator_revision\":\"stored-import-evaluator-v33\"}","{\"rule_ids\":[\"N-01\"]}","{\"evaluator_revision\":\"stored-import-evaluator-v30\"}")){
+        for(String patch:List.of("{\"evaluator_revision\":\"stored-import-evaluator-v34\"}","{\"rule_ids\":[\"N-01\"]}","{\"evaluator_revision\":\"stored-import-evaluator-v30\"}")){
             var wrong=assertThrows(DataAccessException.class,()->in(ws1,()->runtime.queryForObject("""
                 SELECT s6m_plan_proof(jsonb_populate_record(p,?::jsonb)) FROM s6_stored_plan p WHERE p.id=?
                 """,Boolean.class,patch,plan.planId())));
@@ -8128,4 +8069,9 @@ class StagingDatabaseRolesPostgresTest {
     @Test void v074RestrictedRawWriterCannotForgeMemberRanksOrCommit()throws Exception{StagingV074Fixture.raw();}
     @Test void v074RevisionGateAndFrozenSnapshotIndependentOfCaller()throws Exception{StagingV074Fixture.revisions();}
     @Test void v074CompactRanksPreserveMemberAndHostOrdinalsAndExactMicros()throws Exception{StagingV074Fixture.compact();}
+    @Test void preV075ArchivedV32FeatureRuleRemainsUnsupportedWithActualCorpusAndGsc(){StagingV075Fixture.archive();}
+    @Test void v075FeatureProofAclAndRevisionMetadataRejected()throws Exception{StagingV075Fixture.acl();}
+    @Test void v075RestrictedRawWriterCannotForgeFeatureBlocksOrCommit()throws Exception{StagingV075Fixture.raw();}
+    @Test void v075RevisionGateFrozenOriginalAndSourceSelection()throws Exception{StagingV075Fixture.revisions();}
+    @Test void v075CompactFeatureBlocksPreserveOrdinalsAndExactMicros()throws Exception{StagingV075Fixture.compact();}
 }

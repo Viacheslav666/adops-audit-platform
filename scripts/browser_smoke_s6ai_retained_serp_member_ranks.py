@@ -378,7 +378,7 @@ with sync_playwright() as pw:
         expect(chooser).to_have_count(0);expect(prepare).to_have_count(0)
         stored.get_by_role("button",name=re.compile(re.escape(rid)+"$")).click();visible_result()
         assert not blocked and not leaks and len(ui_posts)==4 and not member_reads
-        assert read("/api/v1/catalog/versions/current/evaluation-paths/v2")["supportedEvaluationPathCount"]==105
+        assert read("/api/v1/catalog/versions/current/evaluation-paths/v2")["supportedEvaluationPathCount"]==106
         assert read("/api/v1/catalog/versions/current/evaluation-paths")["supportedEvaluationPathCount"]==62
         print("Browser S6ai actual local native V045/V071 synthetic corpus, explicit N15 and combined N03+N14+N15 selections/one launch each, common STALE fresh 2 member ranks+15 hosts+1 pair, exact original rank/item/host/member ordinals, old N01 and absent corpus, F5 no auto launch, config rotation/replay and mocked viewer PASS; no provider or target navigation.")
     finally:browser.close()

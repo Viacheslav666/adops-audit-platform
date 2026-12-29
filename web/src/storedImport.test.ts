@@ -223,3 +223,17 @@ describe('V074 historical N15 and mixed absence',()=>{
   const rr=query29Run(current,[retained,missingPair,missingHost,missingRank]);expect(validateSnapshot(rr,current,[retained,missingPair,missingHost,missingRank],[q])).toEqual({run:rr,plan:current,rules:[retained,missingPair,missingHost,missingRank],evidence:[q]});expect(()=>validateSnapshot(rr,current,[retained,missingPair,missingHost,archived],[q])).toThrow();
  });
 });
+
+describe('V075 historical N04 and mixed absence',()=>{
+ it('preserves V32 archived N04; V33 mixed N01 and corpus absent independently',async()=>{
+  const {featureAbsent,featureMissingFor}=await import('./storedSerpFeatureBlock'),ids=['N-01','N-03','N-14','N-15','N-04'],known=[...knownV29,'N-03','N-14','N-15','N-04'],q=query29Evidence(1),retained=query29Rule(queryCollectionPositive,[q]);
+  const archived:StoredRule={ruleId:'N-04',status:'SKIPPED',verdict:'NO_DATA',complete:false,reasonCodes:['RULE_UNSUPPORTED'],missingSources:[],evidenceIds:[],matchedEvidenceCount:0,omittedEvidenceCount:0};
+  const missingPair:StoredRule={...archived,ruleId:'N-03',status:'COMPLETED',reasonCodes:[overlapAbsent],missingSources:overlapMissingFor(overlapAbsent),authorizesMetricPass:false};
+  const missingHost:StoredRule={...archived,ruleId:'N-14',status:'COMPLETED',reasonCodes:[hostAbsent],missingSources:hostMissingFor(hostAbsent),authorizesMetricPass:false};
+  const missingRank:StoredRule={...archived,ruleId:'N-15',status:'COMPLETED',reasonCodes:[rankAbsent],missingSources:rankMissingFor(rankAbsent),authorizesMetricPass:false};
+  const old:StoredPlan={...query29Plan([query90],ids),evaluatorRevision:evaluatorV32,supportedRuleIds:ids.slice(0,-1),unsupportedRuleIds:['N-04']},oldRules=[retained,missingPair,missingHost,missingRank,archived];
+  expect(parsePlan(old,p,known)).toEqual(old);expect(validateSnapshot(query29Run(old,oldRules),old,oldRules,[q]).rules).toEqual(oldRules);
+  const current:StoredPlan={...old,evaluatorRevision:'stored-import-evaluator-v33',supportedRuleIds:ids,unsupportedRuleIds:[]},missingFeature:StoredRule={...archived,status:'COMPLETED',reasonCodes:[featureAbsent],missingSources:featureMissingFor(featureAbsent),authorizesMetricPass:false},rules=[retained,missingPair,missingHost,missingRank,missingFeature],run=query29Run(current,rules);
+  expect(validateSnapshot(run,current,rules,[q]).rules).toEqual(rules);expect(()=>validateSnapshot(run,current,oldRules,[q])).toThrow();
+ });
+});

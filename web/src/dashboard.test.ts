@@ -1,3 +1,6 @@
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {StoredFeatureSummary} from './DashboardPanel';
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {ageMs,assembleDashboard,exportDashboard,findings,liveMetrics,loadDashboard,observations,type DashboardLive,selectedCanonry,selectedOpenSeo,selectedElmo,selectedStored,storedMetrics,selectedGeo} from './dashboard';
 import {rule} from './test-fixture';
@@ -680,6 +683,34 @@ describe('UI8 V074 masked member rank counts, no extra detail acquisition',()=>{
    const noPlan:StoredPlan={...plan,maxAgeDays:zeroEligible?30:1,sources:[noSource]},noRule:StoredRule={...ruleResult('N-15','COMPLETED','NO_DATA',rankUnavailable,[],rankMissingFor(rankUnavailable)),authorizesMetricPass:false},noFixture={plan:noPlan,run:storedRun(noPlan,[noRule]),rules:[noRule],evidence:[]};
    const noFetch=mockEndpoints(storedEndpoints(noFixture)),noSnap=await loadDashboard(w,p,catalog,null,null,signal,null,null,null,storedRunId),counts=selectedStored(noSnap)!.plan.sources[0]!.serpCorpusCounts!;
    expect(Object.is(counts.eligiblePairCount,zeroEligible?0:1)).toBe(true);expect(Object.is(counts.freshComparablePairCount,0)).toBe(true);expect(JSON.parse(exportDashboard(noSnap)).stored.plan.sources[0].serpCorpusCounts).toEqual(counts);expect(selectedStored(noSnap)!.rules[0]?.verdict).toBe('NO_DATA');expect(new Set(noFetch.mock.calls.map(x=>x[0]))).toEqual(new Set(Object.keys(storedEndpoints(noFixture))))
+  }
+ });
+});
+
+describe('UI8 V075 masked top-level feature counts, no extra detail acquisition',()=>{
+ it('keeps feature counts by type only for fresh uncorrected reports, excludes typed original payload from masked index',async()=>{
+  const {featureFixture}=await import('./storedSerpFeatureBlock.testFixtures'),catalog=storedCatalog.map((r,i)=>i===storedCatalog.length-1?{...r,id:'N-04',title:'Synthetic top-level feature'}:r);
+  for(const options of [{count:2},{count:0},{corrected:true},{planAt:'2027-01-21T00:00:00.000001Z',maxAgeDays:30}]){
+   const f=await featureFixture({...options,config:cv}),plan={...f.plan,planId:storedPlanId},rules=[f.rule],fixture={plan,run:storedRun(plan,rules),rules,evidence:f.evidence};
+   const fetch=mockEndpoints(storedEndpoints(fixture)),snapshot=await loadDashboard(w,p,catalog,null,null,signal,null,null,null,storedRunId),stored=selectedStored(snapshot)!;
+   expect(stored.plan.sources[0]?.serpFeatureCounts).toEqual(f.source.freshness==='FRESH'&&f.source.receipt.spellState==='NONE_REPORTED'?{featuredSnippetItems:f.source.receipt.counts.featuredSnippetItems,paaItems:f.source.receipt.counts.paaItems}:undefined);
+   expect(stored.rules[0]?.matchedEvidenceCount).toBe(f.evidence.length);expect(stored.run.quality).toBeNull();expect(stored.run.coverage.value).toBe(0);
+   const html=renderToStaticMarkup(createElement(StoredFeatureSummary,{stored}));
+   const reason=stored.rules[0]?.reasonCodes[0];
+   if(reason==='RETAINED_SERP_TOP_LEVEL_FEATURE_BLOCKS'){
+    expect(html).toContain('Сохранённые блоки: 2 · Featured Snippet: 1 · People Also Ask: 1');expect(html).not.toContain('Это NO_DATA,');
+   }else{
+    expect(html).toContain('Это NO_DATA, не подтверждение отсутствия блоков.');
+    if(reason==='FRESH_COMPATIBLE_SERP_REPORT_REQUIRED'){expect(html).toContain('Нет свежего отчёта в закреплённом плане.');expect(html).not.toContain('требуется ручная проверка.');expect(html).not.toContain('Сохранённые блоки:');}
+    else if(reason==='SERP_QUERY_CORRECTION_REPORTED'){expect(html).toContain('Сообщалось об исправлении запроса; требуется ручная проверка.');expect(html).not.toContain('Нет свежего отчёта в закреплённом плане.');expect(html).not.toContain('Сохранённые блоки:');}
+    else {expect(reason).toBe('NO_RETAINED_SERP_FEATURE_BLOCK');expect(html).toContain('Нет подходящего сохранённого блока в выбранном отчёте.');expect(html).toContain('Сохранённые блоки: 0 · Featured Snippet: 0 · People Also Ask: 0');}
+   }
+   const absentHtml=renderToStaticMarkup(createElement(StoredFeatureSummary,{stored:{plan:{...stored.plan,sources:[]},rules:[{...stored.rules[0]!,reasonCodes:['OWNER_SELECTED_SERP_REPORT_REQUIRED']}]}}));
+   expect(absentHtml).toContain('Отчёт не выбран; знаменатель недоступен.');expect(absentHtml).toContain('Это NO_DATA, не подтверждение отсутствия блоков.');expect(absentHtml).not.toContain('Сохранённые блоки:');
+
+   const out=exportDashboard(snapshot);for(const field of ['serpFeatureBlock','blockType','querySha256','correctedQuerySha256','receiptSummary','typeSummary','titleSha256'])expect(out).not.toContain(field);
+   for(const e of stored.evidence)expect(e.kind).toBe('SERP_FEATURE_BLOCK');
+   expect(new Set(fetch.mock.calls.map(x=>x[0]))).toEqual(new Set(Object.keys(storedEndpoints(fixture))));
   }
  });
 });

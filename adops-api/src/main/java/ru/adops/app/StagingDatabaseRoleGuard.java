@@ -134,7 +134,7 @@ final class StagingDatabaseRoleGuard {
             """);
         require("""
             SELECT NOT EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-              WHERE n.nspname='public' AND (p.proname LIKE 's6_geo_%' OR p.proname LIKE 's2i_%' OR p.proname LIKE 's6h_%' OR p.proname LIKE 's3k_joint_%' OR p.proname LIKE 's6i_%' OR p.proname LIKE 's3l_lighthouse_%' OR p.proname LIKE 's6j_%' OR p.proname LIKE 's3m_ai_referral_%' OR p.proname LIKE 's6k_%' OR p.proname LIKE 's6l_%' OR p.proname LIKE 's3n_browser_comparison_%' OR p.proname LIKE 's6m_%' OR p.proname LIKE 's6n_%' OR p.proname LIKE 's6o_%' OR p.proname LIKE 's3o_serp_advanced_%' OR p.proname LIKE 's6p_%' OR p.proname LIKE 's6q_%' OR p.proname LIKE 's3p_lighthouse_delivery_%' OR p.proname LIKE 's6r_%' OR p.proname LIKE 's3q_har_image_response_%' OR p.proname LIKE 's3r_canonry_traffic_events_%' OR p.proname LIKE 's3s_elmo_agent_readiness_%' OR p.proname LIKE 's3t_elmo_article_passages_%' OR p.proname LIKE 's3u_har_video_response_%' OR p.proname LIKE 's3v_elmo_audit_manifest_%' OR p.proname LIKE 's3w_canonry_agent_journey_%' OR p.proname LIKE 's3x_serp_corpus_%' OR p.proname LIKE 's6t_%' OR p.proname LIKE 's6u_%' OR p.proname LIKE 's6v_%' OR p.proname LIKE 's6w_%' OR p.proname LIKE 's6x_%' OR p.proname LIKE 's6y_%' OR p.proname LIKE 's6z_%' OR p.proname LIKE 's6aa_%' OR p.proname LIKE 's6ab_%' OR p.proname LIKE 's6ac_%' OR p.proname LIKE 's6ai_%' OR p.proname LIKE 's6ah_%' OR p.proname LIKE 's6ag_%' OR p.proname LIKE 's6af_%' OR p.proname LIKE 's6ae_%' OR p.proname LIKE 's6ad_%' OR p.proname LIKE 's6s_%')
+              WHERE n.nspname='public' AND (p.proname LIKE 's6_geo_%' OR p.proname LIKE 's2i_%' OR p.proname LIKE 's6h_%' OR p.proname LIKE 's3k_joint_%' OR p.proname LIKE 's6i_%' OR p.proname LIKE 's3l_lighthouse_%' OR p.proname LIKE 's6j_%' OR p.proname LIKE 's3m_ai_referral_%' OR p.proname LIKE 's6k_%' OR p.proname LIKE 's6l_%' OR p.proname LIKE 's3n_browser_comparison_%' OR p.proname LIKE 's6m_%' OR p.proname LIKE 's6n_%' OR p.proname LIKE 's6o_%' OR p.proname LIKE 's3o_serp_advanced_%' OR p.proname LIKE 's6p_%' OR p.proname LIKE 's6q_%' OR p.proname LIKE 's3p_lighthouse_delivery_%' OR p.proname LIKE 's6r_%' OR p.proname LIKE 's3q_har_image_response_%' OR p.proname LIKE 's3r_canonry_traffic_events_%' OR p.proname LIKE 's3s_elmo_agent_readiness_%' OR p.proname LIKE 's3t_elmo_article_passages_%' OR p.proname LIKE 's3u_har_video_response_%' OR p.proname LIKE 's3v_elmo_audit_manifest_%' OR p.proname LIKE 's3w_canonry_agent_journey_%' OR p.proname LIKE 's3x_serp_corpus_%' OR p.proname LIKE 's6t_%' OR p.proname LIKE 's6u_%' OR p.proname LIKE 's6v_%' OR p.proname LIKE 's6w_%' OR p.proname LIKE 's6x_%' OR p.proname LIKE 's6y_%' OR p.proname LIKE 's6z_%' OR p.proname LIKE 's6aa_%' OR p.proname LIKE 's6ab_%' OR p.proname LIKE 's6ac_%' OR p.proname LIKE 's6aj_%' OR p.proname LIKE 's6ai_%' OR p.proname LIKE 's6ah_%' OR p.proname LIKE 's6ag_%' OR p.proname LIKE 's6af_%' OR p.proname LIKE 's6ae_%' OR p.proname LIKE 's6ad_%' OR p.proname LIKE 's6s_%')
               AND has_function_privilege('adops_gsc_fixture_worker',p.oid,'EXECUTE'))
             """);
         require("""
@@ -304,7 +304,20 @@ final class StagingDatabaseRoleGuard {
                 AND NOT EXISTS(SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))=6
             """);
         require("""
-            SELECT (SELECT array_agg(CAST(version AS int) ORDER BY CAST(version AS int)) FROM flyway_schema_history WHERE success AND version IS NOT NULL) = ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74]
+            SELECT (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                WHERE n.nspname='public' AND p.proname LIKE 's6aj_%')=7
+              AND NOT EXISTS(SELECT 1 FROM unnest(ARRAY['public.s6aj_prior_outer_revision(text,jsonb)','public.s6aj_residual_rules(text,jsonb)','public.s6aj_residual_sources(text,jsonb,jsonb)','public.s6aj_feature_blocks(jsonb,timestamptz,int,int)','public.s6aj_bound_serp(s6_stored_plan)','public.s6aj_expected(s6_stored_plan)','public.s6aj_rule_proof(s6_stored_plan,s6_stored_rule_result)']) AS f(signature)
+                WHERE to_regprocedure(f.signature) IS NULL OR NOT has_function_privilege(current_user,to_regprocedure(f.signature)::oid,'EXECUTE')
+                OR has_function_privilege(current_user,to_regprocedure(f.signature)::oid,'EXECUTE WITH GRANT OPTION')
+                OR has_function_privilege('adops_gsc_fixture_worker',to_regprocedure(f.signature)::oid,'EXECUTE'))
+              AND (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN pg_roles r ON r.oid=p.proowner
+                WHERE n.nspname='public' AND r.rolname='adops_owner' AND p.proname IN ('s6aj_prior_outer_revision','s6aj_residual_rules','s6aj_residual_sources','s6aj_feature_blocks','s6aj_bound_serp','s6aj_expected','s6aj_rule_proof')
+                AND NOT p.prosecdef AND has_function_privilege(current_user,p.oid,'EXECUTE')
+                AND NOT has_function_privilege(current_user,p.oid,'EXECUTE WITH GRANT OPTION')
+                AND NOT EXISTS(SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))=7
+            """);
+        require("""
+            SELECT (SELECT array_agg(CAST(version AS int) ORDER BY CAST(version AS int)) FROM flyway_schema_history WHERE success AND version IS NOT NULL) = ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75]
                AND NOT EXISTS(SELECT 1 FROM flyway_schema_history WHERE NOT success)
             """);
     }
