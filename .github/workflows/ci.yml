@@ -22,6 +22,8 @@ jobs:
         run: python -m unittest discover -s scripts -p "test_normalize_saved_serp_advanced.py"
       - name: Verify synthetic V071 saved corpus inputs through pinned offline V045 adapter
         run: python -m unittest discover -s scripts -p "test_synthetic_serp_corpus_fixture.py"
+      - name: Verify synthetic V072 overlap corpus through pinned offline V045 adapter
+        run: python -m unittest discover -s scripts -p "test_synthetic_serp_corpus_overlap_fixture.py"
       - name: Validate offline masked saved Lighthouse delivery adapter (fixture only)
         run: python -m unittest discover -s scripts -p "test_normalize_saved_lighthouse_delivery.py"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -454,6 +456,10 @@ jobs:
         env:
           ADOPS_GSC_QUERY_COLLECTION_UI_SMOKE: fixture
         run: python scripts/browser_smoke_s6af_retained_gsc_query_collection.py
+      - name: S6ag retained SERP overlap through local API (synthetic fixture only)
+        env:
+          ADOPS_SERP_CORPUS_OVERLAP_UI_SMOKE: fixture
+        run: python scripts/browser_smoke_s6ag_retained_serp_corpus_overlap.py
       - name: S5e guided stored rule preset through local UI (synthetic fixture only)
         env:
           ADOPS_STORED_RULE_PRESET_UI_SMOKE: fixture

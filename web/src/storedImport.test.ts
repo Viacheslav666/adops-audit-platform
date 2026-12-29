@@ -1,5 +1,6 @@
+import {overlapAbsent,overlapMissingFor} from './storedSerpCorpusOverlap';
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {parsePlan,parseRun,parseRule,parseEvidence,parseEvidenceForPlan,validateSnapshot,planRequest,parseImportantHashes,createPlan,startStored,loadStored,listStored,savePending,readPending,recoverPending,definiteNoStoredRun,type StoredPlan,type StoredRun,type StoredRule,type StoredEvidence,type ProviderSourceSnapshot,type ManualSourceSnapshot,type QuerySourceSnapshot,type Ga4SourceSnapshot,evaluatorV1,evaluatorV2,evaluatorV3,evaluatorV4,evaluatorV28,evaluatorV29,evaluatorForPlan,effectivePreQueryCollectionRevision,queryCollectionPositive,queryCollectionUnavailable,queryCollectionNoRows,queryCollectionMissingFor,providerCandidateRules,supportedFor} from './storedImport';
+import {parsePlan,parseRun,parseRule,parseEvidence,parseEvidenceForPlan,validateSnapshot,planRequest,parseImportantHashes,createPlan,startStored,loadStored,listStored,savePending,readPending,recoverPending,definiteNoStoredRun,type StoredPlan,type StoredRun,type StoredRule,type StoredEvidence,type ProviderSourceSnapshot,type ManualSourceSnapshot,type QuerySourceSnapshot,type Ga4SourceSnapshot,evaluatorV1,evaluatorV2,evaluatorV3,evaluatorV4,evaluatorV28,evaluatorV29,evaluatorV30,evaluatorForPlan,effectivePreQueryCollectionRevision,queryCollectionPositive,queryCollectionUnavailable,queryCollectionNoRows,queryCollectionMissingFor,providerCandidateRules,supportedFor} from './storedImport';
 const w='10000000-0000-0000-0000-000000000001',p='20000000-0000-0000-0000-000000000001',cv='30000000-0000-0000-0000-000000000001',planId='40000000-0000-0000-0000-000000000001',runId='50000000-0000-0000-0000-000000000001',open='60000000-0000-0000-0000-000000000001',crawl='70000000-0000-0000-0000-000000000001',e1='80000000-0000-0000-0000-000000000001',e2='90000000-0000-0000-0000-000000000001',sha='a'.repeat(64),created='2026-12-23T13:00:00Z',signal=new AbortController().signal;
 const known=['M-05','M-06','M-01','A-16',...Array.from({length:180},(_,i)=>'X-'+i)],rules=['M-05','M-06','M-01'];
 const req=planRequest(cv,rules,[{source:'OPENSEO',importId:open},{source:'CRAWLSEO',importId:crawl}],7,[sha],known);
@@ -117,7 +118,7 @@ describe('V070 N01 exact owner-declared 90-full-day query row collection, struct
   expect(()=>planRequest(cv,['N-01','N-26'],[selected,m],7,[],knownV29)).toThrow();
   expect(planRequest(cv,['N-01','N-26','A-16'],[selected,m],7,[],knownV29).sourceImports).toEqual([selected,m]);
   expect(planRequest(cv,['N-01','A-16'],[selected],7,[],knownV29).sourceImports).toEqual([selected]);
-  expect(()=>parsePlan({...query29Plan(),evaluatorRevision:'stored-import-evaluator-v30'},p,knownV29)).toThrow();
+  expect(()=>parsePlan({...query29Plan(),evaluatorRevision:'stored-import-evaluator-v31'},p,knownV29)).toThrow();
   expect(()=>parsePlan(query29Plan([query90],['N-07']),p,knownV29)).toThrow();
  });
  it('positive impressions independent of N07 threshold and position; exact bounded count, ordinal and masked shape',()=>{
@@ -185,4 +186,14 @@ describe('V070 N01 exact owner-declared 90-full-day query row collection, struct
   expect(ss.getItem('adops:s6a:stored:owner:'+w+':'+p)).toBe(JSON.stringify({planId,planHash:sha,key}));
   expect(await recoverPending(ss,w,p,'owner',knownV29,signal)).toEqual({plan:pr,key});
  })
+});
+
+describe('V072 exact residual plus archive',()=>{
+ it('preserves V29 historical N03 SKIPPED and V30 mixed missing corpus with independent retained N01 evidence',()=>{
+  const ids=['N-01','N-03'],q=query29Evidence(1),retained=query29Rule(queryCollectionPositive,[q]);
+  const archived:StoredRule={ruleId:'N-03',status:'SKIPPED',verdict:'NO_DATA',complete:false,reasonCodes:['RULE_UNSUPPORTED'],missingSources:[],evidenceIds:[],matchedEvidenceCount:0,omittedEvidenceCount:0};
+  const old:StoredPlan={...query29Plan([query90],ids),supportedRuleIds:['N-01'],unsupportedRuleIds:['N-03']};expect(parsePlan(old,p,[...knownV29,'N-03'])).toEqual(old);expect(validateSnapshot(query29Run(old,[retained,archived]),old,[retained,archived],[q]).rules).toEqual([retained,archived]);
+  const current:StoredPlan={...old,evaluatorRevision:evaluatorV30,supportedRuleIds:ids,unsupportedRuleIds:[]},missing:StoredRule={...archived,status:'COMPLETED',reasonCodes:[overlapAbsent],missingSources:overlapMissingFor(overlapAbsent),authorizesMetricPass:false};
+  const rr=query29Run(current,[retained,missing]);expect(validateSnapshot(rr,current,[retained,missing],[q])).toEqual({run:rr,plan:current,rules:[retained,missing],evidence:[q]});expect(()=>validateSnapshot(rr,current,[retained,archived],[q])).toThrow()
+ });
 });

@@ -42,7 +42,7 @@ class StoredImportQueryCollectionEvaluatorTest {
         return source(parse(meta(type,ownerFinal,end,days,Scope.OVERALL,true),csv,NOW.minusSeconds(120)),NOW.minusSeconds(60),NOW,14);
     }
     private static Plan plan(List<String> rules,SourceData data,Instant at,int age,String revision){
-        var sources=List.of(data.source());var supported=REVISION_V29.equals(revision)?collectionPlanSupported(rules,sources):SUPPORTED_V3;
+        var sources=List.of(data.source());var supported=REVISION_V30.equals(revision)?overlapPlanSupported(rules,sources):REVISION_V29.equals(revision)?collectionPlanSupported(rules,sources):SUPPORTED_V3;
         return new Plan(UUID.randomUUID(),PROJECT,CONFIG,"2026-12-23-v1",HASH,at,at.plusSeconds(900),rules,sources,age,List.of(),
             rules.stream().filter(supported::contains).toList(),rules.stream().filter(x->!supported.contains(x)).toList(),revision);
     }
@@ -134,5 +134,17 @@ class StoredImportQueryCollectionEvaluatorTest {
         assertFalse(collectionSelectionsAllowed(List.of(COLLECTION_RULE,"A-16"),List.of(q,new SourceSelection("CRAWLSEO",q.importId()))));
         assertFalse(SUPPORTED_V28.contains(COLLECTION_RULE));assertTrue(SUPPORTED_V29.contains(COLLECTION_RULE));
         assertFalse(collectionRule(REVISION_V28,COLLECTION_RULE));assertTrue(collectionRule(REVISION_V29,COLLECTION_RULE));
+    }
+    @Test void overlapWithAbsentCorpusKeepsActualV29QueryWitnessAndArchivedN03(){
+        var q=query(SearchType.WEB,true,TODAY.minusDays(2),90,HEAD+"synthetic-one,0,1,0%,21\n");
+        var rules=List.of("N-03",COLLECTION_RULE);var evaluator=new StoredImportEvaluator();
+        var historical=evaluator.evaluate(plan(rules,q,NOW,14,REVISION_V29),List.of(q));
+        var mixed=evaluator.evaluate(plan(rules,q,NOW,14,REVISION_V30),List.of(q));
+        assertEquals("SKIPPED",historical.getFirst().status());
+        assertEquals(List.of("RULE_UNSUPPORTED"),historical.getFirst().reasonCodes());
+        assertEquals("COMPLETED",mixed.getFirst().status());assertEquals("NO_DATA",mixed.getFirst().verdict());
+        assertEquals(List.of(SerpCorpusOverlapStoredEvaluator.ABSENT),mixed.getFirst().reasonCodes());
+        assertTrue(mixed.getFirst().evidence().isEmpty());assertEquals(0,mixed.getFirst().omittedEvidenceCount());
+        assertEquals(historical.getLast(),mixed.getLast());assertEquals("PARTIAL",mixed.getLast().verdict());
     }
 }

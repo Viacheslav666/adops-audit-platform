@@ -226,6 +226,31 @@ class SerpCorpusRepository {
             " p WHERE workspace_id=? AND project_id=? AND id=?",Boolean.class,row.workspace(),row.project(),row.id())))throw bad();
         return new Proven(row,expected);
     }
+    /** Scoped internal proof for the stored evaluator. Caller already checks the member/OWNER and
+     * holds its existing transaction and current-workspace binding. This path never opens another
+     * transaction or changes the GUC and never substitutes the SQL-projected receipt for Java proof. */
+    Corpus proveForStoredPlan(UUID ws,UUID p,UUID cfg,String catalog,UUID id,Instant planAt,boolean strictCurrent){
+        try{
+            if(!TransactionSynchronizationManager.isActualTransactionActive()||ws==null||p==null||cfg==null||id==null||
+                !ws.toString().equals(db.queryForObject("SELECT current_setting('adops.workspace_id',true)",String.class))||
+                !CATALOG.equals(catalog)||planAt==null||planAt.isAfter(now()))throw bad();
+            if(strictCurrent)requireCurrent(ws,p,cfg);
+            RawImport row=findImport(ws,p,id);
+            if(!cfg.equals(row.cfg())||!catalog.equals(row.cat())){
+                if(strictCurrent)throw error(SERP_CORPUS_SOURCE_UNAVAILABLE);
+                throw bad();
+            }
+            if(row.created().isAfter(planAt)||!id.equals(row.id()))throw bad();
+            return proveImport(ws,p,row,false);
+        }catch(SerpCorpusProblem e){
+            if(strictCurrent&&(e.code()==SERP_CORPUS_NOT_FOUND||e.code()==SERP_CORPUS_SOURCE_UNAVAILABLE))
+                throw new StoredImportRepository.Problem(409,"SOURCE_IMPORT_UNAVAILABLE");
+            if(strictCurrent&&e.code()==SERP_CORPUS_CONFIG_STALE)throw new StoredImportRepository.Problem(409,"CONFIG_STALE");
+            throw new StoredImportRepository.Problem(500,"INVALID_STORED_SOURCE");
+        }catch(DataAccessException e){throw e;}
+        catch(RuntimeException e){throw new StoredImportRepository.Problem(500,"INVALID_STORED_SOURCE");}
+    }
+
     private Corpus proveImport(UUID ws,UUID p,RawImport row,boolean sqlProof){
         if(!ws.equals(row.workspace())||!p.equals(row.project()))throw bad();
         RawPreview raw=findPreview(ws,p,row.actor(),row.preview(),true);

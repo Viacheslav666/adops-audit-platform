@@ -69,6 +69,7 @@ class StagingDatabaseRolesPostgresTest {
         owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','M-63',144,'UNCLASSIFIED','UNIMPLEMENTED','{\"id\":\"M-63\",\"mode\":\"UNCLASSIFIED\",\"readiness\":\"UNIMPLEMENTED\"}')");
         owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','N-26',145,'PARTIAL','UNIMPLEMENTED','{\"id\":\"N-26\",\"mode\":\"PARTIAL\",\"readiness\":\"UNIMPLEMENTED\"}')");
         owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','N-01',146,'PARTIAL','UNIMPLEMENTED','{\"id\":\"N-01\",\"mode\":\"PARTIAL\",\"readiness\":\"UNIMPLEMENTED\"}')");
+        owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','N-03',147,'PARTIAL','UNIMPLEMENTED','{\"id\":\"N-03\",\"mode\":\"PARTIAL\",\"readiness\":\"UNIMPLEMENTED\"}')");
         assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
         seedV1BeforeV019(ownerSource);
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("19").load().migrate();
@@ -184,6 +185,9 @@ class StagingDatabaseRolesPostgresTest {
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("70").load().migrate();
         assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("71").load().migrate();
+        assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
+        seedV29BeforeV072(ownerSource);
+        Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("72").load().migrate();
         // Run exact grant script twice to confirm repeatable privilege reconciliation.
         execute(migratorSource,read("grants.sql"));execute(migratorSource,read("grants.sql"));runtime=new JdbcTemplate(runtimeSource);tx=new TransactionTemplate(new DataSourceTransactionManager(runtimeSource));
         principal=principal(ISSUER,SUB);provision(ws1,principal,"OWNER","Lab One");provision(ws2,principal,"VIEWER","Lab Two",true); // explicit owner creates second workspace, then viewer separately
@@ -1130,8 +1134,8 @@ class StagingDatabaseRolesPostgresTest {
         assertTrue(runtime.queryForObject("SELECT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication FROM pg_roles WHERE rolname=current_user",Boolean.class));
         assertFalse(runtime.queryForObject("SELECT pg_has_role(current_user,'adops_owner','MEMBER')",Boolean.class));assertFalse(runtime.queryForObject("SELECT has_schema_privilege(current_user,'public','CREATE') OR has_database_privilege(current_user,current_database(),'CREATE,TEMP')",Boolean.class));
         assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles r ON r.oid=c.relowner WHERE n.nspname='public' AND c.relkind='r' AND r.rolname<>'adops_owner'",Integer.class));
-        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(70,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
-        assertEquals(java.util.stream.IntStream.rangeClosed(1,71).filter(v->v!=14).boxed().toList(),runtime.queryForList("SELECT CAST(version AS int) FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY CAST(version AS int)",Integer.class));
+        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(71,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
+        assertEquals(java.util.stream.IntStream.rangeClosed(1,72).filter(v->v!=14).boxed().toList(),runtime.queryForList("SELECT CAST(version AS int) FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY CAST(version AS int)",Integer.class));
         for(String sql:List.of("CREATE TABLE public.forbidden(id int)","CREATE TEMP TABLE forbidden(id int)","CREATE SCHEMA forbidden","CREATE ROLE forbidden","SET ROLE adops_owner","ALTER TABLE s1_workspace DISABLE ROW LEVEL SECURITY","TRUNCATE s1_workspace","DELETE FROM catalog_rule","INSERT INTO catalog_version(version,source_sha256,rule_count) VALUES('bad','"+HASH+"',184)"))assertThrows(DataAccessException.class,()->runtime.execute(sql),sql);
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("INSERT INTO s1_member(workspace_id,principal,role) VALUES(?,?,'OWNER')",ws1,"oidc:"+HASH)));
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("UPDATE s1_member SET role='OWNER' WHERE principal=?",principal)));
@@ -7510,6 +7514,302 @@ class StagingDatabaseRolesPostgresTest {
                 jsonb_build_object('workspace_id',?::text,'project_id',?::text,'created_by','тестовый actor','idem_key','synthetic-key-0123456',
                 'preview_id',?::text,'preview_hash',?::text,'confirm_corpus',true)))
             """,String.class,ws,p,preview,previewHash));
+    }
+
+
+    private static UUID archivedV29Project=UUID.randomUUID(),archivedV29Config=UUID.randomUUID(),archivedV29Plan=UUID.randomUUID(),archivedV29Run=UUID.randomUUID();
+    private static String archivedV29Hash,archivedV29Key=UUID.randomUUID().toString();
+    private static void seedV29BeforeV072(DataSource ownerSource)throws Exception{
+        var manager=new DataSourceTransactionManager(ownerSource);
+        var t=new TransactionTemplate(manager);var mapper=new ObjectMapper().findAndRegisterModules();
+        t.executeWithoutResult(x->{
+            owner.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,oldWs.toString());
+            owner.update("INSERT INTO s1_project(workspace_id,id,name) VALUES(?,?,?)",oldWs,archivedV29Project,"Pre-V072 archived synthetic query plan");
+            owner.update("INSERT INTO s1_config(workspace_id,project_id,id,version,payload) VALUES(?,?,?,1,'{\"siteUrl\":\"https://example.com/fixture\"}')",oldWs,archivedV29Project,archivedV29Config);
+            owner.update("UPDATE s1_project SET current_config_id=? WHERE workspace_id=? AND id=?",archivedV29Config,oldWs,archivedV29Project);
+        });
+        var imports=new GscQueryImportRepository(owner,mapper,manager);
+        var end=owner.queryForObject("SELECT (clock_timestamp() AT TIME ZONE 'America/Los_Angeles')::date-7",java.time.LocalDate.class);
+        UUID imported=v070Import(imports,oldWs,archivedV29Project,archivedV29Config,oldActor,end,90,
+            ru.adops.app.connector.gsc.SearchConsoleConnector.SearchType.WEB,true,V070_SMALL_QUERY);
+        t.executeWithoutResult(x->{
+            owner.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,oldWs.toString());
+            String selected="[{\"source\":\"GSC_QUERY_CSV\",\"importId\":\""+imported+"\"}]";
+            archivedV29Hash=owner.queryForObject("INSERT INTO s6_stored_plan(workspace_id,project_id,id,config_version_id,catalog_version,created_by,rule_ids,sources,max_age_days,important_url_sha256,expires_at,plan_hash) VALUES(?,?,?,?,'2026-12-23-v1',?,'[\"N-01\",\"N-03\"]',?::jsonb,90,'[]',clock_timestamp(),?) RETURNING plan_hash",String.class,oldWs,archivedV29Project,archivedV29Plan,archivedV29Config,oldActor,selected,HASH);
+            assertEquals("stored-import-evaluator-v29",owner.queryForObject("SELECT evaluator_revision FROM s6_stored_plan WHERE id=?",String.class,archivedV29Plan));
+            owner.update("INSERT INTO s6_stored_run(workspace_id,project_id,id,plan_id,created_by,plan_hash,idem_key,request_sha256,finished_at) VALUES(?,?,?,?,?,?,?,?,clock_timestamp())",
+                oldWs,archivedV29Project,archivedV29Run,archivedV29Plan,oldActor,archivedV29Hash,archivedV29Key,HASH);
+            owner.update("""
+                INSERT INTO s6_stored_evidence(workspace_id,project_id,run_id,id,source,import_id,normalized_sha256,kind,ordinal)
+                SELECT ?,?,?,gen_random_uuid(),'GSC_QUERY_CSV',(j->>'importId')::uuid,(SELECT src->>'normalizedSha256' FROM jsonb_array_elements(p.sources) src WHERE src->>'source'='GSC_QUERY_CSV'),'QUERY',(j->>'ordinal')::int
+                FROM s6_stored_plan p CROSS JOIN LATERAL jsonb_array_elements(s6af_expected(p)->'refs') j WHERE p.id=?
+                """,oldWs,archivedV29Project,archivedV29Run,archivedV29Plan);
+            owner.update("""
+                INSERT INTO s6_stored_rule_result(workspace_id,project_id,run_id,rule_id,catalog_version,status,verdict,complete,reason_codes,missing_sources,evidence_ids,matched_evidence_count,omitted_evidence_count)
+                SELECT ?,?,?,'N-01','2026-12-23-v1','COMPLETED',q->>'verdict',false,q->'reasonCodes',q->'missingSources',
+                 (SELECT jsonb_agg(e.id ORDER BY ids.ord) FROM jsonb_array_elements(q->'refs') WITH ORDINALITY ids(j,ord) JOIN s6_stored_evidence e ON e.run_id=? AND e.kind='QUERY' AND e.ordinal=(ids.j->>'ordinal')::int),
+                 (q->>'matched')::int,(q->>'omitted')::int FROM s6_stored_plan p CROSS JOIN LATERAL (SELECT s6af_expected(p) AS q) x WHERE p.id=?
+                """,oldWs,archivedV29Project,archivedV29Run,archivedV29Run,archivedV29Plan);
+            owner.update("""
+                INSERT INTO s6_stored_rule_result(workspace_id,project_id,run_id,rule_id,catalog_version,status,verdict,complete,reason_codes,missing_sources,evidence_ids,matched_evidence_count,omitted_evidence_count)
+                VALUES(?,?,?,'N-03','2026-12-23-v1','SKIPPED','NO_DATA',false,'["RULE_UNSUPPORTED"]','[]','[]',0,0)
+                """,oldWs,archivedV29Project,archivedV29Run);
+        });
+    }
+
+    @Test void preV072ArchivedV29OverlapRuleRemainsUnsupported(){
+        var mapper=new ObjectMapper().findAndRegisterModules();var repo=new StoredImportRepository(runtime,mapper,new DataSourceTransactionManager(runtimeSource));
+        var plan=repo.getPlan(oldWs,archivedV29Project,oldActor,archivedV29Plan);
+        assertEquals("stored-import-evaluator-v29",plan.evaluatorRevision());assertEquals(archivedV29Hash,plan.planHash());
+        assertEquals(List.of("N-03"),plan.unsupportedRuleIds());assertEquals(List.of("N-01"),plan.supportedRuleIds());
+        var run=repo.getRun(oldWs,archivedV29Project,oldActor,archivedV29Run);
+        var rows=repo.rules(oldWs,archivedV29Project,oldActor,archivedV29Run);
+        var row=rows.stream().filter(r->r.ruleId().equals("N-03")).findFirst().orElseThrow();
+        com.fasterxml.jackson.databind.JsonNode encoded=mapper.valueToTree(row);assertEquals(9,encoded.size());
+        assertFalse(encoded.has("serpWitnessGroups"));assertFalse(encoded.has("authorizesMetricPass"));
+        assertEquals("SKIPPED",row.status());assertEquals("NO_DATA",row.verdict());assertEquals(List.of("RULE_UNSUPPORTED"),row.reasonCodes());
+        assertEquals(0,row.matchedEvidenceCount());assertEquals(0,row.omittedEvidenceCount());assertTrue(row.evidenceIds().isEmpty());assertTrue(row.missingSources().isEmpty());
+        assertEquals("PARTIAL",rows.stream().filter(r->r.ruleId().equals("N-01")).findFirst().orElseThrow().verdict());
+        assertTrue(in(oldWs,()->runtime.queryForObject("SELECT s6m_run_proof(?,?,?)",Boolean.class,oldWs,archivedV29Project,archivedV29Run)));
+        assertEquals(run,repo.launch(oldWs,archivedV29Project,oldActor,archivedV29Plan,archivedV29Hash,archivedV29Key,(a,b)->{throw new AssertionError("archived V29 replay must not upgrade to V30");}));
+    }
+
+    @Test void v072OverlapProofAclDriftRejected()throws Exception{
+        var guard=new StagingDatabaseRoleGuard(runtime);guard.verify();
+        assertEquals(9,runtime.queryForObject("SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname LIKE 's6ag_%'",Integer.class));
+        var probes=List.of(
+            List.of("GRANT EXECUTE ON FUNCTION s6ag_pair(jsonb,timestamptz,int,int) TO adops_gsc_fixture_worker","REVOKE EXECUTE ON FUNCTION s6ag_pair(jsonb,timestamptz,int,int) FROM adops_gsc_fixture_worker"),
+            List.of("GRANT EXECUTE ON FUNCTION s6ag_corpus_snapshot(jsonb,uuid,timestamptz,timestamptz,int) TO PUBLIC","REVOKE EXECUTE ON FUNCTION s6ag_corpus_snapshot(jsonb,uuid,timestamptz,timestamptz,int) FROM PUBLIC"),
+            List.of("GRANT EXECUTE ON FUNCTION s6ag_pair(jsonb,timestamptz,int,int) TO adops_runtime WITH GRANT OPTION","REVOKE GRANT OPTION FOR EXECUTE ON FUNCTION s6ag_pair(jsonb,timestamptz,int,int) FROM adops_runtime"),
+            List.of("REVOKE EXECUTE ON FUNCTION s6ag_bound_corpus(s6_stored_plan) FROM adops_runtime","GRANT EXECUTE ON FUNCTION s6ag_bound_corpus(s6_stored_plan) TO adops_runtime"),
+            List.of("ALTER FUNCTION s6ag_pair(jsonb,timestamptz,int,int) SECURITY DEFINER","ALTER FUNCTION s6ag_pair(jsonb,timestamptz,int,int) SECURITY INVOKER"));
+        for(var probe:probes){owner.execute(probe.get(0));try{
+            assertEquals("Unsafe staging database role/schema",assertThrows(IllegalStateException.class,guard::verify).getMessage());
+        }finally{owner.execute(probe.get(1));}}
+        guard.verify();
+        owner.execute("CREATE FUNCTION s6ag_pair(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT $1'");
+        try{
+            assertEquals("Unsafe staging database role/schema",assertThrows(IllegalStateException.class,guard::verify).getMessage());
+            var invalid=assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
+            assertTrue(invalid.getMessage().contains("Unexpected SERP corpus overlap function signature inventory"));
+        }finally{owner.execute("DROP FUNCTION s6ag_pair(text)");}
+        owner.update("UPDATE flyway_schema_history SET version='999' WHERE version='072'");
+        try{assertEquals("Unsafe staging database role/schema",assertThrows(IllegalStateException.class,guard::verify).getMessage());}
+        finally{owner.update("UPDATE flyway_schema_history SET version='072' WHERE version='999'");}
+        guard.verify();
+    }
+
+
+    private static final String V072_SOURCE="SERP_ADVANCED_CORPUS_OWNER",V072_KIND="SERP_CORPUS_PAIR",
+        V072_REASON="RETAINED_SERP_CORPUS_PAIR_THREE_COMMON_URLS";
+    private static final List<String> V072_MISSING=List.of("APPROVED_MARKET_DEVICE_SCOPE_VERIFICATION","APPROVED_QUERY_INVENTORY","INDEPENDENT_NATIVE_REPORT_VERIFICATION",
+        "MANUAL_INCOMPLETE_DEPTH_REVIEW","MANUAL_MIXED_INTENT_REVIEW","REPRESENTATIVE_SERP_COVERAGE","SIGNIFICANT_URL_PARAMETER_REVIEW");
+    private record V072Fixture(UUID project,UUID config,UUID corpus,com.fasterxml.jackson.databind.node.ObjectNode receipt){}
+    private static V072Fixture v072Fixture(String variant)throws Exception{
+        UUID config=UUID.randomUUID(),project=v070Project(ws1,config,"V072 restricted synthetic corpus "+variant);
+        var original=new SerpAdvancedImportRepository(runtime,V071_JSON,new DataSourceTransactionManager(runtimeSource));
+        var observation=in(ws1,()->runtime.queryForObject("SELECT date_trunc('second',clock_timestamp()-interval '1 hour')",java.time.OffsetDateTime.class)).toInstant();
+        List<SerpAdvancedImportRepository.Import> sources=new ArrayList<>();
+        for(int i=1;i<=3;i++){
+            var scope=original.currentForPreview(ws1,project,principal);
+            assertEquals(config,scope.id());
+            var binding=new ru.adops.app.connector.serp.SerpAdvancedReportParser.Binding(ws1,project,config,"2026-12-23-v1",scope.origin());
+            var parsed=ru.adops.app.connector.serp.SerpAdvancedReportParser.parse(binding,UUID.randomUUID(),scope.parsedAt(),
+                SerpCorpusOverlapNativeFixture.make(variant,"member"+i,0,observation));
+            var pr=original.preview(ws1,project,principal,config,scope.origin(),parsed);
+            var im=original.confirm(ws1,project,principal,pr.previewId(),pr.previewHash(),UUID.randomUUID().toString());
+            assertEquals(parsed,im.receipt());sources.add(im);
+        }
+        var selected=v071Selected(sources.toArray(SerpAdvancedImportRepository.Import[]::new));
+        var receipt=v071Derive(project,config,UUID.randomUUID(),selected);
+        assertEquals(3,receipt.path("coreCount").asInt());
+        assertEquals(3,receipt.path("eligibleDepth10Count").asInt());
+        String hash=v071Preview(project,config,selected,receipt);
+        UUID corpus=v071Confirm(project,config,receipt,hash,UUID.randomUUID().toString());
+        assertTrue(v071ImportProof(corpus));
+        return new V072Fixture(project,config,corpus,receipt);
+    }
+    private static List<StoredImportRepository.SourceSelection> v072Selection(V072Fixture f){
+        return List.of(new StoredImportRepository.SourceSelection(V072_SOURCE,f.corpus()));
+    }
+    private static StoredImportRepository.Plan v072Plan(StoredImportRepository repo,V072Fixture f){
+        var p=repo.createPlan(ws1,f.project(),principal,f.config(),"2026-12-23-v1",List.of("N-03"),v072Selection(f),30,List.of());
+        assertEquals("stored-import-evaluator-v30",p.evaluatorRevision());assertEquals(List.of("N-03"),p.supportedRuleIds());
+        return p;
+    }
+    private static void v072RawEvidence(StoredImportRepository.Plan p,V072Fixture f,UUID run,String source,UUID imported,String kind,String sha,List<Integer> ordinals){
+        var arr=V071_JSON.valueToTree(ordinals);
+        assertEquals(ordinals.size(),runtime.update("""
+            INSERT INTO s6_stored_evidence(workspace_id,project_id,run_id,id,source,import_id,normalized_sha256,kind,ordinal)
+            SELECT ?,?,?,gen_random_uuid(),?,?,coalesce(?,src->>'normalizedSha256'),?,(j#>>'{}')::int
+            FROM s6_stored_plan p CROSS JOIN LATERAL jsonb_array_elements(p.sources) src CROSS JOIN LATERAL jsonb_array_elements(?::jsonb) j
+            WHERE p.id=? AND src->>'source'='SERP_ADVANCED_CORPUS_OWNER'
+            """,ws1,f.project(),run,source,imported,sha,kind,arr.toString(),p.planId()));
+    }
+    private static void v072RawResult(V072Fixture f,UUID run,String rule,String verdict,List<String> reason,List<String> missing,List<UUID> evidence,int matched,int omitted){
+        assertEquals(1,runtime.update("""
+            INSERT INTO s6_stored_rule_result(workspace_id,project_id,run_id,rule_id,catalog_version,status,verdict,complete,reason_codes,missing_sources,evidence_ids,matched_evidence_count,omitted_evidence_count)
+            VALUES(?,?,?,?,'2026-12-23-v1','COMPLETED',?,false,?::jsonb,?::jsonb,?::jsonb,?,?)
+            """,ws1,f.project(),run,rule,verdict,V071_JSON.valueToTree(reason).toString(),V071_JSON.valueToTree(missing).toString(),
+                V071_JSON.valueToTree(evidence).toString(),matched,omitted));
+    }
+    private static void v072RawPlan(V072Fixture f,List<String> rules,String selection){
+        runtime.update("""
+            INSERT INTO s6_stored_plan(workspace_id,project_id,id,config_version_id,catalog_version,created_by,rule_ids,sources,max_age_days,important_url_sha256,expires_at,plan_hash)
+            VALUES(?,?,?,?,'2026-12-23-v1',?,?::jsonb,?::jsonb,30,'[]',clock_timestamp(),?)
+            """,ws1,f.project(),UUID.randomUUID(),f.config(),principal,V071_JSON.valueToTree(rules).toString(),selection,HASH);
+    }
+    private static void v072AssertRollback(V072Fixture f,UUID run){
+        assertEquals(0,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s6_stored_run WHERE project_id=? AND id=?",Integer.class,f.project(),run)));
+        assertEquals(0,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s6_stored_evidence WHERE project_id=? AND run_id=?",Integer.class,f.project(),run)));
+        assertEquals(0,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s6_stored_rule_result WHERE project_id=? AND run_id=?",Integer.class,f.project(),run)));
+    }
+
+    @Test void v072RestrictedRawWriterCannotForgeCorpusEvidenceOrResults()throws Exception{
+        var mapper=new ObjectMapper().findAndRegisterModules();var manager=new DataSourceTransactionManager(runtimeSource);
+        var repo=new StoredImportRepository(runtime,mapper,manager);
+        var f=v072Fixture("overlap10");var positive=v072Plan(repo,f);
+        var genuine=repo.launch(ws1,f.project(),principal,positive.planId(),positive.planHash(),UUID.randomUUID().toString(),new StoredImportEvaluator()::evaluate);
+        var result=repo.rules(ws1,f.project(),principal,genuine.runId()).getFirst();
+        assertEquals("PARTIAL",result.verdict());assertEquals(3,result.matchedEvidenceCount());assertEquals(0,result.omittedEvidenceCount());
+        assertEquals(V072_MISSING,result.missingSources());assertEquals(List.of(V072_REASON),result.reasonCodes());
+        assertEquals(List.of(1,2,3),repo.evidence(ws1,f.project(),principal,genuine.runId()).stream().map(StoredImportRepository.Evidence::ordinal).toList());
+        assertTrue(in(ws1,()->runtime.queryForObject("SELECT s6m_run_proof(?,?,?)",Boolean.class,ws1,f.project(),genuine.runId())));
+        var ids=result.evidenceIds();Set<UUID> unique=new HashSet<>();unique.add(positive.planId());
+        for(String forged:List.of("WRONG_KIND","WRONG_SOURCE","WRONG_IMPORT","WRONG_SHA","ZERO_ORDINAL","CAP_PLUS_ONE","OUTSIDE_ROSTER",
+            "ORDER","COUNT","DUPLICATE","MISSING_REF","WRONG_REASON","WRONG_MISSING","PASS","FAIL","FOREIGN_RUN")){
+            var p=v072Plan(repo,f);assertTrue(unique.add(p.planId()),forged);UUID rawRun=UUID.randomUUID();
+            var failure=assertThrows(DataAccessException.class,()->in(ws1,()->{
+                v070RawStart(p,f.project(),rawRun);
+                List<Integer> ordinals=switch(forged){case "ZERO_ORDINAL"->List.of(0);case "CAP_PLUS_ONE"->List.of(46);case "OUTSIDE_ROSTER"->List.of(4);default->List.of(1,2,3);};
+                // Always create actual local evidence first for cross-run adversary, so no uniqueness/absence shortcut.
+                v072RawEvidence(p,f,rawRun,forged.equals("WRONG_SOURCE")?"SERP_ADVANCED_OWNER":V072_SOURCE,
+                    forged.equals("WRONG_IMPORT")?UUID.randomUUID():f.corpus(),forged.equals("WRONG_KIND")?"SERP_ROW":V072_KIND,
+                    forged.equals("WRONG_SHA")?HASH:null,ordinals);
+                var refs=new ArrayList<>(forged.equals("FOREIGN_RUN")?ids:v070RawIds(rawRun));
+                if(forged.equals("ORDER"))Collections.reverse(refs);
+                if(forged.equals("DUPLICATE"))refs.set(1,refs.getFirst());
+                if(forged.equals("MISSING_REF"))refs.removeLast();
+                v072RawResult(f,rawRun,"N-03",forged.equals("PASS")?"PASS":forged.equals("FAIL")?"FAIL":"PARTIAL",
+                    forged.equals("WRONG_REASON")?List.of("RULE_UNSUPPORTED"):List.of(V072_REASON),
+                    forged.equals("WRONG_MISSING")?List.of():V072_MISSING,refs,
+                    forged.equals("COUNT")?4:forged.equals("MISSING_REF")?2:3,forged.equals("COUNT")?1:0);
+                runtime.execute("SET CONSTRAINTS ALL IMMEDIATE");return true;
+            }),forged);
+            String diag=switch(forged){
+                case "WRONG_SOURCE","WRONG_IMPORT","WRONG_SHA"->"S6 unbound evidence";
+                case "WRONG_KIND","ZERO_ORDINAL","CAP_PLUS_ONE"->"S6ag invalid corpus evidence";
+                case "OUTSIDE_ROSTER"->"S6ag invalid corpus pair ordinal or eligibility";
+                case "DUPLICATE"->"S6 invalid result shape";
+                default->"S6ag exact retained SERP overlap";
+            };
+            v070Reject(forged,failure,diag);v072AssertRollback(f,rawRun);
+        }
+        var duplicate=v072Plan(repo,f);assertTrue(unique.add(duplicate.planId()));UUID duplicateRun=UUID.randomUUID();
+        var duplicatePhysical=assertThrows(DataAccessException.class,()->in(ws1,()->{
+            v070RawStart(duplicate,f.project(),duplicateRun);
+            v072RawEvidence(duplicate,f,duplicateRun,V072_SOURCE,f.corpus(),V072_KIND,null,List.of(1,1));return true;
+        }));
+        assertEquals("23505",state(duplicatePhysical));v072AssertRollback(f,duplicateRun);
+        var deferred=v072Plan(repo,f);assertTrue(unique.add(deferred.planId()));UUID incomplete=UUID.randomUUID();
+        var failed=assertThrows(DataAccessException.class,()->in(ws1,()->{
+            v070RawStart(deferred,f.project(),incomplete);v072RawEvidence(deferred,f,incomplete,V072_SOURCE,f.corpus(),V072_KIND,null,List.of(1,2,3));
+            runtime.execute("SET CONSTRAINTS ALL IMMEDIATE");return true;
+        }));
+        assertEquals("XX000",state(failed));assertTrue(failed.getMostSpecificCause().getMessage().contains("INVALID_STORED_RESULT"));
+        v072AssertRollback(f,incomplete);
+        var late=assertThrows(DataAccessException.class,()->in(ws1,()->{
+            v072RawEvidence(positive,f,genuine.runId(),V072_SOURCE,f.corpus(),V072_KIND,null,List.of(4));return true;
+        }));
+        v070Reject("late child",late,"S6 child outside atomic creation");
+        assertEquals(genuine,repo.getRun(ws1,f.project(),principal,genuine.runId()));
+
+        // Lawful mixed N01+N03 cannot link corpus evidence to N01 even before an old early return.
+        var imports=new GscQueryImportRepository(runtime,mapper,manager);
+        var end=in(ws1,()->runtime.queryForObject("SELECT (clock_timestamp() AT TIME ZONE 'America/Los_Angeles')::date-7",java.time.LocalDate.class));
+        UUID query=v070Import(imports,ws1,f.project(),f.config(),principal,end,90,ru.adops.app.connector.gsc.SearchConsoleConnector.SearchType.WEB,true,V070_SMALL_QUERY);
+        var selections=new ArrayList<>(v072Selection(f));selections.add(new StoredImportRepository.SourceSelection("GSC_QUERY_CSV",query));
+        var mixed=repo.createPlan(ws1,f.project(),principal,f.config(),"2026-12-23-v1",List.of("N-01","N-03"),selections,30,List.of());
+        UUID wrongRule=UUID.randomUUID();
+        var cross=assertThrows(DataAccessException.class,()->in(ws1,()->{
+            v070RawStart(mixed,f.project(),wrongRule);
+            v072RawEvidence(mixed,f,wrongRule,V072_SOURCE,f.corpus(),V072_KIND,null,List.of(1,2,3));
+            v072RawResult(f,wrongRule,"N-01","PARTIAL",List.of(V070_QUERY_REASON),V070_BASE_MISSING,List.of(v070RawIds(wrongRule).getFirst()),1,0);
+            return true;
+        }));
+        v070Reject("old rule consumes new corpus",cross,"S6ag corpus evidence only for selected V30 N-03");
+        v072AssertRollback(f,wrongRule);
+
+        // A lawful selected corpus with only two distinct common URLs is not positive, even though pairOrdinal is in roster.
+        var insufficient=v072Fixture("overlap2");var noData=v072Plan(repo,insufficient);UUID noEvidence=UUID.randomUUID();
+        var noDataFailure=assertThrows(DataAccessException.class,()->in(ws1,()->{
+            v070RawStart(noData,insufficient.project(),noEvidence);
+            v072RawEvidence(noData,insufficient,noEvidence,V072_SOURCE,insufficient.corpus(),V072_KIND,null,List.of(1));return true;
+        }));
+        v070Reject("nonpositive overlap",noDataFailure,"S6ag invalid corpus pair ordinal or eligibility");v072AssertRollback(insufficient,noEvidence);
+    }
+
+    @Test void v072FrozenSnapshotAndAdmissionAreIndependentlyBound()throws Exception{
+        var repo=new StoredImportRepository(runtime,new ObjectMapper().findAndRegisterModules(),new DataSourceTransactionManager(runtimeSource));
+        var f=v072Fixture("overlap10");var plan=v072Plan(repo,f);
+        String chosen=V071_JSON.createArrayNode().add(V071_JSON.createObjectNode().put("source",V072_SOURCE).put("importId",f.corpus().toString())).toString();
+        String irrelevant=V071_JSON.createArrayNode().add(V071_JSON.createObjectNode().put("source","GSC_QUERY_CSV").put("importId",UUID.randomUUID().toString())).toString();
+        var cases=List.of(Map.entry(List.of("N-03"),irrelevant),Map.entry(List.of("N-01"),chosen),Map.entry(List.of("N-01","N-03"),chosen));
+        for(var c:cases){
+            var wrong=assertThrows(DataAccessException.class,()->in(ws1,()->{v072RawPlan(f,c.getKey(),c.getValue());return true;}));
+            v070Reject("invalid corpus residual selection",wrong,"S6ag invalid residual source selection");
+        }
+        var over=V071_JSON.createArrayNode();
+        for(int i=0;i<24;i++)over.add(V071_JSON.createObjectNode().put("source",V072_SOURCE).put("importId",UUID.randomUUID().toString()));
+        var oversized=assertThrows(DataAccessException.class,()->in(ws1,()->{v072RawPlan(f,List.of("N-03"),over.toString());return true;}));
+        v070Reject("absolute V30 source cap",oversized,"S6 invalid plan shape");
+        for(String patch:List.of("{\"evaluator_revision\":\"stored-import-evaluator-v31\"}","{\"rule_ids\":[\"N-01\"]}","{\"evaluator_revision\":\"stored-import-evaluator-v29\"}")){
+            var wrong=assertThrows(DataAccessException.class,()->in(ws1,()->runtime.queryForObject("""
+                SELECT s6m_plan_proof(jsonb_populate_record(p,?::jsonb)) FROM s6_stored_plan p WHERE p.id=?
+                """,Boolean.class,patch,plan.planId())));
+            assertEquals("XX000",state(wrong));assertTrue(wrong.getMostSpecificCause().getMessage().contains("INVALID_STORED_RESULT"));
+        }
+        var original=in(ws1,()->runtime.queryForMap("SELECT sources::text AS sources,plan_hash FROM s6_stored_plan WHERE id=?",plan.planId()));
+        String frozen=(String)original.get("sources"),hash=(String)original.get("plan_hash");
+        var sources=(com.fasterxml.jackson.databind.node.ArrayNode)V071_JSON.readTree(frozen);
+        var snapshot=(com.fasterxml.jackson.databind.node.ObjectNode)sources.get(0);
+        assertEquals(V072_SOURCE,snapshot.path("source").asText());
+        var summary=(com.fasterxml.jackson.databind.node.ObjectNode)snapshot.path("receiptSummary");
+        assertEquals(3,summary.path("coreCount").asInt());assertEquals(3,summary.path("freshEligibleCount").asInt());
+        for(String forged:List.of("CORE_COUNT","PAIR_COUNT","FRESH_COUNT","MEMBER_STATUS","OBSERVATION_TIME","NORMALIZED_SHA")){
+            var altered=sources.deepCopy();var src=(com.fasterxml.jackson.databind.node.ObjectNode)altered.get(0);
+            var meta=(com.fasterxml.jackson.databind.node.ObjectNode)src.path("receiptSummary");
+            switch(forged){
+                case "CORE_COUNT"->meta.put("coreCount",2);
+                case "PAIR_COUNT"->meta.put("selectedPairCount",2);
+                case "FRESH_COUNT"->meta.put("freshEligibleCount",2);
+                case "MEMBER_STATUS"->((com.fasterxml.jackson.databind.node.ObjectNode)meta.at("/memberStatuses/0")).put("freshAtPlan",false);
+                case "OBSERVATION_TIME"->src.put("observationAt","2000-01-01T00:00:00.000000Z");
+                case "NORMALIZED_SHA"->src.put("normalizedSha256",HASH);
+                default->throw new AssertionError(forged);
+            }
+            owner.execute("ALTER TABLE s6_stored_plan DISABLE TRIGGER USER");
+            try{
+                assertEquals(1,v071Owner(()->owner.update("UPDATE s6_stored_plan p SET sources=?::jsonb,plan_hash=s6m_plan_digest(jsonb_populate_record(p,jsonb_build_object('sources',?::jsonb))) WHERE id=?",
+                    altered.toString(),altered.toString(),plan.planId())));
+            }finally{owner.execute("ALTER TABLE s6_stored_plan ENABLE TRIGGER USER");}
+            try{
+                var failure=assertThrows(DataAccessException.class,()->in(ws1,()->runtime.queryForObject("SELECT s6m_plan_proof(p) FROM s6_stored_plan p WHERE id=?",Boolean.class,plan.planId())),forged);
+                assertEquals("XX000",state(failure),forged);assertTrue(failure.getMostSpecificCause().getMessage().contains("INVALID_STORED_SOURCE"),forged);
+            }finally{
+                owner.execute("ALTER TABLE s6_stored_plan DISABLE TRIGGER USER");
+                try{assertEquals(1,v071Owner(()->owner.update("UPDATE s6_stored_plan SET sources=?::jsonb,plan_hash=? WHERE id=?",frozen,hash,plan.planId())));}
+                finally{owner.execute("ALTER TABLE s6_stored_plan ENABLE TRIGGER USER");}
+            }
+        }
+        assertEquals(plan,repo.getPlan(ws1,f.project(),principal,plan.planId()));
+        assertTrue(in(ws1,()->runtime.queryForObject("SELECT s6m_plan_proof(p) FROM s6_stored_plan p WHERE id=?",Boolean.class,plan.planId())));
+        owner.execute("ALTER TABLE s6_stored_plan DISABLE TRIGGER USER");
+        try{
+            var noN03=assertThrows(DataAccessException.class,()->v071Owner(()->owner.update("UPDATE s6_stored_plan SET rule_ids='[\"N-01\"]' WHERE id=?",plan.planId())));
+            assertEquals("23514",state(noN03));assertTrue(noN03.getMostSpecificCause().getMessage().contains("s6ag_v30_required_rule"));
+        }finally{owner.execute("ALTER TABLE s6_stored_plan ENABLE TRIGGER USER");}
+        assertTrue(in(ws1,()->runtime.queryForObject("SELECT s6m_plan_proof(p) FROM s6_stored_plan p WHERE id=?",Boolean.class,plan.planId())));
     }
 
 }
