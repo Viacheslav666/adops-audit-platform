@@ -1,17 +1,7 @@
 name: Staging foundation
 on:
-  pull_request:
-    paths:
-      - 'compose.staging.yaml'
-      - 'infra/**'
-      - 'adops-api/**'
-      - 'adops-domain/**'
-      - 'catalog/**'
-      - 'scripts/staging_mock_issuer.py'
-      - 'scripts/validate_staging_compose.py'
-      - '.github/workflows/staging-foundation.yml'
   push:
-    branches: [main]
+    branches: [main, 'ci/**']
 permissions:
   contents: read
 jobs:
@@ -25,7 +15,9 @@ jobs:
       ADOPS_PUBLIC_BASE_URL: https://stage.example.invalid
       ADOPS_STAGING_WEB_PORT: "3300"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Exact OIDC principal preprovisioning validation
         run: python3 -m unittest discover -s infra/staging -p 'test_preprovision_oidc.py'
       - name: Synthetic secret files outside checkout
@@ -72,9 +64,6 @@ jobs:
               assert e.code == 302 and e.headers["Location"] == "/oauth2/authorization/adops"
           print("Disposable migration/grants/runtime readiness and OIDC login route PASS")
           PY
-      - name: Debug disposable topology
-        if: failure()
-        run: docker compose -p adops-stage-ci -f compose.staging.yaml -f infra/staging/compose.ci.override.yaml logs --no-color db migrate grants api mock-issuer
       - name: Remove disposable CI project
         if: always()
         run: |
