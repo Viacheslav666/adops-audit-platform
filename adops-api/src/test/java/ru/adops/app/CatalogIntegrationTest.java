@@ -3,6 +3,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -19,6 +20,7 @@ import org.springframework.mock.web.MockHttpSession;
 import java.nio.file.Path;
 
 @Testcontainers(disabledWithoutDocker=true)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties={"ADOPS_DEV_ROLE=VIEWER","ADOPS_DEV_USERNAME=s0-test-viewer","ADOPS_DEV_PASSWORD=test-password-1234"})
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
