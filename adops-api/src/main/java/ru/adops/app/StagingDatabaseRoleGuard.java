@@ -261,7 +261,7 @@ final class StagingDatabaseRoleGuard {
                 AND NOT has_function_privilege(current_user,p.oid,'EXECUTE WITH GRANT OPTION')
                 AND NOT EXISTS(SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))=12
               AND NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_attribute a ON a.attrelid=c.oid
-                JOIN LATERAL aclexplode(coalesce(a.attacl,ARRAY[]::aclitem[])) ca ON true
+                JOIN LATERAL aclexplode(a.attacl) ca ON true
                 WHERE n.nspname='public' AND c.relname IN ('s3x_serp_corpus_preview','s3x_serp_corpus_import') AND a.attnum>0 AND NOT a.attisdropped AND ca.grantee=0)
             """);
         require("""
