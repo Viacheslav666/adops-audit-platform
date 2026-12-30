@@ -580,7 +580,8 @@ BEGIN
  IF im.status IS DISTINCT FROM 'COMPLETED' OR NOT isfinite(im.created_at) OR im.created_at>at_time OR NOT coalesce(im.idem_key~'^[A-Za-z0-9._:-]{16,128}$',false) OR im.request_sha256 IS DISTINCT FROM encode(sha256(convert_to(jsonb_build_object('previewId',im.preview_id,'previewHash',im.preview_hash,'confirmOwnerUpload',true)::text,'UTF8')),'hex') THEN RAISE EXCEPTION 'S6ak original import identity';END IF;
  IF pr.preview_hash IS DISTINCT FROM im.preview_hash OR pr.created_by IS DISTINCT FROM im.created_by OR NOT isfinite(pr.created_at) OR NOT isfinite(pr.expires_at) OR pr.expires_at IS DISTINCT FROM pr.created_at+interval '15 minutes' OR im.created_at<pr.created_at
  OR pr.expected_domain IS DISTINCT FROM (SELECT substring(payload->>'siteUrl' FROM '^https?://([^/:?#]+)') FROM s1_config WHERE (workspace_id,project_id,id)=(w,p,c)) THEN RAISE EXCEPTION 'S6ak original preview identity';END IF;
- q:=pr.receipt;m:=q->'declared';
+ -- Empty path is identity, materializing the actual JSONB once before repeated access.
+ q:=pr.receipt #> ARRAY[]::text[];m:=q->'declared';
  IF jsonb_typeof(q->'parsedAt') IS DISTINCT FROM 'string' OR NOT coalesce(q->>'parsedAt'~'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$',false) THEN RAISE EXCEPTION 'S6ak invalid original parsed timestamp';END IF;
  parsed:=(q->>'parsedAt')::timestamptz;
  IF NOT isfinite(parsed) OR parsed>pr.created_at THEN RAISE EXCEPTION 'S6ak original receipt chronology';END IF;
@@ -660,7 +661,8 @@ BEGIN
  SELECT * INTO pr FROM s3_gsc_page_preview WHERE (workspace_id,project_id,id,config_version_id,preview_hash,created_by)=(im.workspace_id,im.project_id,im.preview_id,c,im.preview_hash,im.created_by);
  IF NOT FOUND OR NOT isfinite(pr.created_at) OR NOT isfinite(pr.expires_at) OR pr.expires_at IS DISTINCT FROM pr.created_at+interval '15 minutes' OR im.created_at<pr.created_at
  OR pr.expected_domain IS DISTINCT FROM (SELECT substring(payload->>'siteUrl' FROM '^https?://([^/:?#]+)') FROM s1_config WHERE (workspace_id,project_id,id)=(w,p.project_id,c)) THEN RAISE EXCEPTION 'S6ak original preview identity';END IF;
- q:=pr.receipt;m:=q->'declared';
+ -- Empty path is identity, materializing the actual JSONB once before repeated access.
+ q:=pr.receipt #> ARRAY[]::text[];m:=q->'declared';
  IF jsonb_typeof(q->'parsedAt') IS DISTINCT FROM 'string' OR NOT coalesce(q->>'parsedAt'~'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$',false) THEN RAISE EXCEPTION 'S6ak invalid original parsed timestamp';END IF;
  parsed:=(q->>'parsedAt')::timestamptz;
  IF NOT isfinite(parsed) OR parsed>pr.created_at THEN RAISE EXCEPTION 'S6ak original receipt chronology';END IF;
@@ -687,9 +689,9 @@ END $$;
 
 -- Actual qualifying retained PAGE rows; nullable requested original ordinal selects a single bounded leaf.
 CREATE FUNCTION s6ak_ai_page_rows(q jsonb,imported_at timestamptz,plan_at timestamptz,max_age int,requested_ordinal int) RETURNS jsonb LANGUAGE plpgsql IMMUTABLE AS $$
-DECLARE m jsonb:=q->'declared';r jsonb;rows jsonb:='[]';count_now int:=0;n int:=0;start_d date;end_d date;observed timestamptz;markers jsonb;clicks numeric;impressions numeric;positive boolean;
+DECLARE m jsonb:=q->'declared';original_rows jsonb:=q->'rows';r jsonb;rows jsonb:='[]';count_now int:=0;n int:=0;start_d date;end_d date;observed timestamptz;markers jsonb;clicks numeric;impressions numeric;positive boolean;
 BEGIN
- IF q IS NULL OR imported_at IS NULL OR plan_at IS NULL OR NOT isfinite(imported_at) OR NOT isfinite(plan_at) OR imported_at>plan_at OR max_age IS NULL OR max_age NOT BETWEEN 1 AND 90 OR (requested_ordinal IS NOT NULL AND requested_ordinal NOT BETWEEN 1 AND 1000) OR jsonb_typeof(q->'rows') IS DISTINCT FROM 'array' OR jsonb_array_length(q->'rows')>1000 THEN RAISE EXCEPTION 'S6ak invalid row proof input';END IF;
+ IF q IS NULL OR imported_at IS NULL OR plan_at IS NULL OR NOT isfinite(imported_at) OR NOT isfinite(plan_at) OR imported_at>plan_at OR max_age IS NULL OR max_age NOT BETWEEN 1 AND 90 OR (requested_ordinal IS NOT NULL AND requested_ordinal NOT BETWEEN 1 AND 1000) OR jsonb_typeof(original_rows) IS DISTINCT FROM 'array' OR jsonb_array_length(original_rows)>1000 THEN RAISE EXCEPTION 'S6ak invalid row proof input';END IF;
  start_d:=(m->>'startDate')::date;end_d:=(m->>'endDate')::date;
  IF start_d IS NULL OR end_d IS NULL OR NOT isfinite(start_d) OR NOT isfinite(end_d) OR end_d<start_d OR end_d-start_d>=90 THEN RAISE EXCEPTION 'S6ak invalid PAGE period';END IF;
  observed:=((end_d+1)::timestamp AT TIME ZONE 'America/Los_Angeles');
@@ -697,11 +699,11 @@ BEGIN
  OR m->>'timezone' IS DISTINCT FROM 'America/Los_Angeles' OR m->'confirmOnlyDeclaredFilters' IS DISTINCT FROM 'true'::jsonb
  OR start_d<date '2026-05-18' OR observed>imported_at OR observed>plan_at OR end_d>=(plan_at AT TIME ZONE 'America/Los_Angeles')::date OR observed<plan_at-make_interval(secs=>max_age*86400) THEN RETURN jsonb_build_object('matched',0,'rows',rows);END IF;
  IF requested_ordinal IS NOT NULL THEN
-  IF requested_ordinal>jsonb_array_length(q->'rows') THEN RETURN jsonb_build_object('matched',0,'rows',rows);END IF;
+  IF requested_ordinal>jsonb_array_length(original_rows) THEN RETURN jsonb_build_object('matched',0,'rows',rows);END IF;
   -- The full original boundary established contiguity; direct index and exact ordinal are checked again.
-  IF requested_ordinal>100 AND (SELECT count(*) FROM (SELECT 1 FROM jsonb_array_elements(q->'rows') WITH ORDINALITY t(j,ord) WHERE ord<requested_ordinal AND (j->>'clicks' IS NOT NULL OR j->>'impressions' IS NOT NULL) LIMIT 100) earlier)>=100 THEN RETURN jsonb_build_object('matched',0,'rows',rows);END IF;
+  IF requested_ordinal>100 AND (SELECT count(*) FROM (SELECT 1 FROM jsonb_array_elements(original_rows) WITH ORDINALITY t(j,ord) WHERE ord<requested_ordinal AND (j->>'clicks' IS NOT NULL OR j->>'impressions' IS NOT NULL) LIMIT 100) earlier)>=100 THEN RETURN jsonb_build_object('matched',0,'rows',rows);END IF;
  END IF;
- FOR r IN SELECT j FROM jsonb_array_elements(CASE WHEN requested_ordinal IS NULL THEN q->'rows' ELSE jsonb_build_array(q->'rows'->(requested_ordinal-1)) END) WITH ORDINALITY t(j,ord) ORDER BY ord LOOP
+ FOR r IN SELECT j FROM jsonb_array_elements(CASE WHEN requested_ordinal IS NULL THEN original_rows ELSE jsonb_build_array(original_rows->(requested_ordinal-1)) END) WITH ORDINALITY t(j,ord) ORDER BY ord LOOP
   n:=CASE WHEN requested_ordinal IS NULL THEN n+1 ELSE requested_ordinal END;
   IF NOT s3f_shape(r,ARRAY['ordinal','urlSha256','clicks','impressions','ctr','position','zeroEncoded'])
   OR jsonb_typeof(r->'ordinal') IS DISTINCT FROM 'number' OR r->>'ordinal' IS DISTINCT FROM n::text OR NOT s3f_sha(r->'urlSha256') OR jsonb_typeof(r->'zeroEncoded') IS DISTINCT FROM 'array'
@@ -721,6 +723,8 @@ BEGIN
   END IF;
  END LOOP;
  RETURN jsonb_build_object('matched',count_now,'rows',rows);
+EXCEPTION WHEN lock_not_available OR query_canceled THEN RAISE;
+ WHEN OTHERS THEN RAISE EXCEPTION USING ERRCODE='XX000',MESSAGE='INVALID_STORED_SOURCE';
 END $$;
 
 CREATE FUNCTION s6ak_expected(p s6_stored_plan) RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
@@ -787,7 +791,8 @@ BEGIN
  IF NOT FOUND OR NOT isfinite(im.created_at) OR im.created_at>p.created_at OR im.normalized_sha256 IS DISTINCT FROM src->>'normalizedSha256' THEN RAISE EXCEPTION 'S6ag bound import identity';END IF;
  SELECT * INTO pr FROM s3x_serp_corpus_preview WHERE (workspace_id,project_id,id,config_version_id,catalog_version,created_by,source_set_sha256,core_sha256,normalized_sha256,preview_hash)=(im.workspace_id,im.project_id,im.preview_id,im.config_version_id,im.catalog_version,im.created_by,im.source_set_sha256,im.core_sha256,im.normalized_sha256,im.preview_hash);
  IF NOT FOUND OR NOT isfinite(pr.created_at) OR NOT isfinite(pr.expires_at) OR im.created_at<pr.created_at OR im.created_at>=pr.expires_at THEN RAISE EXCEPTION 'S6ag bound preview identity';END IF;
- r:=pr.receipt;
+ -- Materialize this actual receipt once in V34; older revisions retain the prior path.
+ IF p.evaluator_revision='stored-import-evaluator-v34' THEN r:=pr.receipt #> ARRAY[]::text[];ELSE r:=pr.receipt;END IF;
  IF ROW(r->>'receiptId',r->>'workspaceId',r->>'projectId',r->>'configVersionId',r->>'catalogVersionId',r->>'sourceSetSha256',r->>'coreSha256',r->>'normalizedSha256') IS DISTINCT FROM ROW(pr.id::text,pr.workspace_id::text,pr.project_id::text,pr.config_version_id::text,pr.catalog_version::text,pr.source_set_sha256::text,pr.core_sha256::text,pr.normalized_sha256::text)
  -- V34 full original bound proof independently ran above and runs at deferred/history boundaries.
  OR (p.evaluator_revision<>'stored-import-evaluator-v34' AND s3x_serp_corpus_normalized_digest(r) IS DISTINCT FROM im.normalized_sha256) THEN RAISE EXCEPTION 'S6ag compact receipt digest';END IF;
@@ -814,7 +819,8 @@ BEGIN
  IF NOT FOUND OR im.confirm_import IS DISTINCT FROM true OR im.id=im.preview_id OR NOT isfinite(im.created_at) OR im.created_at>p.created_at OR NOT coalesce(im.idem_key ~ '^[A-Za-z0-9._:-]{16,128}$',false) OR im.request_sha256 IS DISTINCT FROM s3o_serp_advanced_request_digest(im) THEN RAISE EXCEPTION 'S6aj bound import identity';END IF;
  SELECT * INTO pr FROM s3o_serp_advanced_preview WHERE (workspace_id,project_id,id,config_version_id,catalog_version,file_sha256,native_file_sha256,binding_sha256,declaration_sha256,preview_hash,created_by)=(im.workspace_id,im.project_id,im.preview_id,im.config_version_id,im.catalog_version,im.file_sha256,im.native_file_sha256,im.binding_sha256,im.declaration_sha256,im.preview_hash,im.created_by);
  IF NOT FOUND OR NOT isfinite(pr.created_at) OR NOT isfinite(pr.expires_at) OR pr.expires_at IS DISTINCT FROM pr.created_at+interval '15 minutes' OR im.created_at<pr.created_at OR im.created_at>=pr.expires_at THEN RAISE EXCEPTION 'S6aj bound preview identity';END IF;
- r:=pr.receipt;
+ -- Materialize this actual receipt once in V34; older revisions retain the prior path.
+ IF p.evaluator_revision='stored-import-evaluator-v34' THEN r:=pr.receipt #> ARRAY[]::text[];ELSE r:=pr.receipt;END IF;
  origin_sha:=s3o_serp_advanced_origin_sha(p.workspace_id,p.project_id,p.config_version_id);
  host_sha:=s6p_declared_project_host_sha(p.workspace_id,p.project_id,p.config_version_id);
  IF origin_sha IS NULL OR origin_sha=empty_sha OR host_sha IS NULL OR host_sha=empty_sha
@@ -1335,7 +1341,7 @@ BEGIN
 END $$;
 
 CREATE OR REPLACE FUNCTION s6_evidence_guard() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE p s6_stored_plan%ROWTYPE;DECLARE s jsonb;DECLARE payload jsonb;DECLARE arr jsonb;DECLARE joint_row jsonb;DECLARE audit_row jsonb;DECLARE audit_order int;DECLARE original_ordinal int;
+DECLARE p s6_stored_plan%ROWTYPE;DECLARE s jsonb;DECLARE payload jsonb;DECLARE arr jsonb;DECLARE joint_row jsonb;DECLARE audit_row jsonb;DECLARE audit_order int;DECLARE original_ordinal int;DECLARE v34_host_ordinal_allowed boolean;
 BEGIN
  p:=s6_child_plan(NEW.workspace_id,NEW.project_id,NEW.run_id);
  SELECT j INTO s FROM jsonb_array_elements(p.sources) j WHERE j->>'source'=NEW.source AND (j->>'importId')::uuid=NEW.import_id;
@@ -1363,7 +1369,34 @@ BEGIN
   ELSIF NEW.kind='SERP_CORPUS_HOST' THEN
    IF p.evaluator_revision NOT IN ('stored-import-evaluator-v31','stored-import-evaluator-v32','stored-import-evaluator-v33','stored-import-evaluator-v34') OR NOT p.rule_ids ? 'N-14' OR NEW.source IS DISTINCT FROM 'SERP_ADVANCED_CORPUS_OWNER' OR NEW.ordinal IS NULL OR NEW.ordinal NOT BETWEEN 1 AND 100 THEN RAISE EXCEPTION 'S6ah invalid corpus host evidence';END IF;
    payload:=s6ag_bound_corpus(p);
+   IF p.evaluator_revision='stored-import-evaluator-v34' THEN
+    -- The same-creation run guard independently proved this actual immutable corpus
+    -- and every original V045 member. The bound leaf above rechecks exact plan,
+    -- import, preview and frozen source snapshot. Derive only the requested host
+    -- eligibility: the C-sorted distinct eligible roster includes stale members.
+    -- The existing full s6ah_hosts(NULL) is still computed at result and independent
+    -- deferred/history proof boundaries; older revisions retain the original leaf.
+    BEGIN
+     WITH member_freshness AS MATERIALIZED (
+      SELECT member->'rows' AS member_rows,
+       s3o_serp_advanced_observed_time(member,'observedAt')>=p.created_at-make_interval(secs=>least(p.max_age_days,30)*86400) AS fresh
+      FROM jsonb_array_elements(payload->'members') AS members(member)
+      WHERE member->'eligibleDepth10'='true'::jsonb
+     ), eligible_rows AS (
+      SELECT (row_value#>>'{url,hostSha256}') COLLATE "C" AS host_hash,mf.fresh
+      FROM member_freshness mf CROSS JOIN LATERAL jsonb_array_elements(mf.member_rows) AS eligible_member_rows(row_value)
+     ), roster AS (
+      SELECT row_number() OVER(ORDER BY host_hash COLLATE "C") AS host_ordinal,bool_or(fresh) AS fresh
+      FROM eligible_rows GROUP BY host_hash
+     )
+     SELECT EXISTS(SELECT 1 FROM roster WHERE host_ordinal=NEW.ordinal AND fresh) INTO v34_host_ordinal_allowed;
+    EXCEPTION WHEN lock_not_available OR query_canceled THEN RAISE;
+     WHEN OTHERS THEN RAISE EXCEPTION USING ERRCODE='XX000',MESSAGE='INVALID_STORED_SOURCE';
+    END;
+    IF payload IS NULL OR v34_host_ordinal_allowed IS NOT TRUE THEN RAISE EXCEPTION 'S6ah invalid corpus host ordinal or eligibility';END IF;
+   ELSE
    IF payload IS NULL OR jsonb_array_length(s6ah_hosts(payload,p.created_at,p.max_age_days,NEW.ordinal))<>1 THEN RAISE EXCEPTION 'S6ah invalid corpus host ordinal or eligibility';END IF;
+   END IF;
   ELSE
    IF p.evaluator_revision NOT IN ('stored-import-evaluator-v30','stored-import-evaluator-v31','stored-import-evaluator-v32','stored-import-evaluator-v33','stored-import-evaluator-v34') OR NOT p.rule_ids ? 'N-03' OR NEW.source IS DISTINCT FROM 'SERP_ADVANCED_CORPUS_OWNER' OR NEW.kind IS DISTINCT FROM 'SERP_CORPUS_PAIR' OR NEW.ordinal IS NULL OR NEW.ordinal NOT BETWEEN 1 AND 45 THEN RAISE EXCEPTION 'S6ag invalid corpus evidence';END IF;
    payload:=s6ag_bound_corpus(p);

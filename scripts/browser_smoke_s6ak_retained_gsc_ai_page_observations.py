@@ -309,8 +309,8 @@ with sync_playwright() as pw:
         for rules,sources in ((["S-06"],[]),(["S-06"],[ref_query]),(["S-06","N-01"],[ref_page]),
                               (["S-06","N-04"],[ref_page]),(["S-06","N-03"],[ref_page])):
             post(plan_path,request(rules,sources),status=400)
-        missing=post(plan_path,request(["S-06","N-01"],[ref_query,{"source":source,"importId":str(uuid.uuid4())}]),status=409)
-        assert missing["code"]=="SOURCE_IMPORT_UNAVAILABLE"
+        unavailable_response=post(plan_path,request(["S-06","N-01"],[ref_query,{"source":source,"importId":str(uuid.uuid4())}]),status=409)
+        assert unavailable_response["code"]=="SOURCE_IMPORT_UNAVAILABLE"
         before_runs=read(run_path);detail_count=len(page_details)
         reselect();open_stored()
         assert read(run_path)==before_runs and len(ui_posts)==4
