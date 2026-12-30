@@ -252,6 +252,19 @@ with sync_playwright() as pw:
             allow_ui=run_path
             with page.expect_response(lambda r:r.url==base+run_path and r.request.method=="POST",timeout=30000) as response:launch.click()
             allow_ui=None
+            if response.value.status!=201:
+                # Redacted diagnostics only: never emit the response body or source identifiers.
+                known_codes={"CONFIG_STALE","IDEMPOTENCY_CONFLICT","INVALID_EVALUATOR_EVIDENCE","INVALID_EVALUATOR_RESULT",
+                    "INVALID_EVALUATOR_WITNESS","INVALID_STORED_PLAN","INVALID_STORED_RESULT","INVALID_STORED_REVISION",
+                    "INVALID_STORED_RUN","INVALID_STORED_SOURCE","PROJECT_NOT_FOUND","SOURCE_IMPORT_UNAVAILABLE",
+                    "STORED_DECODING_ERROR","STORED_ENCODING_ERROR","STORED_PLAN_ALREADY_USED","STORED_PLAN_MISMATCH",
+                    "STORED_PLAN_NOT_FOUND","STORED_PLAN_STALE","STORED_RUN_NOT_FOUND","STORED_SOURCE_MISMATCH",
+                    "WORKSPACE_ACCESS_DENIED","INTERNAL_ERROR","SERVICE_UNAVAILABLE","REQUEST_TIMEOUT"}
+                try:error=response.value.json()
+                except ValueError:error=None
+                code=error.get("code") if isinstance(error,dict) else None
+                if not isinstance(code,str) or code not in known_codes:code="UNRECOGNIZED"
+                raise AssertionError(f"Local F09 UI launch expected HTTP 201, got {response.value.status} {code}")
             assert response.value.status==201;run=response.value.json()
             assert len(ui_posts)==posts_before+2
             assert sorted(ui_posts[posts_before][2]["sourceImports"],key=lambda s:s["source"])==sorted([ref_page,ref_open],key=lambda s:s["source"])

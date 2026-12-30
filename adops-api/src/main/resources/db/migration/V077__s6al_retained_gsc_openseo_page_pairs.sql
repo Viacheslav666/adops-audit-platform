@@ -1377,7 +1377,7 @@ BEGIN
    IF p.evaluator_revision IN ('stored-import-evaluator-v34','stored-import-evaluator-v35') AND (src->>'source' IN ('GSC_PAGE_CSV','SERP_ADVANCED_OWNER') OR (p.evaluator_revision='stored-import-evaluator-v35' AND src->>'source'='OPENSEO')) THEN
     -- Lock/current config checked above; the mandatory independent full plan proof below
     -- verifies these same immutable originals once before any child insert.
-    IF p.workspace_id IS DISTINCT FROM nullif(current_setting('adops.workspace_id',true),'')::uuid OR src->>'configVersionId' IS DISTINCT FROM p.config_version_id::text OR (src->>'source'='GSC_PAGE_CSV' AND NOT p.rule_ids ? 'S-06') OR (src->>'source'='SERP_ADVANCED_OWNER' AND NOT p.rule_ids ?| ARRAY['N-04','N-44','N-45','N-46','S-12']) THEN RAISE EXCEPTION USING ERRCODE='XX000',MESSAGE='INVALID_STORED_SOURCE';END IF;
+    IF p.workspace_id IS DISTINCT FROM nullif(current_setting('adops.workspace_id',true),'')::uuid OR src->>'configVersionId' IS DISTINCT FROM p.config_version_id::text OR (src->>'source'='GSC_PAGE_CSV' AND NOT ((p.evaluator_revision='stored-import-evaluator-v34' AND p.rule_ids ? 'S-06') OR (p.evaluator_revision='stored-import-evaluator-v35' AND p.rule_ids ? 'F-09'))) OR (src->>'source'='SERP_ADVANCED_OWNER' AND NOT p.rule_ids ?| ARRAY['N-04','N-44','N-45','N-46','S-12']) THEN RAISE EXCEPTION USING ERRCODE='XX000',MESSAGE='INVALID_STORED_SOURCE';END IF;
    ELSIF src->>'source'='SERP_ADVANCED_CORPUS_OWNER' THEN
     -- The lock/current config checks above and mandatory full s6m_plan_proof below
     -- bind this same immutable plan. No repeated original proof in this loop.
