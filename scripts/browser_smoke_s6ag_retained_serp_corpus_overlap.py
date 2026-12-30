@@ -263,7 +263,7 @@ with sync_playwright() as pw:
         expect(chooser).to_have_count(0);expect(prepare).to_have_count(0)
         stored.get_by_role("button",name=re.compile(re.escape(rid)+"$")).click();visible_result()
         assert not blocked and not leaks and len(ui_posts)==2 and not member_reads
-        assert read("/api/v1/catalog/versions/current/evaluation-paths/v2")["supportedEvaluationPathCount"]==106
+        assert read("/api/v1/catalog/versions/current/evaluation-paths/v2")["supportedEvaluationPathCount"]==107
         assert read("/api/v1/catalog/versions/current/evaluation-paths")["supportedEvaluationPathCount"]==62
         print("Browser S6ag actual local native V045/V071 synthetic corpus, explicit N03 selection/one launch, exact denominators and original ordinal groups, mixed old N01, absent corpus, F5 no auto launch, config rotation/replay and mocked viewer PASS; no provider or target navigation.")
     finally:browser.close()

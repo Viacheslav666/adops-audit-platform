@@ -34,7 +34,7 @@ describe('V075 top-level retained SERP feature observation, not intent or curren
   expect(()=>validateSnapshot(f.run,f.plan,[f.rule],[e,changed])).toThrow();
   expect(()=>validateSnapshot(f.run,f.plan,[{...f.rule,evidenceIds:[e.evidenceId],matchedEvidenceCount:1}],[e])).toThrow();
   expect(()=>validateSnapshot(f.run,f.plan,[f.rule],[...f.evidence,{...e,evidenceId:uid(99)}])).toThrow();
-  expect(()=>validateFeaturePartition(f.source,[block,block])).toThrow();expect(()=>parsePlan({...f.plan,evaluatorRevision:'stored-import-evaluator-v34'},fp,known)).toThrow();
+  expect(()=>validateFeaturePartition(f.source,[block,block])).toThrow();expect(()=>parsePlan({...f.plan,evaluatorRevision:'stored-import-evaluator-v35'},fp,known)).toThrow();
  });
  it('exact residual admission oracle over all 512 old rule subsets and 16 source selections',()=>{
   const oldRules=[...families,...corpusRules,'N-01','M-01'],allSources=[selection,corpusSelection,gsc,elmo];
@@ -66,6 +66,9 @@ describe('V075 top-level retained SERP feature observation, not intent or curren
    const ranks:StoredEvidence[]=members.map(m=>({...common,evidenceId:uid(3000+m.ordinal),kind:rankKind,ordinal:m.ordinal,serpCorpusMemberRanks:{memberOrdinal:m.ordinal,observedAt:obs,hostMatches:[{hostOrdinal:1,minRankGroup:1,bestItemOrdinal:1,rows:[1,2,3].map(i=>({rankGroup:i,itemOrdinal:i}))},...Array.from({length:7},(_,i)=>({hostOrdinal:2+7*(m.ordinal-1)+i,minRankGroup:i+4,bestItemOrdinal:i+4,rows:[{rankGroup:i+4,itemOrdinal:i+4}]}))]}}));
    const plan:StoredPlan={...f.plan,ruleIds:['N-03','N-04','N-14','N-15'],supportedRuleIds:['N-03','N-04','N-14','N-15'],sources:[source,f.source]},rules=[ruleOf('N-03',overlapPositive,overlapMissingFor(overlapPositive),pairs),f.rule,ruleOf('N-14',hostPositive,hostMissingFor(hostPositive),hosts),ruleOf('N-15',rankPositive,rankMissingFor(rankPositive),ranks)],evidence=[...pairs,...f.evidence,...hosts,...ranks];
    expect(validateSnapshot(featureRun(plan,rules),plan,rules,evidence).evidence).toHaveLength(total);
+   if(n===10){const {page,row:aiRow,rule:aiRule}=await import('./storedGscAiPage.testFixtures'),ai=Array.from({length:100},(_,i)=>aiRow(i+1)),oldRules=[...rules,aiRule('RETAINED_OWNER_DECLARED_GSC_AI_PAGE_ROWS',1000,ai)],mixed:StoredPlan={...plan,evaluatorRevision:'stored-import-evaluator-v34',ruleIds:[...plan.ruleIds,'S-06'],supportedRuleIds:[...plan.supportedRuleIds,'S-06'],sources:[...plan.sources,page]};
+    expect(validateSnapshot(featureRun(mixed,oldRules),mixed,oldRules,[...evidence,...ai]).evidence).toHaveLength(316)
+   }
    if(k===100)expect(validateSnapshot(f.run,f.plan,[f.rule],f.evidence).evidence).toHaveLength(100);
   }
  });

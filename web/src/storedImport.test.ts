@@ -237,3 +237,18 @@ describe('V075 historical N04 and mixed absence',()=>{
   expect(validateSnapshot(run,current,rules,[q]).rules).toEqual(rules);expect(()=>validateSnapshot(run,current,oldRules,[q])).toThrow();
  });
 });
+
+describe('V076 PAGE and QUERY are independent explicitly selected frozen sources',()=>{
+ it('100 PAGE +100 QUERY references and V29 exact prior projection; original PAGE remains authoritative',async()=>{
+  const {page,row:aiRow,rule:aiRule}=await import('./storedGscAiPage.testFixtures'),aiSource={...page,configVersionId:cv},old=query29Plan([query90],['N-01']),ids=['N-01','S-06'],p34:StoredPlan={...old,evaluatorRevision:'stored-import-evaluator-v34',ruleIds:ids,supportedRuleIds:ids,unsupportedRuleIds:[],sources:[query90,aiSource]};
+  const q=Array.from({length:100},(_,i)=>query29Evidence(i+1)),a=Array.from({length:100},(_,i)=>aiRow(i+1,aiSource)),rules=[query29Rule(queryCollectionPositive,q),aiRule('RETAINED_OWNER_DECLARED_GSC_AI_PAGE_ROWS',1000,a)],run=query29Run(p34,rules);
+  expect(validateSnapshot(run,parsePlan(p34,p,[...knownV29,'S-06']),rules,[...q,...a]).evidence).toHaveLength(200);
+  expect(()=>parsePlan({...p34,sources:[query90,{...aiSource,sourceTrust:'VERIFIED'}]},p,[...knownV29,'S-06'])).toThrow();
+  expect(()=>validateSnapshot(run,p34,[rules[0]!,{...rules[1]!,evidenceIds:q.map(e=>e.evidenceId)}],[...q,...a])).toThrow();
+  const absent={...p34,sources:[query90]},absentRules=[rules[0]!,aiRule('OWNER_SELECTED_GSC_AI_PAGE_REPORT_REQUIRED')];expect(validateSnapshot(query29Run(absent,absentRules),absent,absentRules,q).evidence).toHaveLength(100)
+ });
+ it('old OVERALL PAGE observation preserved under V34, AI path NO_DATA independent',async()=>{
+  const {rule:aiRule}=await import('./storedGscAiPage.testFixtures'),ids=['M-X7','S-06'],source={...manualSource,ownerDeclaredFinal:true},p34:StoredPlan={...manualPlan,evaluatorRevision:'stored-import-evaluator-v34',ruleIds:ids,supportedRuleIds:ids,sources:[source]},rules=[partial,aiRule('GSC_AI_PAGE_SCOPE_INCOMPATIBLE')];
+  expect(validateSnapshot(query29Run(p34,rules),p34,rules,[manualPage]).rules).toEqual(rules)
+ });
+});

@@ -714,3 +714,22 @@ describe('UI8 V075 masked top-level feature counts, no extra detail acquisition'
   }
  });
 });
+
+describe('UI8 V076 masked AI PAGE, no extra detail acquisition',()=>{
+ it('loads real masked typed contract into dashboard and exports only authorized new fields',async()=>{
+  const {page,plan:aiPlan,row,rule}=await import('./storedGscAiPage.testFixtures'),{StoredAiPageSummary,StoredRefs}=await import('./DashboardPanel'),catalog=storedCatalog.map((r,i)=>i===storedCatalog.length-1?{...r,id:'S-06',title:'Synthetic AI PAGE'}:r);
+  const source={...page,configVersionId:cv},plan:StoredPlan={...aiPlan(source),planId:storedPlanId,projectId:p,configVersionId:cv,catalogVersionId:CATALOG},evidence=[row(2,source)],rules=[rule('RETAINED_OWNER_DECLARED_GSC_AI_PAGE_ROWS',1,evidence)],fixture={plan,run:storedRun(plan,rules),rules,evidence};
+  const fetch=mockEndpoints(storedEndpoints(fixture)),snapshot=await loadDashboard(w,p,catalog,null,null,signal,null,null,null,storedRunId),stored=selectedStored(snapshot)!;
+  expect(stored.evidence[0]?.gscAiPageRow).toEqual(evidence[0]?.gscAiPageRow);expect(stored.run.quality).toBeNull();expect(stored.run.coverage.value).toBe(0);
+  const html=renderToStaticMarkup(createElement(StoredAiPageSummary,{stored}));expect(html).toContain('Исходная строка №2');expect(html).not.toContain(source.normalizedSha256);
+  expect(html).toContain('окончание сохранённого отчёта (PT): 2026-12-23 00:00; окончание отчёта (UTC): 2026-12-23T08:00:00Z');
+  const finding=findings(snapshot,catalog).find(f=>f.source==='STORED_IMPORT_ONLY'&&f.ruleId==='S-06');if(!finding||finding.source!=='STORED_IMPORT_ONLY')throw new Error('Missing fixture finding');
+  const byId=new Map(stored.evidence.map(e=>[e.evidenceId,e] as const)),refs=renderToStaticMarkup(createElement(StoredRefs,{row:finding,byId}));
+  expect(refs).toContain('Для S-06 экспортируются только семь разрешённых маскированных полей строки');expect(refs).not.toContain(source.normalizedSha256);expect(refs).not.toContain('Содержимое доказательств не экспортируется');
+  const legacy={...stored.evidence[0]!,kind:'SUMMARY' as const,gscAiPageRow:undefined},legacyRefs=renderToStaticMarkup(createElement(StoredRefs,{row:{...finding,ruleId:'A-16'},byId:new Map([[legacy.evidenceId,legacy]])}));
+  expect(legacyRefs).toContain(source.normalizedSha256);expect(legacyRefs).toContain('Содержимое доказательств не экспортируется');expect(legacyRefs).not.toContain('Для S-06');
+
+  const out=exportDashboard(snapshot);expect(JSON.parse(out).stored.evidence[0].gscAiPageRow).toEqual(evidence[0]?.gscAiPageRow);for(const field of ['urlSha256','propertySha256','pageEqualsSha256','ctr','position'])expect(out).not.toContain(field);
+  expect(new Set(fetch.mock.calls.map(x=>x[0]))).toEqual(new Set(Object.keys(storedEndpoints(fixture))))
+ })
+});

@@ -28,6 +28,8 @@ jobs:
         run: python -m unittest discover -s scripts -p "test_synthetic_serp_corpus_host_fixture.py"
       - name: Verify synthetic V075 top-level blocks through pinned offline V045 adapter
         run: python -m unittest discover -s scripts -p "test_synthetic_serp_feature_block_fixture.py"
+      - name: Verify raw synthetic V076 owner PAGE CSV fixtures (stdlib, no network)
+        run: python -m unittest discover -s scripts -p "test_synthetic_gsc_ai_page_fixture.py"
       - name: Validate offline masked saved Lighthouse delivery adapter (fixture only)
         run: python -m unittest discover -s scripts -p "test_normalize_saved_lighthouse_delivery.py"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -476,6 +478,10 @@ jobs:
         env:
           ADOPS_SERP_FEATURE_BLOCK_UI_SMOKE: fixture
         run: python scripts/browser_smoke_s6aj_retained_serp_feature_blocks.py
+      - name: S6ak retained owner AI PAGE observations through local API (synthetic fixture only)
+        env:
+          ADOPS_GSC_AI_PAGE_UI_SMOKE: fixture
+        run: python scripts/browser_smoke_s6ak_retained_gsc_ai_page_observations.py
       - name: S5e guided stored rule preset through local UI (synthetic fixture only)
         env:
           ADOPS_STORED_RULE_PRESET_UI_SMOKE: fixture

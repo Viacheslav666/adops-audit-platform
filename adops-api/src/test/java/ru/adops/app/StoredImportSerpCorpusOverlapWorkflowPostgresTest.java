@@ -93,6 +93,8 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
         @Bean SerpCorpusAdvice corpusAdvice(){return new SerpCorpusAdvice();}
         @Bean StoredImportController storedController(StoredImportService service){return new StoredImportController(service);}
         @Bean StoredImportAdvice storedAdvice(){return new StoredImportAdvice();}
+        @Bean GscPageImportController gscPageController(GscPageImportService service){return new GscPageImportController(service);}
+        @Bean GscPageImportAdvice gscPageAdvice(){return new GscPageImportAdvice();}
         @Bean GscQueryImportController gscController(GscQueryImportService service){return new GscQueryImportController(service);}
         @Bean GscQueryImportAdvice gscAdvice(){return new GscQueryImportAdvice();}
     }
@@ -106,6 +108,7 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
             f.registerSingleton("originalService",new SerpAdvancedImportService(originalRepo));
             f.registerSingleton("corpusService",new SerpCorpusService(repo));
             f.registerSingleton("storedService",new StoredImportService(storedRepo));
+            f.registerSingleton("gscPageService",new GscPageImportService(new OwnershipAccess(db),new GscPageImportRepository(db,json,tm),db,tm));
             f.registerSingleton("gscQueryService",new GscQueryImportService(new OwnershipAccess(db),new GscQueryImportRepository(db,json,tm),db,tm));
         });c.refresh();return c;
     }
@@ -1176,6 +1179,276 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
             rotate(p);
             assertEquals(replayRun,run(mvc,p,replayPlan,replayKey));assertEquals(replayEvidence,storedRead(mvc,replayUrl+"/evidence"));
             error(writeStored(mvc,path(p,"stored-import-runs"),ws,OWNER,launch(pending),key(),true),409,"STORED_PLAN_STALE");
+        }
+    }
+
+    private static final String AI_SOURCE="GSC_PAGE_CSV", AI_KIND="GSC_AI_PAGE_ROW", AI_REV="stored-import-evaluator-v34";
+    private static final String AI_POS="RETAINED_OWNER_DECLARED_GSC_AI_PAGE_ROWS";
+    private static final List<String> AI_MISSING=List.of("DAILY_AI_TOTALS","DROPPED_OUT_PAGE_EVIDENCE","INDEX_STATUS_OBSERVATIONS","INDEPENDENT_GSC_VERIFICATION","SCHEDULED_INDEX_MONITORING");
+    private record AiPageOriginal(JsonNode receipt,UUID id,int rawBytes,long receiptBytes){}
+    private ObjectNode aiPageBody(UUID config,byte[] raw,String scope,String type,boolean declaredFinal,LocalDate end){
+        var body=json.createObjectNode().put("configVersionId",config.toString()).put("property","https://example.com/").put("searchType",type).put("scope",scope)
+            .put("startDate",end.minusDays(2).toString()).put("endDate",end.toString()).putNull("country").putNull("device").putNull("pageEquals")
+            .put("ownerDeclaredFinal",declaredFinal).put("confirmOnlyDeclaredFilters",true).put("locale","EN").put("delimiter","COMMA").put("decimalSeparator","DOT").put("ctrFormat","PERCENT_SUFFIX")
+            .put("fileBase64",Base64.getEncoder().encodeToString(raw));
+        var columns=body.putObject("columnMap").put("page",0).put("clicks",1).put("impressions",2).put("ctr",3);
+        if("GENERATIVE_AI".equals(scope))columns.putNull("position");else columns.put("position",4);
+        return body;
+    }
+    private AiPageOriginal aiPageImport(MockMvc mvc,UUID project,UUID config,String rawCsv,String scope,String type,boolean declaredFinal,LocalDate end)throws Exception{
+        byte[] raw=rawCsv.getBytes(StandardCharsets.UTF_8);var body=aiPageBody(config,raw,scope,type,declaredFinal,end);
+        var preview=success(writeStored(mvc,path(project,"gsc-page-import-previews"),ws,OWNER,body,null,true),201);
+        var confirm=json.createObjectNode().put("previewId",preview.path("previewId").asText()).put("previewHash",preview.path("previewHash").asText()).put("confirmOwnerUpload",true);
+        var imported=success(writeStored(mvc,path(project,"gsc-page-imports"),ws,OWNER,confirm,key(),true),201);
+        var view=imported.path("result");assertEquals(preview.path("result"),view);assertEquals(raw.length,view.path("rawFileBytes").asInt());
+        assertEquals(FixtureRegistry.sha(raw),view.path("rawFileSha256").asText());assertFalse(view.toString().contains("https://example.com/"));
+        assertEquals(preview.path("previewId"),imported.path("previewId"));assertNotEquals(imported.path("previewId"),imported.path("importId"));
+        UUID id=uuid(imported,"importId");
+        var persisted=scoped(ws,()->db.queryForMap("""
+            SELECT pr.receipt::text AS receipt,octet_length(pr.receipt::text)::bigint AS bytes FROM s3_gsc_page_import i JOIN s3_gsc_page_preview pr ON
+            (i.workspace_id,i.project_id,i.preview_id,i.preview_hash,i.created_by)=(pr.workspace_id,pr.project_id,pr.id,pr.preview_hash,pr.created_by)
+            WHERE i.workspace_id=? AND i.project_id=? AND i.id=? AND pr.config_version_id=? AND i.status='COMPLETED'
+            """,ws,project,id,config));
+        var receipt=json.readTree((String)persisted.get("receipt"));
+        assertEquals(preview.path("previewId"),receipt.path("importId"));assertEquals(view.path("rows"),receipt.path("rows"));
+        assertEquals(view.path("rowCount"),receipt.path("returnedRows"));assertTrue(receipt.path("normalizedSha256").asText().matches("[0-9a-f]{64}"));
+        Arrays.fill(raw,(byte)0);return new AiPageOriginal(receipt,id,view.path("rawFileBytes").asInt(),((Number)persisted.get("bytes")).longValue());
+    }
+    private static String denseAiPageCsv(){
+        var csv=new StringBuilder("URL,Clicks,Impressions,CTR\n");
+        for(int i=1;i<=1000;i++)csv.append("https://example.com/synthetic-ai-page-").append(i)
+            .append(i%3==0?",0,1,0%\n":i%3==1?",~,2,~\n":",1,2,50%\n");
+        return csv.toString();
+    }
+    private Choice aiChoice(AiPageOriginal x){return new Choice(AI_SOURCE,x.id());}
+    private JsonNode queryDense(MockMvc mvc,UUID project,UUID config)throws Exception{
+        LocalDate end=LocalDate.now(ZoneId.of("America/Los_Angeles")).minusDays(2);
+        var csv=new StringBuilder("Query,Clicks,Impressions,CTR,Position\n");
+        for(int i=1;i<=100;i++)csv.append("synthetic-v076-query-").append(i).append(",1,20,5%,40\n");
+        var raw=csv.toString().getBytes(StandardCharsets.US_ASCII);
+        var body=json.createObjectNode().put("configVersionId",config.toString()).put("property","https://example.com/").put("searchType","WEB").put("scope","OVERALL")
+            .put("startDate",end.minusDays(89).toString()).put("endDate",end.toString()).putNull("country").putNull("device")
+            .put("ownerDeclaredFinal",true).put("confirmOnlyDeclaredFilters",true).put("locale","EN").put("delimiter","COMMA").put("decimalSeparator","DOT").put("ctrFormat","PERCENT_SUFFIX")
+            .put("fileBase64",Base64.getEncoder().encodeToString(raw));
+        body.putObject("columnMap").put("query",0).put("clicks",1).put("impressions",2).put("ctr",3).put("position",4);
+        var pr=success(writeStored(mvc,path(project,"gsc-query-import-previews"),ws,OWNER,body,null,true),201);
+        var confirm=json.createObjectNode().put("previewId",pr.path("previewId").asText()).put("previewHash",pr.path("previewHash").asText()).put("confirmOwnerUpload",true);
+        var imported=success(writeStored(mvc,path(project,"gsc-query-imports"),ws,OWNER,confirm,key(),true),201);
+        assertEquals(100,imported.path("result").path("rowCount").asInt());Arrays.fill(raw,(byte)0);return imported;
+    }
+    private MeasuredFeatureRun measuredAi(MockMvc mvc,UUID project,JsonNode request)throws Exception{
+        long start=System.nanoTime();JsonNode plan=plan(mvc,project,request);long createMs=elapsed(start);
+        start=System.nanoTime();JsonNode planRead=storedRead(mvc,planPath(project,plan));long getPlanMs=elapsed(start);
+        start=System.nanoTime();JsonNode run=run(mvc,project,plan,key());long launchMs=elapsed(start);
+        String detail=runPath(project,run);
+        start=System.nanoTime();JsonNode runRead=storedRead(mvc,detail);long getRunMs=elapsed(start);
+        start=System.nanoTime();JsonNode rules=storedRead(mvc,detail+"/rules");long rulesMs=elapsed(start);
+        start=System.nanoTime();JsonNode evidence=storedRead(mvc,detail+"/evidence");long evidenceMs=elapsed(start);
+        assertEquals(plan,planRead);assertEquals(run,runRead);assertEquals(AI_REV,run.path("evaluatorRevision").asText());
+        assertTrue(run.path("quality").isNull());assertEquals(0,run.path("verdictCounts").path("PASS").asInt());
+        assertTrue(java.util.stream.LongStream.of(createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs).max().orElseThrow()<=15000,
+            "Every actual V076 measured operation including secured launch commit must pass existing 15s budget: "+List.of(createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs));
+        return new MeasuredFeatureRun(plan,run,rules,evidence,createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs);
+    }
+    private JsonNode assertAiRule(JsonNode ruleList,String reason,int count){
+        var r=rule(ruleList,"S-06");assertEquals("COMPLETED",r.path("status").asText());
+        assertEquals(count>0?"PARTIAL":"NO_DATA",r.path("verdict").asText());assertFalse(r.path("complete").asBoolean());
+        assertFalse(r.path("authorizesMetricPass").asBoolean());assertEquals(List.of(reason),strings(r.path("reasonCodes")));
+        var missing=new TreeSet<>(AI_MISSING);
+        switch(reason){
+            case AI_POS->{}
+            case "OWNER_SELECTED_GSC_AI_PAGE_REPORT_REQUIRED"->missing.add("OWNER_SELECTED_GSC_PAGE_REPORT");
+            case "GSC_AI_PAGE_SCOPE_INCOMPATIBLE"->missing.add("GSC_AI_WEB_PAGE_SCOPE");
+            case "GSC_AI_PAGE_PERIOD_NOT_DECLARED_COMPLETE"->missing.add("COMPLETE_OWNER_DECLARED_GSC_PERIOD");
+            case "FRESH_GSC_AI_PAGE_REPORT_REQUIRED"->missing.add("FRESH_GSC_AI_PAGE_REPORT");
+            case "NO_RETAINED_POSITIVE_GSC_AI_PAGE_ROWS"->missing.add("RETAINED_POSITIVE_GSC_AI_PAGE_ROWS");
+            default->fail("Unexpected S-06 reason");
+        }
+        assertEquals(List.copyOf(missing),strings(r.path("missingSources")));
+        assertEquals(count,r.path("matchedEvidenceCount").asInt());assertEquals(Math.max(0,count-100),r.path("omittedEvidenceCount").asInt());
+        assertEquals(Math.min(100,count),r.path("evidenceIds").size());assertEquals(r.path("evidenceIds").size(),new HashSet<>(strings(r.path("evidenceIds"))).size());return r;
+    }
+    private void assertAiEvidence(UUID project,MeasuredFeatureRun timed,AiPageOriginal original,int matched,String reason){
+        var r=assertAiRule(timed.rules(),reason,matched);var actual=new ArrayList<JsonNode>();
+        timed.evidence().path("items").forEach(x->{if(AI_KIND.equals(x.path("kind").asText()))actual.add(x);});
+        assertEquals(Math.min(matched,100),actual.size());assertEquals(strings(r.path("evidenceIds")),actual.stream().map(x->x.path("evidenceId").asText()).toList());
+        if(matched>0){
+            var src=oneSource(timed.plan(),AI_SOURCE);assertEquals("FRESH",src.path("freshness").asText());
+            assertEquals(original.id().toString(),src.path("importId").asText());assertEquals(original.receipt().path("normalizedSha256"),src.path("normalizedSha256"));
+            var declared=original.receipt().path("declared");var expected=new ArrayList<JsonNode>();
+            Instant end=LocalDate.parse(declared.path("endDate").asText()).plusDays(1).atStartOfDay(ZoneId.of("America/Los_Angeles")).toInstant();
+            int positive=0;
+            for(var row:original.receipt().path("rows")){
+                if(row.path("clicks").isNull()&&row.path("impressions").isNull())continue;
+                positive++;if(expected.size()==100)continue;
+                var e=json.createObjectNode().put("pageOrdinal",row.path("ordinal").asInt());
+                e.set("clicks",row.path("clicks"));e.set("impressions",row.path("impressions"));
+                var marks=e.putArray("zeroEncoded");for(var mark:row.path("zeroEncoded"))if(Set.of("CLICKS","IMPRESSIONS").contains(mark.asText()))marks.add(mark.asText());
+                e.put("startDate",declared.path("startDate").asText()).put("endDate",declared.path("endDate").asText()).put("reportEndAt",end.toString());expected.add(e);
+            }
+            assertEquals(matched,positive);assertEquals(expected,actual.stream().map(x->x.path("gscAiPageRow")).toList());
+            for(var e:actual){
+                fields(e,"evidenceId","source","importId","normalizedSha256","kind","ordinal","sourceTrust","gscAiPageRow");
+                fields(e.path("gscAiPageRow"),"pageOrdinal","clicks","impressions","zeroEncoded","startDate","endDate","reportEndAt");
+                assertEquals(src.path("importId"),e.path("importId"));assertEquals(src.path("normalizedSha256"),e.path("normalizedSha256"));
+                assertEquals("OWNER_UPLOADED_UNVERIFIED",e.path("sourceTrust").asText());assertEquals(AI_SOURCE,e.path("source").asText());
+                assertEquals(e.path("ordinal"),e.path("gscAiPageRow").path("pageOrdinal"));assertEquals(end,Instant.parse(src.path("observationAt").asText()));
+            }
+        }
+        UUID id=uuid(timed.run(),"runId");
+        assertEquals(Math.min(matched,100),scoped(ws,()->db.queryForObject("SELECT count(*)::int FROM s6_stored_evidence WHERE workspace_id=? AND project_id=? AND run_id=? AND source=? AND kind=?",Integer.class,ws,project,id,AI_SOURCE,AI_KIND)).intValue());
+        assertEquals(strings(r.path("evidenceIds")),scoped(ws,()->db.queryForList("SELECT id::text FROM s6_stored_evidence WHERE workspace_id=? AND project_id=? AND run_id=? AND source=? AND kind=? ORDER BY ordinal",String.class,ws,project,id,AI_SOURCE,AI_KIND)));
+        assertEquals(1,scoped(ws,()->db.queryForObject("SELECT count(*)::int FROM s6_stored_rule_result WHERE workspace_id=? AND project_id=? AND run_id=? AND rule_id='S-06' AND witness_groups IS NULL AND joint_witness_groups IS NULL AND browser_witness_groups IS NULL AND canonry_issue_witness_groups IS NULL AND serp_witness_groups IS NULL",Integer.class,ws,project,id)).intValue());
+    }
+    private void aiTiming(String name,AiPageOriginal page,int corpusSources,long corpusBytes,int refs,MeasuredFeatureRun t){
+        assertEquals(refs,t.evidence().path("total").asInt());
+        System.out.printf(Locale.ROOT,"GSC AI PAGE native fixture scenario=%s pageRows=%d rawCsvBytes=%d pageReceiptJsonbBytes=%d corpusSelected=%d corpusJsonbBytes=%d physicalRefs=%d createPlanMs=%d getPlanMs=%d launchCommitMs=%d getRunMs=%d rulesMs=%d evidenceMs=%d%n",
+            name,page.receipt().path("returnedRows").asInt(),page.rawBytes(),page.receiptBytes(),corpusSources,corpusBytes,refs,t.createMs(),t.getPlanMs(),t.launchMs(),t.getRunMs(),t.rulesMs(),t.evidenceMs());
+    }
+    @Test void denseAiPageStandalone100AndIndependentQuery200SixSecuredOperationsEach()throws Exception{
+        try(var c=context()){
+            MockMvc mvc=mvc(c);LocalDate end=LocalDate.now(ZoneId.of("America/Los_Angeles")).minusDays(2);
+            var page=aiPageImport(mvc,p,cfg,denseAiPageCsv(),"GENERATIVE_AI","WEB",true,end);
+            assertEquals(1000,page.receipt().path("returnedRows").asInt());
+            var only=measuredAi(mvc,p,request(cfg,List.of("S-06"),aiChoice(page)));
+            assertAiEvidence(p,only,page,1000,AI_POS);aiTiming("standalone",page,0,0,100,only);
+            var query=queryDense(mvc,p,cfg);Choice q=new Choice("GSC_QUERY_CSV",uuid(query,"importId"));
+            var both=measuredAi(mvc,p,request(cfg,List.of("S-06","N-01"),aiChoice(page),q));
+            assertEquals(2,both.plan().path("sources").size());assertAiEvidence(p,both,page,1000,AI_POS);
+            var n=rule(both.rules(),"N-01");assertEquals("PARTIAL",n.path("verdict").asText());assertEquals(100,n.path("matchedEvidenceCount").asInt());
+            assertEquals(100,n.path("evidenceIds").size());assertEquals(100,java.util.stream.StreamSupport.stream(both.evidence().path("items").spliterator(),false)
+                .filter(x->"QUERY".equals(x.path("kind").asText())&&q.id().toString().equals(x.path("importId").asText())).count());
+            aiTiming("independent-query",page,0,0,200,both);
+        }
+    }
+    @Test void denseAiPageAndV075SharedMember316RefsSixSecuredOperationsUnderBudget()throws Exception{
+        try(var c=context()){
+            MockMvc mvc=mvc(c);Instant obs=databaseObservation();List<Selection> selected=new ArrayList<>();
+            var feature=featureOriginal(mvc,p,cfg,"joint","v076-shared-feature",obs);selected.add(feature.selection());
+            for(int i=0;i<9;i++)selected.add(hostOriginal(mvc,p,cfg,"joint","v076-dense-"+i,9,obs));
+            long bytes=selectedFeatureBytes(p,cfg,selected);
+            assertTrue(bytes>=(SerpCorpusReceipt.MAX_SOURCE_BYTES*95L+99)/100&&bytes<=SerpCorpusReceipt.MAX_SOURCE_BYTES);
+            var saved=corpus(mvc,p,cfg,selected);assertEquals(10,saved.path("receipt").path("eligibleDepth10Count").asInt());
+            var page=aiPageImport(mvc,p,cfg,denseAiPageCsv(),"GENERATIVE_AI","WEB",true,LocalDate.now(ZoneId.of("America/Los_Angeles")).minusDays(2));
+            assertEquals(1000,page.receipt().path("returnedRows").asInt());
+            var t=measuredAi(mvc,p,request(cfg,List.of("S-06","N-03","N-04","N-14","N-15"),aiChoice(page),choice(saved),featureChoice(feature)));
+            assertEquals(3,t.plan().path("sources").size());assertEquals(5,t.run().path("verdictCounts").path("PARTIAL").asInt());
+            assertAiEvidence(p,t,page,1000,AI_POS);
+            var source=assertCorpusSnapshot(t.plan(),saved,10,10,10,AI_REV,"N-14");
+            var h=assertHostRule(t.rules(),HOST_POS,71);var pair=assertRule(t.rules(),POS,45);var ranks=assertRankRule(t.rules(),RANK_POS,10);
+            assertHosts(t.evidence(),h,source,saved);assertPairs(t.evidence(),pair,source,saved,true);assertMemberRanks(t.evidence(),ranks,source,saved);
+            assertPhysicalKind(p,t.run(),h,71,HOST_KIND,"N-14");assertPhysical(p,t.run(),pair,45);assertPhysicalKind(p,t.run(),ranks,10,RANK_KIND,"N-15");
+            var f=assertFeatureRule(t.rules(),FEATURE_POS,90);assertFeatureEvidence(p,t.run(),t.evidence(),f,oneSource(t.plan(),FEATURE_SOURCE),feature,90,45,45);
+            var union=new HashSet<String>();for(var r:List.of(h,pair,ranks,f,rule(t.rules(),"S-06")))for(String id:strings(r.path("evidenceIds")))assertTrue(union.add(id));
+            assertEquals(316,union.size());assertEquals(union,new HashSet<>(java.util.stream.StreamSupport.stream(t.evidence().path("items").spliterator(),false).map(x->x.path("evidenceId").asText()).toList()));
+            assertEquals(10,count(ws,"s3o_serp_advanced_import"));assertEquals(1,count(ws,"s3x_serp_corpus_import"));assertEquals(1,count(ws,"s3_gsc_page_import"));
+            aiTiming("shared-v075",page,10,bytes,316,t);assertFeatureRollingQuota(mvc,obs);
+        }
+    }
+    @Test void aiPageSparseLegacyRetainFirstAndNoDataBranches()throws Exception{
+        try(var c=context()){
+            MockMvc mvc=mvc(c);var end=LocalDate.now(ZoneId.of("America/Los_Angeles")).minusDays(2);
+            String raw="URL,Clicks,Impressions,CTR\nhttps://example.com/one,0,0,0%\nhttps://example.com/two,0,2,0%\nhttps://example.com/three,~,~,50%\nhttps://example.com/four,1,~,~\n";
+            var page=aiPageImport(mvc,p,cfg,raw,"GENERATIVE_AI","WEB",true,end);
+            var t=measuredAi(mvc,p,request(cfg,List.of("A-16","M-X7","M-06","S-06"),aiChoice(page)));
+            assertAiEvidence(p,t,page,2,AI_POS);assertEquals("PARTIAL",rule(t.rules(),"A-16").path("verdict").asText());
+            assertEquals("NO_DATA",rule(t.rules(),"M-X7").path("verdict").asText());assertEquals("NO_DATA",rule(t.rules(),"M-06").path("verdict").asText());
+            assertEquals(3,t.evidence().path("total").asInt());assertTrue(java.util.stream.StreamSupport.stream(t.evidence().path("items").spliterator(),false).anyMatch(e->"SUMMARY".equals(e.path("kind").asText())));
+            var legacy=measuredAi(mvc,p,request(cfg,List.of("S-06","A-16"),aiChoice(aiPageImport(mvc,p,cfg,
+                "URL,Clicks,Impressions,CTR,Position\nhttps://example.com/overall,1,2,50%,1\n","OVERALL","WEB",true,end))));
+            assertAiRule(legacy.rules(),"GSC_AI_PAGE_SCOPE_INCOMPATIBLE",0);assertEquals("PARTIAL",rule(legacy.rules(),"A-16").path("verdict").asText());
+            for(String scenario:List.of("not-final","stale","empty","web-multimodal","discover","current-day")){
+                boolean stale=scenario.equals("stale"),current=scenario.equals("current-day");String type=scenario.equals("discover")?"DISCOVER":scenario.equals("web-multimodal")?"WEB_MULTIMODAL":"WEB";
+                var x=aiPageImport(mvc,p,cfg,scenario.equals("empty")?"URL,Clicks,Impressions,CTR\nhttps://example.com/zero,0,0,0%\n":raw,
+                    "GENERATIVE_AI",type,!scenario.equals("not-final"),stale?end.minusDays(31):current?LocalDate.now(ZoneId.of("America/Los_Angeles")):end);
+                var no=measuredAi(mvc,p,request(cfg,List.of("S-06"),aiChoice(x)));
+                String reason=switch(scenario){case "not-final","current-day"->"GSC_AI_PAGE_PERIOD_NOT_DECLARED_COMPLETE";case "stale"->"FRESH_GSC_AI_PAGE_REPORT_REQUIRED";case "empty"->"NO_RETAINED_POSITIVE_GSC_AI_PAGE_ROWS";default->"GSC_AI_PAGE_SCOPE_INCOMPATIBLE";};
+                assertAiRule(no.rules(),reason,0);assertEquals(0,no.evidence().path("total").asInt());
+            }
+            // Exercise the existing project cap through the real native PAGE route.
+            assertEquals(8,count(ws,"s3_gsc_page_preview"));assertEquals(8,count(ws,"s3_gsc_page_import"));
+            for(int i=1;i<=2;i++)aiPageImport(mvc,p,cfg,"URL,Clicks,Impressions,CTR\nhttps://example.com/quota-"+i+",1,2,50%\n","GENERATIVE_AI","WEB",true,end);
+            assertEquals(10,count(ws,"s3_gsc_page_preview"));assertEquals(10,count(ws,"s3_gsc_page_import"));
+            byte[] eleventh="URL,Clicks,Impressions,CTR\nhttps://example.com/eleventh,1,2,50%\n".getBytes(StandardCharsets.UTF_8);
+            var validMetadata=new ru.adops.app.connector.gsc.GscPageCsvParser.Metadata("https://example.com/",end.minusDays(2),end,
+                ru.adops.app.connector.gsc.SearchConsoleConnector.SearchType.WEB,ru.adops.app.connector.gsc.SearchConsoleConnector.Scope.GENERATIVE_AI,true,null,null,null,true,
+                ru.adops.app.connector.gsc.GscPageCsvParser.CsvLocale.EN,ru.adops.app.connector.gsc.GscPageCsvParser.Delimiter.COMMA,
+                ru.adops.app.connector.gsc.GscPageCsvParser.Decimal.DOT,ru.adops.app.connector.gsc.GscPageCsvParser.CtrFormat.PERCENT_SUFFIX,new ru.adops.app.connector.gsc.GscPageCsvParser.Mapping(0,1,2,3,null));
+            assertEquals(1,new ru.adops.app.connector.gsc.GscPageCsvParser(new ru.adops.app.connector.gsc.GscPageCsvParser.Binding(ws,p,cfg,"example.com"),Clock.systemUTC()).parse(UUID.randomUUID(),validMetadata,eleventh).returnedRows());
+            error(writeStored(mvc,path(p,"gsc-page-import-previews"),ws,OWNER,aiPageBody(cfg,eleventh,"GENERATIVE_AI","WEB",true,end),null,true),429,"GSC_PREVIEW_RATE_LIMIT");
+            assertEquals(10,count(ws,"s3_gsc_page_preview"));assertEquals(10,count(ws,"s3_gsc_page_import"));Arrays.fill(eleventh,(byte)0);
+            var feature=featureOriginal(mvc,p,cfg,"mixed","ai-page-small-v076",databaseObservation());
+            var absent=measuredAi(mvc,p,request(cfg,List.of("S-06","N-04"),featureChoice(feature)));
+            assertAiRule(absent.rules(),"OWNER_SELECTED_GSC_AI_PAGE_REPORT_REQUIRED",0);assertFeatureRule(absent.rules(),FEATURE_POS,4);
+            var mixed=measuredAi(mvc,p,request(cfg,List.of("S-06","N-04"),featureChoice(feature),aiChoice(page)));
+            assertAiEvidence(p,mixed,page,2,AI_POS);assertFeatureRule(mixed.rules(),FEATURE_POS,4);
+            assertEquals(6,mixed.evidence().path("total").asInt());
+            String plans=path(p,"stored-import-plans"),runs=path(p,"stored-import-runs");
+            for(var bad:List.of(request(cfg,List.of("S-06","N-04"),aiChoice(page)),
+                    request(cfg,List.of("S-06"),new Choice(AI_SOURCE,page.id()),new Choice(AI_SOURCE,page.id())))){
+                var rejected=writeStored(mvc,plans,ws,OWNER,bad,null,true);
+                assertTrue(Set.of(400,409,422).contains(rejected.getResponse().getStatus()));
+            }
+            // Exact compatible residual N04+V045, with explicit PAGE projected away
+            // from the old view: nevertheless its own unavailable source must be 409.
+            var badProjected=request(cfg,List.of("S-06","N-04"),featureChoice(feature),new Choice(AI_SOURCE,UUID.randomUUID()));
+            var projectedSelections=List.of(new StoredImportRepository.SourceSelection(FEATURE_SOURCE,feature.selection().importId()),
+                new StoredImportRepository.SourceSelection(AI_SOURCE,UUID.fromString(badProjected.path("sourceImports").get(1).path("importId").asText())));
+            assertTrue(StoredImportEvaluator.aiPageSelectionsAllowed(List.of("N-04","S-06"),projectedSelections));
+            assertEquals(List.of(projectedSelections.getFirst()),StoredImportEvaluator.aiPageResidualSelections(List.of("N-04","S-06"),projectedSelections));
+            int planCount=count(ws,"s6_stored_plan"),runCount=count(ws,"s6_stored_run");
+            error(writeStored(mvc,plans,ws,OWNER,badProjected,null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("S-06"),new Choice(AI_SOURCE,feature.selection().importId())),null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            error(writeStored(mvc,plans,ws2,OWNER,request(cfg,List.of("S-06"),aiChoice(page)),null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            UUID otherProject=UUID.randomUUID(),otherConfig=UUID.randomUUID();createProject(otherProject,otherConfig);
+            error(writeStored(mvc,path(otherProject,"stored-import-plans"),ws,OWNER,request(otherConfig,List.of("S-06"),aiChoice(page)),null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            assertEquals(planCount,count(ws,"s6_stored_plan"));assertEquals(runCount,count(ws,"s6_stored_run"));
+            // The actually admitted PAGE terminal has a corrupted original. This must
+            // be a redacted 500, not the ordinary 409 nor a fallback to N04-only.
+            var full=request(cfg,List.of("S-06","N-04"),featureChoice(feature),aiChoice(page));
+            var pending=plan(mvc,p,full);
+            String detail=runPath(p,mixed.run());
+            String original=page.receipt().toString();
+            var malformed=(ObjectNode)page.receipt().deepCopy();((ObjectNode)malformed.path("rows").get(1)).put("impressions",3);
+            int beforeCorruptPlans=count(ws,"s6_stored_plan");
+            replaceDisposableAiPage(p,page.id(),malformed.toString());
+            try{
+                var invalid=writeStored(mvc,plans,ws,OWNER,full,null,true);
+                error(invalid,500,"INVALID_STORED_SOURCE");assertFalse(invalid.getResponse().getContentAsString().contains(page.id().toString()));
+                for(String url:List.of(planPath(p,mixed.plan()),detail,detail+"/rules",detail+"/evidence"))
+                    error(getStored(mvc,url,ws,VIEWER),500,"INVALID_STORED_SOURCE");
+                error(writeStored(mvc,runs,ws,OWNER,launch(pending),key(),true),500,"INVALID_STORED_SOURCE");
+                assertEquals(beforeCorruptPlans,count(ws,"s6_stored_plan"));assertEquals(runCount,count(ws,"s6_stored_run"));
+            }finally{replaceDisposableAiPage(p,page.id(),original);}
+            assertEquals(mixed.run(),success(getStored(mvc,detail,ws,VIEWER),200));
+            assertEquals(mixed.evidence(),success(getStored(mvc,detail+"/evidence",ws,VIEWER),200));
+            rotate(p);
+            UUID current=scoped(ws,()->db.queryForObject("SELECT current_config_id FROM s1_project WHERE workspace_id=? AND id=?",UUID.class,ws,p));
+            error(writeStored(mvc,plans,ws,OWNER,request(current,List.of("S-06"),aiChoice(page)),null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            // Ordinary historical read remains valid after project configuration rotation.
+            assertEquals(mixed.run(),success(getStored(mvc,detail,ws,VIEWER),200));
+            assertEquals(mixed.evidence(),success(getStored(mvc,detail+"/evidence",ws,VIEWER),200));
+
+        }
+    }
+    // Disposable native PAGE original only. Restore in finally; trigger enabled before commit.
+    private void replaceDisposableAiPage(UUID p,UUID id,String replacement)throws SQLException{
+        try(Connection conn=migrator.getConnection()){
+            conn.setAutoCommit(false);
+            try(Statement st=conn.createStatement()){
+                st.execute("SET LOCAL ROLE adops_owner");
+                try(PreparedStatement scope=conn.prepareStatement("SELECT set_config('adops.workspace_id',?,true)")){
+                    scope.setString(1,ws.toString());scope.execute();
+                }
+                st.execute("ALTER TABLE s3_gsc_page_preview DISABLE TRIGGER USER");
+                try(PreparedStatement change=conn.prepareStatement(
+                    "UPDATE s3_gsc_page_preview pr SET receipt=?::jsonb FROM s3_gsc_page_import i WHERE (i.workspace_id,i.project_id,i.preview_id)=(pr.workspace_id,pr.project_id,pr.id) AND i.workspace_id=? AND i.project_id=? AND i.id=?")){
+                    change.setString(1,replacement);change.setObject(2,ws);change.setObject(3,p);change.setObject(4,id);
+                    assertEquals(1,change.executeUpdate());
+                }
+                st.execute("ALTER TABLE s3_gsc_page_preview ENABLE TRIGGER USER");
+                conn.commit();
+            }catch(RuntimeException|SQLException|Error e){conn.rollback();throw e;}
         }
     }
     private String featureReceiptText(UUID p,UUID id){

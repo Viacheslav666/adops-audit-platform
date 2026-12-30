@@ -46,7 +46,7 @@ class CatalogController {
                              StoredGeoSamplePaths storedGeoSample,boolean fullRuleCompletionAssumed){}
     @GetMapping("/api/v1/catalog/versions/current/evaluation-paths/v2")
     EvaluationPathsV2 evaluationPathsV2() {
-        return evaluationPathsV2(store.readCurrent(),LiveV6Policy.SUPPORTED,StoredImportRepository.SUPPORTED_V33.stream().sorted().toList());
+        return evaluationPathsV2(store.readCurrent(),LiveV6Policy.SUPPORTED,StoredImportRepository.SUPPORTED_V34.stream().sorted().toList());
     }
     static EvaluationPathsV2 evaluationPathsV2(CatalogSnapshot catalog,List<String> liveRuleIds,List<String> storedRuleIds) {
         var v1=evaluationPaths(catalog,liveRuleIds,storedRuleIds);

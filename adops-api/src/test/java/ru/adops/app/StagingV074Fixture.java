@@ -203,13 +203,13 @@ final class StagingV074Fixture {
     }
     static void revisions()throws Exception{
         assertEquals("stored-import-evaluator-v31",runtime.queryForObject("SELECT s6ai_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v32","[\"N-15\"]"));
-        assertEquals("stored-import-evaluator-v34",runtime.queryForObject("SELECT s6ai_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v34","[\"N-15\"]"));
+        assertEquals("stored-import-evaluator-v35",runtime.queryForObject("SELECT s6ai_prior_outer_revision(?,?::jsonb)",String.class,"stored-import-evaluator-v35","[\"N-15\"]"));
         var ownerTx=new TransactionTemplate(new DataSourceTransactionManager(Objects.requireNonNull(owner.getDataSource())));
         record Check(String revision,String rules,String failure){}
         for(var test:List.of(new Check("stored-import-evaluator-v32","[\"N-15\"]",null),
             new Check("stored-import-evaluator-v32","[\"N-01\"]","s6ai_v32_required_rule"),
             new Check("stored-import-evaluator-v31","[\"N-14\",\"N-15\"]",null),
-            new Check("stored-import-evaluator-v34","[\"N-15\"]","s6_stored_plan_evaluator_revision_check"))){
+            new Check("stored-import-evaluator-v35","[\"N-15\"]","s6_stored_plan_evaluator_revision_check"))){
             Runnable probe=()->ownerTx.executeWithoutResult(status->{
                 owner.execute("CREATE TEMP TABLE v074_plan_check_probe(evaluator_revision text NOT NULL,rule_ids jsonb NOT NULL,graph_policies jsonb NOT NULL,joint_policies jsonb,elmo_leader_policy jsonb) ON COMMIT DROP");
                 var definitions=owner.queryForList("""
@@ -222,7 +222,7 @@ final class StagingV074Fixture {
             if(test.failure()==null)probe.run();else{var error=assertThrows(DataAccessException.class,probe::run,test.toString());assertEquals("23514",state(error));assertTrue(error.getMostSpecificCause().getMessage().contains(test.failure()));}
         }
         var repo=new StoredImportRepository(runtime,V071_JSON,new DataSourceTransactionManager(runtimeSource));var f=v072Fixture("host:joint");var p=plan(repo,f,List.of("N-15"),v072Selection(f));
-        for(String patch:List.of("{\"evaluator_revision\":\"stored-import-evaluator-v34\"}","{\"rule_ids\":[\"N-01\"]}","{\"evaluator_revision\":\"stored-import-evaluator-v31\"}")){
+        for(String patch:List.of("{\"evaluator_revision\":\"stored-import-evaluator-v35\"}","{\"rule_ids\":[\"N-01\"]}","{\"evaluator_revision\":\"stored-import-evaluator-v31\"}")){
             var wrong=assertThrows(DataAccessException.class,()->in(ws1,()->runtime.queryForObject("""
                 SELECT s6m_plan_proof(jsonb_populate_record(p,?::jsonb)) FROM s6_stored_plan p WHERE p.id=?
                 """,Boolean.class,patch,p.planId())));
