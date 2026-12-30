@@ -330,8 +330,8 @@ final class StagingDatabaseRoleGuard {
                 AND NOT EXISTS(SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))=9
             """);
         require("""
-            SELECT (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-                WHERE n.nspname='public' AND p.proname<>'s5_staging_workspace_lock_only')=701
+            SELECT (SELECT count(*)=702 AND count(DISTINCT p.proname)=701 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                WHERE n.nspname='public' AND p.proname<>'s5_staging_workspace_lock_only')
               AND (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
                 WHERE n.nspname='public' AND p.proname LIKE 's6al_%')=9
               AND NOT EXISTS(SELECT 1 FROM unnest(ARRAY['public.s6al_prior_outer_revision(text,jsonb)','public.s6al_residual_rules(text,jsonb)','public.s6al_prior_selections_allowed(jsonb,jsonb)','public.s6al_residual_sources(text,jsonb,jsonb)','public.s6al_openseo_source_data(uuid,uuid,uuid,uuid,timestamptz,int,boolean)','public.s6al_bound_openseo(s6_stored_plan)','public.s6al_pair_rows(jsonb,jsonb,timestamptz,timestamptz,timestamptz,int,text,int)','public.s6al_expected(s6_stored_plan)','public.s6al_rule_proof(s6_stored_plan,s6_stored_rule_result)']) AS f(signature)
