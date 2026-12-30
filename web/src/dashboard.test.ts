@@ -733,3 +733,18 @@ describe('UI8 V076 masked AI PAGE, no extra detail acquisition',()=>{
   expect(new Set(fetch.mock.calls.map(x=>x[0]))).toEqual(new Set(Object.keys(storedEndpoints(fixture))))
  })
 });
+
+
+describe('UI8 V077 F09 retained paired evidence',()=>{
+ it('loads masked pairs on frozen plan, exports new typed fields without reference digest and preserves legacy ref export',async()=>{
+  const f=await import('./storedF09.testFixtures'),{F09PairsView}=await import('./F09PairsView'),{StoredRefs}=await import('./DashboardPanel'),{f09Positive}=await import('./storedF09');
+  const catalog=storedCatalog.map((r,i)=>i===storedCatalog.length-1?{...r,id:'F-09',title:'Synthetic page pair'}:r);
+  const plan:StoredPlan={...f.plan({...f.page,configVersionId:cv},{...f.open,configVersionId:cv}),planId:storedPlanId,projectId:p,configVersionId:cv,catalogVersionId:CATALOG},evidence=f.pair(3,42),rules=[f.rule(f09Positive,1,evidence)],fixture={plan,run:storedRun(plan,rules),rules,evidence};
+  const fetch=mockEndpoints(storedEndpoints(fixture)),snapshot=await loadDashboard(w,p,catalog,null,null,signal,null,null,null,storedRunId),stored=selectedStored(snapshot)!;
+  expect(stored.evidence[0]?.gscF09PageRow).toEqual(evidence[0]?.gscF09PageRow);expect(stored.evidence[1]?.openSeoF09PageRow).toEqual(evidence[1]?.openSeoF09PageRow);expect(stored.run.quality).toBeNull();
+  const markup=renderToStaticMarkup(createElement(F09PairsView,{rule:stored.rules[0]!,evidence:stored.evidence}));expect(markup).toContain('Кандидат: строки GSC #3 и OpenSEO #42');expect(markup).not.toContain(f.page.normalizedSha256);expect(markup).not.toContain(f.open.normalizedSha256);
+  const finding=findings(snapshot,catalog).find(f=>f.source==='STORED_IMPORT_ONLY'&&f.ruleId==='F-09');if(!finding||finding.source!=='STORED_IMPORT_ONLY')throw new Error('Missing fixture finding');
+  const markupRefs=renderToStaticMarkup(createElement(StoredRefs,{row:finding,byId:new Map(stored.evidence.map(e=>[e.evidenceId,e]))}));expect(markupRefs).not.toContain(f.page.normalizedSha256);expect(markupRefs).not.toContain(f.open.normalizedSha256);expect(markupRefs).toContain('без нормализованного дайджеста');
+  const out=JSON.parse(exportDashboard(snapshot));expect(out.stored.evidence[0].gscF09PageRow).toEqual(evidence[0]?.gscF09PageRow);expect(out.stored.evidence[1].openSeoF09PageRow).toEqual(evidence[1]?.openSeoF09PageRow);expect(out.stored.evidence.every((e:object)=>!('normalizedSha256' in e))).toBe(true);expect(out.stored.plan.sources[0].normalizedSha256).toBe(f.page.normalizedSha256);expect(JSON.stringify(out.stored.evidence)).not.toContain('urlSha256');expect(new Set(fetch.mock.calls.map(x=>x[0]))).toEqual(new Set(Object.keys(storedEndpoints(fixture))))
+ })
+});

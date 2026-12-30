@@ -18,7 +18,8 @@ describe('V076 retained positive GSC AI PAGE, not actual Google traffic or index
    expect(()=>validateSnapshot(run,p,[{...r,omittedEvidenceCount:r.omittedEvidenceCount+1}],e)).toThrow();
    if(matched>1)expect(()=>validateSnapshot(run,p,[{...r,evidenceIds:[...r.evidenceIds].reverse()}],e)).toThrow();
   }
-  expect(()=>parsePlan({...p,evaluatorRevision:'stored-import-evaluator-v35'},fp,ids)).toThrow()
+  expect(()=>parsePlan({...p,evaluatorRevision:'stored-import-evaluator-v35'},fp,ids)).toThrow();
+  expect(()=>parsePlan({...p,evaluatorRevision:'stored-import-evaluator-v36'},fp,ids)).toThrow()
  });
  it('six exact reasons, final/elapsed/fresh precedence, incomplete cannot revive after import',()=>{
   for(const [s,reason] of [[{...page,scope:'OVERALL'},aiPageScope],[{...page,searchType:'DISCOVER'},aiPageScope],[{...page,ownerDeclaredFinal:false},aiPagePeriod],[{...page,endDate:'2026-12-23',observationAt:null,freshness:'UNKNOWN',ageBasis:'UNKNOWN'},aiPagePeriod],[{...page,startDate:'2026-10-01',endDate:'2026-10-31',observationAt:'2026-11-01T07:00:00Z',freshness:'STALE'},aiPageStale],[page,aiPageEmpty]] as const){

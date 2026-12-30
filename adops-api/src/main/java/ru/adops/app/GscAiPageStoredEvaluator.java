@@ -36,6 +36,8 @@ final class GscAiPageStoredEvaluator {
         if(reason==null)reason=projection.matched()==0?EMPTY:POSITIVE;
         return result(reason,data.source(),projection);
     }
+    /** V35 reuses full original receipt/digest validation without requiring an S06 rule or deriving its verdict. */
+    static void verifyOriginal(Plan plan,SourceData data){project(plan,data);}
     static List<GscAiPageRow> derive(Plan plan,SourceData data){requirePlan(plan);return project(plan,data).rows();}
     private static void requirePlan(Plan plan){
         if(!StoredImportEvaluator.aiPageRule(plan.evaluatorRevision(),RULE)||!StoredImportEvaluator.aiPageSelectionsAllowed(plan.ruleIds(),plan.sources().stream().map(s->new SourceSelection(s.source(),s.importId())).toList()))throw invalid();

@@ -114,6 +114,6 @@ class SerpCorpusMemberRanksStoredEvaluatorTest {
         assertTrue(rankSelectionsAllowed(List.of(N15,"N-44"),List.of(c,serp)));assertTrue(rankSelectionsAllowed(List.of(N15,H,RULE,"N-44"),List.of(c,serp)));assertFalse(rankSelectionsAllowed(List.of(N15,"N-44"),List.of(c)));
         assertTrue(rankSelectionsAllowed(List.of(N15,H,RULE,"N-26"),List.of(c,manifest)));assertFalse(rankSelectionsAllowed(List.of(N15,H,RULE,"N-26"),List.of(c)));
         assertFalse(rankSelectionsAllowed(List.of(H,RULE,COLLECTION_RULE),List.of(c,q)));assertFalse(SUPPORTED_V31.contains(N15));assertTrue(SUPPORTED_V32.contains(N15));
-        assertFalse(rankRule(REVISION_V31,N15));assertTrue(rankRule(REVISION_V32,N15));assertTrue(rankRule(REVISION_V33,N15));assertTrue(rankRule(REVISION_V34,N15));assertTrue(hostRule(REVISION_V33,H));assertTrue(overlapRule(REVISION_V33,RULE));assertFalse(rankRule("stored-import-evaluator-v35",N15));assertTrue(hostRule(REVISION_V32,H));assertTrue(overlapRule(REVISION_V32,RULE));
+        assertFalse(rankRule(REVISION_V31,N15));assertTrue(rankRule(REVISION_V32,N15));assertTrue(rankRule(REVISION_V33,N15));assertTrue(rankRule(REVISION_V34,N15));assertTrue(hostRule(REVISION_V33,H));assertTrue(overlapRule(REVISION_V33,RULE));assertTrue(rankRule("stored-import-evaluator-v35",N15));assertFalse(rankRule("stored-import-evaluator-v36",N15));assertTrue(hostRule(REVISION_V32,H));assertTrue(overlapRule(REVISION_V32,RULE));
     }
 }

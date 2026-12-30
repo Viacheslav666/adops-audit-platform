@@ -1,0 +1,11 @@
+import {f09GscKind,f09OpenKind,f09MissingFor} from './storedF09';
+import {evaluatorV35,type ManualSourceSnapshot,type ProviderSourceSnapshot,type StoredEvidence,type StoredRule,type StoredPlan,type SourceSelection} from './storedImport';
+import {fc,fh} from './storedSerpFeatureBlock.testFixtures';
+import {uid,page as originalPage,plan as oldPlan,ids as oldIds} from './storedGscAiPage.testFixtures';
+export const ids=['F-09',...oldIds];
+export const page:ManualSourceSnapshot={...originalPage,scope:'OVERALL'};
+export const open:ProviderSourceSnapshot={source:'OPENSEO',importId:uid(81),configVersionId:fc,sourceVersion:'v0.1.37',normalizerRevision:'openseo-stored-audit-v1',bindingRevision:fh,normalizedSha256:'c'.repeat(64),importedAt:'2026-12-23T12:20:00.000000Z',observationAt:'2026-12-22T12:00:00.123400Z',ageBasis:'AUDIT_COMPLETED',freshness:'FRESH'};
+export const openSelection:SourceSelection={source:'OPENSEO',importId:open.importId};
+export function plan(s:ManualSourceSnapshot=page,o:ProviderSourceSnapshot=open):StoredPlan{return {...oldPlan(s),evaluatorRevision:evaluatorV35,ruleIds:['F-09'],supportedRuleIds:['F-09'],sources:[s,o]}}
+export function pair(n:number,m:number):[StoredEvidence,StoredEvidence]{return [{evidenceId:uid(1000+n),source:'GSC_PAGE_CSV',importId:page.importId,normalizedSha256:page.normalizedSha256,kind:f09GscKind,ordinal:n,sourceTrust:'OWNER_UPLOADED_UNVERIFIED',gscF09PageRow:{pageOrdinal:n,openSeoPageOrdinal:m,impressions:Number.MAX_SAFE_INTEGER,clicks:n%3===0?1:null,clicksZeroEncoded:n%3===1,position:4.12345678,startDate:page.startDate,endDate:page.endDate,reportEndAt:'2026-12-23T08:00:00Z'}},{evidenceId:uid(3000+m),source:'OPENSEO',importId:open.importId,normalizedSha256:open.normalizedSha256,kind:f09OpenKind,ordinal:m,openSeoF09PageRow:{pageOrdinal:m,gscPageOrdinal:n,statusCode:200,fetchClass:'OK',sameDomain:true,providerReportedIndexable:true,auditCompletedAt:'2026-12-22T12:00:00.1234Z'}}]}
+export function rule(reason:string,pairs=0,evidence:StoredEvidence[]=[],extra?:string[]):StoredRule{return {ruleId:'F-09',status:'COMPLETED',verdict:pairs?'PARTIAL':'NO_DATA',complete:false,reasonCodes:[reason],missingSources:f09MissingFor(reason,extra),evidenceIds:evidence.map(e=>e.evidenceId),matchedEvidenceCount:pairs*2,omittedEvidenceCount:pairs*2-evidence.length}}

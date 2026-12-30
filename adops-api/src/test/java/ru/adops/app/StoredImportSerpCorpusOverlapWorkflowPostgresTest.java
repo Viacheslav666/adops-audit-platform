@@ -1431,6 +1431,246 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
 
         }
     }
+
+    private static final String F09_REV="stored-import-evaluator-v35",F09="F-09",F09_PAGE="GSC_F09_PAGE_ROW",F09_OPEN="OPENSEO_F09_PAGE_ROW",
+        F09_POS="RETAINED_F09_PAGE_PAIRS";
+    private static final List<String> F09_MISSING=List.of("CONTENT_GAP_INSPECTION","CONTROLLED_PERIOD_COMPARISON",
+        "GA4_ORGANIC_LANDING_KEY_EVENTS","INDEPENDENT_GSC_VERIFICATION","INTENT_ALIGNMENT_EVIDENCE","LIVE_INTEGRATION_VERIFICATION","URL_VARIANT_REVIEW");
+    @org.junit.jupiter.api.io.TempDir Path f09Tls;
+    private F09NativeFixture.Original f09Open(UUID project,UUID config,boolean dense,boolean tls,Instant completed)throws Exception{
+        return F09NativeFixture.importOpen(db,json,tm,ws,project,config,OWNER,dense,tls?f09Tls:null,completed);
+    }
+    private Choice openChoice(F09NativeFixture.Original o){return new Choice("OPENSEO",o.id());}
+    private AiPageOriginal f09Page(MockMvc mvc,UUID project,UUID config,String raw)throws Exception{
+        return aiPageImport(mvc,project,config,raw,"OVERALL","WEB",true,LocalDate.now(ZoneId.of("America/Los_Angeles")).minusDays(2));
+    }
+    private MeasuredFeatureRun measuredF09(MockMvc mvc,UUID project,JsonNode request)throws Exception{
+        long start=System.nanoTime();JsonNode plan=plan(mvc,project,request);long createMs=elapsed(start);
+        start=System.nanoTime();JsonNode planRead=storedRead(mvc,planPath(project,plan));long getPlanMs=elapsed(start);
+        start=System.nanoTime();JsonNode run=run(mvc,project,plan,key());long launchMs=elapsed(start);
+        String detail=runPath(project,run);
+        start=System.nanoTime();JsonNode runRead=storedRead(mvc,detail);long getRunMs=elapsed(start);
+        start=System.nanoTime();JsonNode rules=storedRead(mvc,detail+"/rules");long rulesMs=elapsed(start);
+        start=System.nanoTime();JsonNode evidence=storedRead(mvc,detail+"/evidence");long evidenceMs=elapsed(start);
+        assertEquals(plan,planRead);assertEquals(run,runRead);assertEquals(F09_REV,run.path("evaluatorRevision").asText());
+        assertTrue(java.util.stream.LongStream.of(createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs).max().orElseThrow()<=15000,
+            "Every actual V077 measured operation including secured launch commit must pass existing 15s budget: "+List.of(createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs));
+        return new MeasuredFeatureRun(plan,run,rules,evidence,createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs);
+    }
+    private JsonNode assertF09Rule(JsonNode ruleList,String reason,int pairs,String...extra){
+        var r=rule(ruleList,F09);assertEquals("COMPLETED",r.path("status").asText());
+        assertEquals(pairs>0?"PARTIAL":"NO_DATA",r.path("verdict").asText());assertFalse(r.path("complete").asBoolean());
+        assertFalse(r.has("authorizesMetricPass"));assertEquals(9,r.size());assertEquals(List.of(reason),strings(r.path("reasonCodes")));
+        var missing=new TreeSet<>(F09_MISSING);Collections.addAll(missing,extra);
+        assertEquals(List.copyOf(missing),strings(r.path("missingSources")));
+        assertEquals(pairs*2,r.path("matchedEvidenceCount").asInt());assertEquals(Math.max(0,2*(pairs-50)),r.path("omittedEvidenceCount").asInt());
+        assertEquals(2*Math.min(50,pairs),r.path("evidenceIds").size());assertEquals(r.path("evidenceIds").size(),new HashSet<>(strings(r.path("evidenceIds"))).size());
+        return r;
+    }
+    private List<JsonNode> f09Evidence(MeasuredFeatureRun t,JsonNode rule){
+        var byId=new HashMap<String,JsonNode>();for(var e:t.evidence().path("items"))assertNull(byId.put(e.path("evidenceId").asText(),e));
+        return strings(rule.path("evidenceIds")).stream().map(id->Objects.requireNonNull(byId.get(id))).toList();
+    }
+    private void assertF09Evidence(UUID project,MeasuredFeatureRun timed,AiPageOriginal page,F09NativeFixture.Original open,int matched){
+        var r=assertF09Rule(timed.rules(),F09_POS,matched);var actual=f09Evidence(timed,r);var gsrc=oneSource(timed.plan(),AI_SOURCE);var osrc=oneSource(timed.plan(),"OPENSEO");
+        assertEquals(page.id().toString(),gsrc.path("importId").asText());assertEquals(open.id().toString(),osrc.path("importId").asText());
+        assertEquals(page.receipt().path("normalizedSha256"),gsrc.path("normalizedSha256"));assertEquals(open.digest(),osrc.path("normalizedSha256").asText());
+        assertEquals("FRESH",gsrc.path("freshness").asText());assertEquals("FRESH",osrc.path("freshness").asText());
+        var declared=page.receipt().path("declared");Instant reportEnd=LocalDate.parse(declared.path("endDate").asText()).plusDays(1).atStartOfDay(ZoneId.of("America/Los_Angeles")).toInstant();
+        Instant completed=Instant.parse(open.receipt().path("metadata").path("completedAt").asText());
+        assertEquals(reportEnd,Instant.parse(gsrc.path("observationAt").asText()));assertEquals(completed,Instant.parse(osrc.path("observationAt").asText()));
+        // Independent brute-force original-pair oracle, not the evaluator's projection.
+        var prefix=new ArrayList<List<Integer>>();int pairs=0;var pRows=page.receipt().path("rows");var oRows=open.receipt().path("pages");
+        for(var g:pRows){
+            if(!g.path("impressions").isIntegralNumber()||g.path("impressions").asLong()<=0||!g.path("position").isNumber()
+                ||g.path("position").decimalValue().compareTo(java.math.BigDecimal.valueOf(4))<0||g.path("position").decimalValue().compareTo(java.math.BigDecimal.valueOf(20))>0)continue;
+            int n=0,ord=0;JsonNode match=null;
+            for(int i=0;i<oRows.size();i++)if(g.path("urlSha256").equals(oRows.get(i).path("urlSha256"))){n++;ord=i+1;match=oRows.get(i);}
+            if(n!=1||!match.path("sameDomain").asBoolean()||!match.path("fetchClass").asText().equals("OK")||match.path("statusCode").asInt()!=200||!match.path("indexable").asBoolean())continue;
+            pairs++;if(prefix.size()<50)prefix.add(List.of(g.path("ordinal").asInt(),ord));
+        }
+        assertEquals(matched,pairs);assertEquals(prefix.size()*2,actual.size());
+        for(int i=0;i<prefix.size();i++){
+            int gi=prefix.get(i).get(0),oi=prefix.get(i).get(1);var g=actual.get(i*2);var o=actual.get(i*2+1);var row=pRows.get(gi-1);
+            fields(g,"evidenceId","source","importId","normalizedSha256","kind","ordinal","sourceTrust","gscF09PageRow");
+            fields(o,"evidenceId","source","importId","normalizedSha256","kind","ordinal","openSeoF09PageRow");
+            assertEquals(F09_PAGE,g.path("kind").asText());assertEquals(F09_OPEN,o.path("kind").asText());
+            assertEquals(AI_SOURCE,g.path("source").asText());assertEquals("OPENSEO",o.path("source").asText());
+            assertEquals("OWNER_UPLOADED_UNVERIFIED",g.path("sourceTrust").asText());assertEquals(gsrc.path("importId"),g.path("importId"));assertEquals(osrc.path("importId"),o.path("importId"));
+            assertEquals(gsrc.path("normalizedSha256"),g.path("normalizedSha256"));assertEquals(osrc.path("normalizedSha256"),o.path("normalizedSha256"));
+            assertEquals(gi,g.path("ordinal").asInt());assertEquals(oi,o.path("ordinal").asInt());
+            var gt=g.path("gscF09PageRow");var ot=o.path("openSeoF09PageRow");
+            fields(gt,"pageOrdinal","openSeoPageOrdinal","impressions","clicks","clicksZeroEncoded","position","startDate","endDate","reportEndAt");
+            fields(ot,"pageOrdinal","gscPageOrdinal","statusCode","fetchClass","sameDomain","providerReportedIndexable","auditCompletedAt");
+            assertEquals(gi,gt.path("pageOrdinal").asInt());assertEquals(oi,gt.path("openSeoPageOrdinal").asInt());
+            assertEquals(oi,ot.path("pageOrdinal").asInt());assertEquals(gi,ot.path("gscPageOrdinal").asInt());
+            assertEquals(row.path("impressions").asLong(),gt.path("impressions").asLong());assertEquals(row.path("clicks"),gt.path("clicks"));
+            assertEquals(strings(row.path("zeroEncoded")).contains("CLICKS"),gt.path("clicksZeroEncoded").asBoolean());
+            assertEquals(0,row.path("position").decimalValue().compareTo(gt.path("position").decimalValue()));
+            assertEquals(declared.path("startDate"),gt.path("startDate"));assertEquals(declared.path("endDate"),gt.path("endDate"));
+            assertEquals(reportEnd,Instant.parse(gt.path("reportEndAt").asText()));assertEquals(completed,Instant.parse(ot.path("auditCompletedAt").asText()));
+            assertEquals(200,ot.path("statusCode").asInt());assertEquals("OK",ot.path("fetchClass").asText());assertTrue(ot.path("sameDomain").asBoolean());assertTrue(ot.path("providerReportedIndexable").asBoolean());
+            assertFalse(gt.toString().contains(row.path("urlSha256").asText()));assertFalse(ot.toString().contains(oRows.get(oi-1).path("urlSha256").asText()));
+            assertFalse(ot.toString().contains(oRows.get(oi-1).path("idSha256").asText()));assertFalse(gt.toString().contains("https://"));
+        }
+        UUID id=uuid(timed.run(),"runId");
+        assertEquals(2*Math.min(matched,50),scoped(ws,()->db.queryForObject("SELECT count(*)::int FROM s6_stored_evidence WHERE workspace_id=? AND project_id=? AND run_id=? AND kind IN (?,?)",Integer.class,ws,project,id,F09_PAGE,F09_OPEN)).intValue());
+        assertEquals(1,scoped(ws,()->db.queryForObject("SELECT count(*)::int FROM s6_stored_rule_result WHERE workspace_id=? AND project_id=? AND run_id=? AND rule_id='F-09' AND witness_groups IS NULL AND joint_witness_groups IS NULL AND browser_witness_groups IS NULL AND canonry_issue_witness_groups IS NULL AND serp_witness_groups IS NULL",Integer.class,ws,project,id)).intValue());
+    }
+    private void f09Timing(String name,AiPageOriginal page,F09NativeFixture.Original open,int corpusSelected,long corpusBytes,int refs,MeasuredFeatureRun t){
+        assertEquals(refs,t.evidence().path("total").asInt());
+        System.out.printf(Locale.ROOT,"F09 native fixture scenario=%s pageRows=%d rawCsvBytes=%d pageReceiptJsonbBytes=%d openRows=%d openCalls=%d openRawBytes=%d openReceiptJsonbBytes=%d pairs=%d corpusSelected=%d corpusJsonbBytes=%d physicalRefs=%d createPlanMs=%d getPlanMs=%d launchCommitMs=%d getRunMs=%d rulesMs=%d evidenceMs=%d%n",
+            name,page.receipt().path("returnedRows").asInt(),page.rawBytes(),page.receiptBytes(),open.receipt().path("pages").size(),open.calls(),open.rawBytes(),open.receiptBytes(),rule(t.rules(),F09).path("matchedEvidenceCount").asInt()/2,
+            corpusSelected,corpusBytes,refs,t.createMs(),t.getPlanMs(),t.launchMs(),t.getRunMs(),t.rulesMs(),t.evidenceMs());
+    }
+    @Test void denseF09Standalone100ReversePairsActualTwelveWireCallsAndSixSecuredOperations()throws Exception{
+        try(var c=context()){
+            MockMvc mvc=mvc(c);var page=f09Page(mvc,p,cfg,F09NativeFixture.denseCsv(false));
+            var open=f09Open(p,cfg,true,true,databaseObservation());var t=measuredF09(mvc,p,request(cfg,List.of(F09),aiChoice(page),openChoice(open)));
+            assertEquals(1000,page.receipt().path("rows").size());assertEquals(500,open.receipt().path("pages").size());assertEquals(12,open.calls());
+            assertF09Evidence(p,t,page,open,500);var ordered=f09Evidence(t,rule(t.rules(),F09));
+            for(int i=0;i<50;i++){assertEquals(i+1,ordered.get(i*2).path("ordinal").asInt());assertEquals(500-i,ordered.get(i*2+1).path("ordinal").asInt());}
+            f09Timing("standalone",page,open,0,0,100,t);
+            // Eligible 51st original pair is omitted, not a lawful compact leaf or persisted evidence.
+            var gsrc=oneSource(t.plan(),AI_SOURCE);var osrc=oneSource(t.plan(),"OPENSEO");
+            for(var leaf:List.of(Map.entry(F09_PAGE,51),Map.entry(F09_OPEN,450))){
+                var empty=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6al_pair_rows(?::jsonb,?::jsonb,?::timestamptz,?::timestamptz,?::timestamptz,30,?::text,?::int)::text",String.class,
+                    page.receipt().toString(),open.receipt().toString(),gsrc.path("importedAt").asText(),osrc.path("importedAt").asText(),t.plan().path("createdAt").asText(),leaf.getKey(),leaf.getValue())));
+                assertEquals(0,empty.path("matched").asInt());assertEquals(0,empty.path("rows").size());
+            }
+            var pending=plan(mvc,p,request(cfg,List.of(F09),aiChoice(page),openChoice(open)));UUID raw=UUID.randomUUID();
+            var denied=assertThrows(org.springframework.dao.DataAccessException.class,()->scoped(ws,()->{
+                db.update("INSERT INTO s6_stored_run(workspace_id,project_id,id,plan_id,created_by,plan_hash,idem_key,request_sha256,finished_at) VALUES(?,?,?,?,?,?,?,?,clock_timestamp())",
+                    ws,p,raw,uuid(pending,"planId"),OWNER,pending.path("planHash").asText(),key(),"0".repeat(64));
+                db.update("INSERT INTO s6_stored_evidence(workspace_id,project_id,run_id,id,source,import_id,normalized_sha256,kind,ordinal) VALUES(?,?,?,?,?,?,?,?,?)",
+                    ws,p,raw,UUID.randomUUID(),AI_SOURCE,page.id(),page.receipt().path("normalizedSha256").asText(),F09_PAGE,51);return true;
+            }));
+            assertEquals("P0001",assertInstanceOf(SQLException.class,denied.getMostSpecificCause()).getSQLState());
+            assertEquals(0,scoped(ws,()->db.queryForObject("SELECT count(*)::int FROM s6_stored_run WHERE project_id=? AND id=?",Integer.class,p,raw)));
+
+        }
+    }
+    @Test void denseF09WithLegacy164PhysicalRefsAndSixSecuredOperations()throws Exception{
+        try(var c=context()){
+            MockMvc mvc=mvc(c);var page=f09Page(mvc,p,cfg,F09NativeFixture.denseCsv(true));var open=f09Open(p,cfg,true,true,databaseObservation());
+            var t=measuredF09(mvc,p,request(cfg,List.of(F09,"M-X7","A-16","M-33"),aiChoice(page),openChoice(open)));
+            assertF09Evidence(p,t,page,open,500);
+            var m=rule(t.rules(),"M-X7");assertEquals("PARTIAL",m.path("verdict").asText());assertEquals(60,m.path("matchedEvidenceCount").asInt());
+            var h=rule(t.rules(),"M-33");assertEquals("FAIL",h.path("verdict").asText());assertEquals(2,h.path("matchedEvidenceCount").asInt());
+            var a=rule(t.rules(),"A-16");assertEquals("PARTIAL",a.path("verdict").asText());assertEquals(2,a.path("evidenceIds").size());
+            assertEquals(Set.of("PAGE","ISSUE"),new HashSet<>(f09Evidence(t,h).stream().map(e->e.path("kind").asText()).toList()));
+            assertEquals(Set.of("SUMMARY","CRAWL"),new HashSet<>(f09Evidence(t,a).stream().map(e->e.path("kind").asText()).toList()));
+            assertTrue(f09Evidence(t,m).stream().allMatch(e->"PAGE".equals(e.path("kind").asText())&&AI_SOURCE.equals(e.path("source").asText())));
+            assertTrue(f09Evidence(t,h).stream().anyMatch(e->"PAGE".equals(e.path("kind").asText())&&e.path("ordinal").asInt()==500));
+            var union=new HashSet<String>();for(var row:List.of(m,h,a,rule(t.rules(),F09)))for(String id:strings(row.path("evidenceIds")))assertTrue(union.add(id));
+            assertEquals(164,union.size());f09Timing("legacy",page,open,0,0,164,t);
+        }
+    }
+    @Test void denseF09V034ProjectionWithV075SharedMember416PhysicalRefsSixSecuredOperations()throws Exception{
+        try(var c=context()){
+            MockMvc mvc=mvc(c);Instant obs=databaseObservation();List<Selection> selected=new ArrayList<>();
+            var feature=featureOriginal(mvc,p,cfg,"joint","v077-shared-feature",obs);selected.add(feature.selection());
+            for(int i=0;i<9;i++)selected.add(hostOriginal(mvc,p,cfg,"joint","v077-dense-"+i,9,obs));
+            long bytes=selectedFeatureBytes(p,cfg,selected);
+            assertTrue(bytes>=(SerpCorpusReceipt.MAX_SOURCE_BYTES*95L+99)/100&&bytes<=SerpCorpusReceipt.MAX_SOURCE_BYTES);
+            var saved=corpus(mvc,p,cfg,selected);assertEquals(10,saved.path("receipt").path("eligibleDepth10Count").asInt());
+            var page=f09Page(mvc,p,cfg,F09NativeFixture.denseCsv(false));var open=f09Open(p,cfg,true,true,obs);
+            var query=queryDense(mvc,p,cfg);Choice q=new Choice("GSC_QUERY_CSV",uuid(query,"importId"));
+            var t=measuredF09(mvc,p,request(cfg,List.of(F09,"S-06","N-01","N-03","N-04","N-14","N-15"),aiChoice(page),openChoice(open),q,choice(saved),featureChoice(feature)));
+            assertEquals(5,t.plan().path("sources").size());assertEquals(6,t.run().path("verdictCounts").path("PARTIAL").asInt());assertEquals(1,t.run().path("verdictCounts").path("NO_DATA").asInt());
+            assertF09Evidence(p,t,page,open,500);assertAiRule(t.rules(),"GSC_AI_PAGE_SCOPE_INCOMPATIBLE",0);
+            var n=rule(t.rules(),"N-01");assertEquals("PARTIAL",n.path("verdict").asText());assertEquals(100,n.path("matchedEvidenceCount").asInt());assertEquals(100,n.path("evidenceIds").size());
+            var source=assertCorpusSnapshot(t.plan(),saved,10,10,10,F09_REV,"N-14");
+            var h=assertHostRule(t.rules(),HOST_POS,71);var pair=assertRule(t.rules(),POS,45);var ranks=assertRankRule(t.rules(),RANK_POS,10);
+            assertHosts(t.evidence(),h,source,saved);assertPairs(t.evidence(),pair,source,saved,true);assertMemberRanks(t.evidence(),ranks,source,saved);
+            assertPhysicalKind(p,t.run(),h,71,HOST_KIND,"N-14");assertPhysical(p,t.run(),pair,45);assertPhysicalKind(p,t.run(),ranks,10,RANK_KIND,"N-15");
+            var f=assertFeatureRule(t.rules(),FEATURE_POS,90);assertFeatureEvidence(p,t.run(),t.evidence(),f,oneSource(t.plan(),FEATURE_SOURCE),feature,90,45,45);
+            var union=new HashSet<String>();for(var row:List.of(h,pair,ranks,f,n,rule(t.rules(),F09)))for(String id:strings(row.path("evidenceIds")))assertTrue(union.add(id));
+            assertEquals(416,union.size());assertEquals(union,new HashSet<>(java.util.stream.StreamSupport.stream(t.evidence().path("items").spliterator(),false).map(x->x.path("evidenceId").asText()).toList()));
+            assertEquals(10,count(ws,"s3o_serp_advanced_import"));assertEquals(1,count(ws,"s3x_serp_corpus_import"));assertEquals(1,count(ws,"s3_gsc_page_import"));assertEquals(1,count(ws,"s3_openseo_import"));
+            f09Timing("shared-v075-query",page,open,10,bytes,416,t);assertFeatureRollingQuota(mvc,obs);
+        }
+    }
+    @Test void f09SparseActualDuplicateNoDataProjectionAndRedactedCorruptOriginal()throws Exception{
+        try(var c=context()){
+            MockMvc mvc=mvc(c);var end=LocalDate.now(ZoneId.of("America/Los_Angeles")).minusDays(2);
+            var page=f09Page(mvc,p,cfg,F09NativeFixture.SMALL);var open=f09Open(p,cfg,false,true,databaseObservation());
+            var t=measuredF09(mvc,p,request(cfg,List.of(F09),aiChoice(page),openChoice(open)));
+            assertF09Evidence(p,t,page,open,2);
+            assertEquals(List.of(1,2,4,1),f09Evidence(t,rule(t.rules(),F09)).stream().map(x->x.path("ordinal").asInt()).toList());
+            var query=queryDense(mvc,p,cfg);Choice q=new Choice("GSC_QUERY_CSV",uuid(query,"importId"));
+            for(var choices:List.of(List.of(q),List.of(q,aiChoice(page)),List.of(q,openChoice(open)))){
+                var absent=measuredF09(mvc,p,request(cfg,List.of(F09,"N-01"),choices.toArray(Choice[]::new)));
+                var missing=new ArrayList<String>();if(!choices.contains(aiChoice(page)))missing.add("OWNER_SELECTED_GSC_PAGE_REPORT");if(!choices.contains(openChoice(open)))missing.add("OWNER_SELECTED_OPENSEO_AUDIT");
+                assertF09Rule(absent.rules(),"OWNER_SELECTED_F09_SOURCES_REQUIRED",0,missing.toArray(String[]::new));assertEquals(100,absent.evidence().path("total").asInt());
+            }
+            for(String scenario:List.of("scope","not-final","current","stale","no-pair")){
+                boolean scope=scenario.equals("scope"),current=scenario.equals("current"),stale=scenario.equals("stale");
+                String raw=scope?"URL,Clicks,Impressions,CTR\nhttps://example.com/f09/one,0,1,0%\n"
+                    :scenario.equals("no-pair")?F09NativeFixture.HEAD+"https://example.com/f09/unmatched,1,1,100%,4\n":F09NativeFixture.SMALL;
+                var source=aiPageImport(mvc,p,cfg,raw,scope?"GENERATIVE_AI":"OVERALL","WEB",!scenario.equals("not-final"),current?LocalDate.now(ZoneId.of("America/Los_Angeles")):stale?end.minusDays(31):end);
+                var no=measuredF09(mvc,p,request(cfg,List.of(F09),aiChoice(source),openChoice(open)));
+                String reason=switch(scenario){case "scope"->"F09_GSC_SCOPE_INCOMPATIBLE";case "not-final","current"->"F09_GSC_PERIOD_NOT_DECLARED_COMPLETE";case "stale"->"F09_FRESH_SOURCES_REQUIRED";default->"NO_RETAINED_F09_PAGE_PAIR";};
+                String missing=switch(scenario){case "scope"->"GSC_WEB_OVERALL_PAGE_SCOPE";case "not-final","current"->"COMPLETE_OWNER_DECLARED_GSC_PERIOD";case "stale"->"FRESH_GSC_PAGE_REPORT";default->"RETAINED_F09_PAGE_PAIRS";};
+                assertF09Rule(no.rules(),reason,0,missing);assertEquals(0,no.evidence().path("total").asInt());
+            }
+            String plans=path(p,"stored-import-plans"),runs=path(p,"stored-import-runs");
+            for(var bad:List.of(request(cfg,List.of(F09),aiChoice(page)),request(cfg,List.of(F09),openChoice(open)),request(cfg,List.of(F09),aiChoice(page),openChoice(open),q),request(cfg,List.of(F09),aiChoice(page),new Choice("OPENSEO",page.id()))))
+                error(writeStored(mvc,plans,ws,OWNER,bad,null,true),400,null);
+            error(writeStored(mvc,plans,ws,VIEWER,request(cfg,List.of(F09),aiChoice(page),openChoice(open)),null,true),403,null);
+            int planCount=count(ws,"s6_stored_plan"),runCount=count(ws,"s6_stored_run"),evidenceCount=count(ws,"s6_stored_evidence");
+            var full=request(cfg,List.of(F09,"N-01"),q,aiChoice(page),openChoice(open));
+            for(var missing:List.of(request(cfg,List.of(F09,"N-01"),q,aiChoice(page),new Choice("OPENSEO",UUID.randomUUID())),
+                    request(cfg,List.of(F09,"N-01"),q,new Choice(AI_SOURCE,UUID.randomUUID()),openChoice(open))))
+                error(writeStored(mvc,plans,ws,OWNER,missing,null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            error(writeStored(mvc,plans,ws2,OWNER,request(cfg,List.of(F09),aiChoice(page),openChoice(open)),null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            assertEquals(planCount,count(ws,"s6_stored_plan"));assertEquals(runCount,count(ws,"s6_stored_run"));assertEquals(evidenceCount,count(ws,"s6_stored_evidence"));
+            var mixed=measuredF09(mvc,p,full);var pending=plan(mvc,p,full);String detail=runPath(p,mixed.run());
+            // Reseal the normalized digest of a claimed native result while corrupting the exact original response evidence.
+            var changed=(ObjectNode)open.receipt().deepCopy();((ObjectNode)changed.path("sources").get(0)).put("rawResponseSha256","0".repeat(64));
+            int before=count(ws,"s6_stored_plan"),beforeRuns=count(ws,"s6_stored_run"),beforeEvidence=count(ws,"s6_stored_evidence");
+            replaceDisposableF09Open(p,open.id(),changed.toString(),null);
+            try{
+                error(writeStored(mvc,plans,ws,OWNER,full,null,true),500,"INVALID_STORED_SOURCE");
+                for(String url:List.of(planPath(p,mixed.plan()),detail,detail+"/rules",detail+"/evidence"))error(getStored(mvc,url,ws,VIEWER),500,"INVALID_STORED_SOURCE");
+                error(writeStored(mvc,runs,ws,OWNER,launch(pending),key(),true),500,"INVALID_STORED_SOURCE");
+                assertEquals(before,count(ws,"s6_stored_plan"));assertEquals(beforeRuns,count(ws,"s6_stored_run"));assertEquals(beforeEvidence,count(ws,"s6_stored_evidence"));
+            }finally{replaceDisposableF09Open(p,open.id(),open.receipt().toString(),open.digest());}
+            assertEquals(mixed.run(),success(getStored(mvc,detail,ws,VIEWER),200));assertEquals(mixed.evidence(),success(getStored(mvc,detail+"/evidence",ws,VIEWER),200));
+            // PAGE is explicit but projected away from old N01 and F09 has no OPENSEO counterpart.
+            var absentBody=request(cfg,List.of(F09,"N-01"),q,aiChoice(page));
+            var absent=measuredF09(mvc,p,absentBody);assertF09Rule(absent.rules(),"OWNER_SELECTED_F09_SOURCES_REQUIRED",0,"OWNER_SELECTED_OPENSEO_AUDIT");
+            var changedPage=(ObjectNode)page.receipt().deepCopy();((ObjectNode)changedPage.path("rows").get(0)).put("impressions",2);
+            replaceDisposableAiPage(p,page.id(),changedPage.toString());
+            try{
+                error(writeStored(mvc,plans,ws,OWNER,absentBody,null,true),500,"INVALID_STORED_SOURCE");
+                error(getStored(mvc,runPath(p,absent.run()),ws,VIEWER),500,"INVALID_STORED_SOURCE");
+                error(getStored(mvc,detail+"/evidence",ws,VIEWER),500,"INVALID_STORED_SOURCE");
+            }finally{replaceDisposableAiPage(p,page.id(),page.receipt().toString());}
+            assertEquals(absent.evidence(),success(getStored(mvc,runPath(p,absent.run())+"/evidence",ws,VIEWER),200));
+            rotate(p);UUID current=scoped(ws,()->db.queryForObject("SELECT current_config_id FROM s1_project WHERE workspace_id=? AND id=?",UUID.class,ws,p));
+            error(writeStored(mvc,plans,ws,OWNER,request(current,List.of(F09),aiChoice(page),openChoice(open)),null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            assertEquals(mixed.evidence(),success(getStored(mvc,detail+"/evidence",ws,VIEWER),200));
+        }
+    }
+    private void replaceDisposableF09Open(UUID project,UUID id,String replacement,String digest)throws SQLException{
+        try(Connection conn=migrator.getConnection()){
+            conn.setAutoCommit(false);
+            try(Statement st=conn.createStatement()){
+                st.execute("SET LOCAL ROLE adops_owner");
+                try(PreparedStatement scope=conn.prepareStatement("SELECT set_config('adops.workspace_id',?,true)")){scope.setString(1,ws.toString());scope.execute();}
+                st.execute("ALTER TABLE s3_openseo_result DISABLE TRIGGER USER");
+                try(PreparedStatement change=conn.prepareStatement("""
+                    UPDATE s3_openseo_result SET receipt=?::jsonb,normalized_sha256=coalesce(?,encode(sha256(convert_to(jsonb_build_object('bindingSha256',binding_sha256,'receipt',?::jsonb,'authorizesMetricPass',false)::text,'UTF8')),'hex'))
+                    WHERE workspace_id=? AND project_id=? AND import_id=?
+                    """)){
+                    change.setString(1,replacement);change.setString(2,digest);change.setString(3,replacement);change.setObject(4,ws);change.setObject(5,project);change.setObject(6,id);assertEquals(1,change.executeUpdate());
+                }
+                st.execute("ALTER TABLE s3_openseo_result ENABLE TRIGGER USER");conn.commit();
+            }catch(RuntimeException|SQLException|Error e){conn.rollback();throw e;}
+        }
+    }
+
     // Disposable native PAGE original only. Restore in finally; trigger enabled before commit.
     private void replaceDisposableAiPage(UUID p,UUID id,String replacement)throws SQLException{
         try(Connection conn=migrator.getConnection()){

@@ -34,7 +34,8 @@ describe('V075 top-level retained SERP feature observation, not intent or curren
   expect(()=>validateSnapshot(f.run,f.plan,[f.rule],[e,changed])).toThrow();
   expect(()=>validateSnapshot(f.run,f.plan,[{...f.rule,evidenceIds:[e.evidenceId],matchedEvidenceCount:1}],[e])).toThrow();
   expect(()=>validateSnapshot(f.run,f.plan,[f.rule],[...f.evidence,{...e,evidenceId:uid(99)}])).toThrow();
-  expect(()=>validateFeaturePartition(f.source,[block,block])).toThrow();expect(()=>parsePlan({...f.plan,evaluatorRevision:'stored-import-evaluator-v35'},fp,known)).toThrow();
+  expect(()=>validateFeaturePartition(f.source,[block,block])).toThrow();expect(()=>parsePlan({...f.plan,evaluatorRevision:'stored-import-evaluator-v35'},fp,known)).toThrow();;
+  expect(()=>parsePlan({...f.plan,evaluatorRevision:'stored-import-evaluator-v36'},fp,known)).toThrow();
  });
  it('exact residual admission oracle over all 512 old rule subsets and 16 source selections',()=>{
   const oldRules=[...families,...corpusRules,'N-01','M-01'],allSources=[selection,corpusSelection,gsc,elmo];
@@ -67,7 +68,14 @@ describe('V075 top-level retained SERP feature observation, not intent or curren
    const plan:StoredPlan={...f.plan,ruleIds:['N-03','N-04','N-14','N-15'],supportedRuleIds:['N-03','N-04','N-14','N-15'],sources:[source,f.source]},rules=[ruleOf('N-03',overlapPositive,overlapMissingFor(overlapPositive),pairs),f.rule,ruleOf('N-14',hostPositive,hostMissingFor(hostPositive),hosts),ruleOf('N-15',rankPositive,rankMissingFor(rankPositive),ranks)],evidence=[...pairs,...f.evidence,...hosts,...ranks];
    expect(validateSnapshot(featureRun(plan,rules),plan,rules,evidence).evidence).toHaveLength(total);
    if(n===10){const {page,row:aiRow,rule:aiRule}=await import('./storedGscAiPage.testFixtures'),ai=Array.from({length:100},(_,i)=>aiRow(i+1)),oldRules=[...rules,aiRule('RETAINED_OWNER_DECLARED_GSC_AI_PAGE_ROWS',1000,ai)],mixed:StoredPlan={...plan,evaluatorRevision:'stored-import-evaluator-v34',ruleIds:[...plan.ruleIds,'S-06'],supportedRuleIds:[...plan.supportedRuleIds,'S-06'],sources:[...plan.sources,page]};
-    expect(validateSnapshot(featureRun(mixed,oldRules),mixed,oldRules,[...evidence,...ai]).evidence).toHaveLength(316)
+    expect(validateSnapshot(featureRun(mixed,oldRules),mixed,oldRules,[...evidence,...ai]).evidence).toHaveLength(316);
+    const f09=await import('./storedF09.testFixtures'),{f09Positive}=await import('./storedF09'),{aiPageScope,aiPageMissingFor}=await import('./storedGscAiPage'),{queryCollectionPositive,queryCollectionMissingFor}=await import('./storedImport');
+    const newRefs=Array.from({length:50},(_,i)=>f09.pair(i+1,500-i)).flat();
+    const querySource:import('./storedImport').QuerySourceSnapshot={...f09.page,source:'GSC_QUERY_CSV',importId:uid(9001),normalizerRevision:'gsc-query-csv-v1',normalizedSha256:'b'.repeat(64),startDate:'2026-09-24',scope:'OVERALL',propertyKind:'DOMAIN',country:'USA',device:'DESKTOP',attribution:'PROPERTY_LEVEL_ONLY'};
+    const qrefs:StoredEvidence[]=Array.from({length:100},(_,i)=>({evidenceId:uid(10000+i),source:'GSC_QUERY_CSV',importId:querySource.importId,normalizedSha256:querySource.normalizedSha256,kind:'QUERY',ordinal:i+1,sourceTrust:'OWNER_UPLOADED_UNVERIFIED',analyticsRow:{ordinal:i+1,querySha256:(i+1).toString(16).padStart(64,'0'),clicks:null,impressions:1,ctr:null,position:null,n07Candidate:false,zeroEncoded:[]}}));
+    const s06:StoredRule={...aiRule(aiPageScope),missingSources:aiPageMissingFor(aiPageScope)},qrule=ruleOf('N-01',queryCollectionPositive,queryCollectionMissingFor(queryCollectionPositive),qrefs),allRules=[...rules,s06,qrule,f09.rule(f09Positive,500,newRefs)],f09Plan:StoredPlan={...mixed,evaluatorRevision:'stored-import-evaluator-v35',sources:[...plan.sources,f09.page,f09.open,querySource],ruleIds:allRules.map(r=>r.ruleId),supportedRuleIds:allRules.map(r=>r.ruleId)},allEvidence=[...evidence,...qrefs,...newRefs];
+    expect(validateSnapshot(featureRun(f09Plan,allRules),f09Plan,allRules,allEvidence).evidence).toHaveLength(416)
+
    }
    if(k===100)expect(validateSnapshot(f.run,f.plan,[f.rule],f.evidence).evidence).toHaveLength(100);
   }
