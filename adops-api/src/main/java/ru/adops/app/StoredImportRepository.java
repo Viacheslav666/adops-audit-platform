@@ -318,14 +318,23 @@ class StoredImportRepository {
                     Ga4AiReferralStoredEvaluator.SOURCE.equals(ref.source())!=Ga4AiReferralStoredEvaluator.KIND.equals(ref.kind())||
                     Ga4AiReferralStoredEvaluator.SOURCE.equals(ref.source())&&(!StoredImportEvaluator.ga4Revision(plan.evaluatorRevision(),plan.ruleIds(),plan.sources())||!Ga4AiReferralStoredEvaluator.SUPPORTED_RULE.equals(o.ruleId()))))throw problem(500,"INVALID_EVALUATOR_EVIDENCE");
                 var ids=new ArrayList<UUID>();
+                // V34 batches only this rule's new refs. Every INSERT still passes the row guard
+                // in the same creation transaction, before the rule result and independent readback.
+                List<Object[]> pending=StoredImportEvaluator.REVISION_V34.equals(plan.evaluatorRevision())?new ArrayList<>():null;
                 for(var ref:o.evidence()){
                     UUID eid=evidence.get(ref);
                     if(eid==null){
                         var src=boundSnapshot(plan,ref.source(),ref.importId(),"UNBOUND_EVALUATOR_EVIDENCE");
                         eid=UUID.randomUUID();
-                        db.update("INSERT INTO s6_stored_evidence(workspace_id,project_id,run_id,id,source,import_id,normalized_sha256,kind,ordinal) VALUES(?,?,?,?,?,?,?,?,?)",ws,p,id,eid,ref.source(),ref.importId(),src.normalizedSha256(),ref.kind(),ref.ordinal());evidence.put(ref,eid);
+                        if(pending==null)db.update("INSERT INTO s6_stored_evidence(workspace_id,project_id,run_id,id,source,import_id,normalized_sha256,kind,ordinal) VALUES(?,?,?,?,?,?,?,?,?)",ws,p,id,eid,ref.source(),ref.importId(),src.normalizedSha256(),ref.kind(),ref.ordinal());
+                        else pending.add(new Object[]{ws,p,id,eid,ref.source(),ref.importId(),src.normalizedSha256(),ref.kind(),ref.ordinal()});
+                        evidence.put(ref,eid);
                     }
                     ids.add(eid);
+                }
+                if(pending!=null&&!pending.isEmpty()){
+                    int[] counts=db.batchUpdate("INSERT INTO s6_stored_evidence(workspace_id,project_id,run_id,id,source,import_id,normalized_sha256,kind,ordinal) VALUES(?,?,?,?,?,?,?,?,?)",pending);
+                    if(counts.length!=pending.size()||Arrays.stream(counts).anyMatch(count->count!=1&&count!=Statement.SUCCESS_NO_INFO))throw problem(500,"INVALID_EVALUATOR_EVIDENCE");
                 }
                 if((!extended||!StoredImportEvaluator.browserRuleForPlan(plan.evaluatorRevision(),plan.ruleIds(),o.ruleId()))&&o.browserOutcome()!=null||!StoredImportEvaluator.canonryRule(plan.evaluatorRevision(),o.ruleId())&&o.canonryOutcome()!=null||!StoredImportEvaluator.serpRule(plan.evaluatorRevision(),o.ruleId())&&o.serpOutcome()!=null||!StoredImportEvaluator.deliveryRule(plan.evaluatorRevision(),o.ruleId())&&o.deliveryOutcome()!=null||!StoredImportEvaluator.harRule(plan.evaluatorRevision(),o.ruleId())&&o.harOutcome()!=null||!StoredImportEvaluator.trafficRule(plan.evaluatorRevision(),o.ruleId())&&o.trafficOutcome()!=null||!StoredImportEvaluator.readinessRule(plan.evaluatorRevision(),o.ruleId())&&o.readinessOutcome()!=null||!StoredImportEvaluator.passagesRule(plan.evaluatorRevision(),o.ruleId())&&o.passagesOutcome()!=null||!StoredImportEvaluator.videoRule(plan.evaluatorRevision(),o.ruleId())&&o.videoOutcome()!=null||!StoredImportEvaluator.manifestRule(plan.evaluatorRevision(),o.ruleId())&&!StoredImportEvaluator.lastmodRule(plan.evaluatorRevision(),o.ruleId())&&!StoredImportEvaluator.freshnessRule(plan.evaluatorRevision(),o.ruleId())&&!StoredImportEvaluator.sameasRule(plan.evaluatorRevision(),o.ruleId())&&!StoredImportEvaluator.pricingRule(plan.evaluatorRevision(),o.ruleId())&&!StoredImportEvaluator.reachabilityRule(plan.evaluatorRevision(),o.ruleId())&&o.manifestOutcome()!=null||!StoredImportEvaluator.journeyRule(plan.evaluatorRevision(),o.ruleId())&&o.canonryAgentJourneyOutcome()!=null)throw problem(500,"INVALID_EVALUATOR_WITNESS");
                 boolean jointRule=StoredImportEvaluator.jointRevision(plan.evaluatorRevision(),plan.ruleIds(),plan.sources())&&GscJointStoredEvaluator.SUPPORTED.contains(o.ruleId());

@@ -1341,7 +1341,7 @@ BEGIN
 END $$;
 
 CREATE OR REPLACE FUNCTION s6_evidence_guard() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE p s6_stored_plan%ROWTYPE;DECLARE s jsonb;DECLARE payload jsonb;DECLARE arr jsonb;DECLARE joint_row jsonb;DECLARE audit_row jsonb;DECLARE audit_order int;DECLARE original_ordinal int;DECLARE v34_host_ordinal_allowed boolean;
+DECLARE p s6_stored_plan%ROWTYPE;DECLARE s jsonb;DECLARE payload jsonb;DECLARE arr jsonb;DECLARE joint_row jsonb;DECLARE audit_row jsonb;DECLARE audit_order int;DECLARE original_ordinal int;DECLARE v34_host_ordinal_allowed boolean;DECLARE v34_ordinal_allowed boolean;DECLARE v34_feature_count int;DECLARE v34_member jsonb;DECLARE v34_observed timestamptz;
 BEGIN
  p:=s6_child_plan(NEW.workspace_id,NEW.project_id,NEW.run_id);
  SELECT j INTO s FROM jsonb_array_elements(p.sources) j WHERE j->>'source'=NEW.source AND (j->>'importId')::uuid=NEW.import_id;
@@ -1356,7 +1356,31 @@ BEGIN
  IF NEW.kind='SERP_FEATURE_BLOCK' THEN
   IF p.evaluator_revision NOT IN ('stored-import-evaluator-v33','stored-import-evaluator-v34') OR NOT p.rule_ids ? 'N-04' OR NEW.source IS DISTINCT FROM 'SERP_ADVANCED_OWNER' OR NEW.ordinal IS NULL OR NEW.ordinal NOT BETWEEN 1 AND 500 OR NEW.normalized_sha256 IS DISTINCT FROM s->>'normalizedSha256' THEN RAISE EXCEPTION 'S6aj invalid feature block evidence';END IF;
   payload:=s6aj_bound_serp(p);
+  IF p.evaluator_revision='stored-import-evaluator-v34' THEN
+   -- Same-creation full original V045 proof preceded this actual bound receipt.
+   -- The physical leaf needs only exact original ordinal/type and eligibility,
+   -- not the complete feature projection. Full expected-set proof is unchanged.
+   BEGIN
+    IF payload IS NULL THEN v34_ordinal_allowed:=false;
+    ELSE
+     v34_observed:=s3o_serp_advanced_observed_time(payload,'observedAt');
+     IF v34_observed>p.created_at THEN RAISE EXCEPTION 'S6aj invalid observed time';END IF;
+     IF payload->>'spellState'<>'NONE_REPORTED' OR v34_observed<p.created_at-make_interval(secs=>least(p.max_age_days,30)*86400) THEN v34_ordinal_allowed:=false;
+     ELSE
+      SELECT count(*)::int,coalesce(bool_or(item->>'type' IN ('FEATURED_SNIPPET','PEOPLE_ALSO_ASK')),false)
+      INTO v34_feature_count,v34_ordinal_allowed
+      FROM jsonb_array_elements(payload->'items') AS feature_items(item) WHERE item->'itemOrdinal'=to_jsonb(NEW.ordinal);
+      IF v34_feature_count>1 THEN RAISE EXCEPTION 'S6aj duplicate original ordinal';END IF;
+      v34_ordinal_allowed:=v34_feature_count=1 AND v34_ordinal_allowed;
+     END IF;
+    END IF;
+   EXCEPTION WHEN lock_not_available OR query_canceled THEN RAISE;
+    WHEN OTHERS THEN RAISE EXCEPTION USING ERRCODE='XX000',MESSAGE='INVALID_STORED_SOURCE';
+   END;
+   IF payload IS NULL OR v34_ordinal_allowed IS NOT TRUE THEN RAISE EXCEPTION 'S6aj invalid original feature block ordinal or eligibility';END IF;
+  ELSE
   IF payload IS NULL OR jsonb_array_length(s6aj_feature_blocks(payload,p.created_at,p.max_age_days,NEW.ordinal))<>1 THEN RAISE EXCEPTION 'S6aj invalid original feature block ordinal or eligibility';END IF;
+  END IF;
   RETURN NEW;
  END IF;
  IF NEW.source='SERP_ADVANCED_CORPUS_OWNER' OR NEW.kind IN ('SERP_CORPUS_PAIR','SERP_CORPUS_HOST','SERP_CORPUS_MEMBER_RANKS') THEN
@@ -1365,7 +1389,25 @@ BEGIN
   IF NEW.kind='SERP_CORPUS_MEMBER_RANKS' THEN
    IF p.evaluator_revision NOT IN ('stored-import-evaluator-v32','stored-import-evaluator-v33','stored-import-evaluator-v34') OR NOT p.rule_ids ? 'N-15' OR NEW.source IS DISTINCT FROM 'SERP_ADVANCED_CORPUS_OWNER' OR NEW.ordinal IS NULL OR NEW.ordinal NOT BETWEEN 1 AND 10 THEN RAISE EXCEPTION 'S6ai invalid corpus member rank evidence';END IF;
    payload:=s6ag_bound_corpus(p);
+   IF p.evaluator_revision='stored-import-evaluator-v34' THEN
+    -- Exact original member ordinal, not a renumbered fresh-member roster.
+    -- The same-creation full corpus proof established all ten rows and hashes
+    -- for each eligible member; full expected-set member rank proof is unchanged.
+    BEGIN
+     v34_member:=payload->'members'->(NEW.ordinal-1);
+     IF v34_member IS NULL THEN v34_ordinal_allowed:=false;
+     ELSE
+      v34_observed:=s3o_serp_advanced_observed_time(v34_member,'observedAt');
+      IF v34_observed>p.created_at THEN RAISE EXCEPTION 'S6ai host chronology';END IF;
+      v34_ordinal_allowed:=v34_member->'eligibleDepth10'='true'::jsonb AND v34_observed>=p.created_at-make_interval(secs=>least(p.max_age_days,30)*86400);
+     END IF;
+    EXCEPTION WHEN lock_not_available OR query_canceled THEN RAISE;
+     WHEN OTHERS THEN RAISE EXCEPTION USING ERRCODE='XX000',MESSAGE='INVALID_STORED_SOURCE';
+    END;
+    IF payload IS NULL OR v34_ordinal_allowed IS NOT TRUE THEN RAISE EXCEPTION 'S6ai invalid corpus member rank ordinal or eligibility';END IF;
+   ELSE
    IF payload IS NULL OR jsonb_array_length(s6ai_member_ranks(payload,p.created_at,p.max_age_days,NEW.ordinal))<>1 THEN RAISE EXCEPTION 'S6ai invalid corpus member rank ordinal or eligibility';END IF;
+   END IF;
   ELSIF NEW.kind='SERP_CORPUS_HOST' THEN
    IF p.evaluator_revision NOT IN ('stored-import-evaluator-v31','stored-import-evaluator-v32','stored-import-evaluator-v33','stored-import-evaluator-v34') OR NOT p.rule_ids ? 'N-14' OR NEW.source IS DISTINCT FROM 'SERP_ADVANCED_CORPUS_OWNER' OR NEW.ordinal IS NULL OR NEW.ordinal NOT BETWEEN 1 AND 100 THEN RAISE EXCEPTION 'S6ah invalid corpus host evidence';END IF;
    payload:=s6ag_bound_corpus(p);
@@ -1401,7 +1443,37 @@ BEGIN
    IF p.evaluator_revision NOT IN ('stored-import-evaluator-v30','stored-import-evaluator-v31','stored-import-evaluator-v32','stored-import-evaluator-v33','stored-import-evaluator-v34') OR NOT p.rule_ids ? 'N-03' OR NEW.source IS DISTINCT FROM 'SERP_ADVANCED_CORPUS_OWNER' OR NEW.kind IS DISTINCT FROM 'SERP_CORPUS_PAIR' OR NEW.ordinal IS NULL OR NEW.ordinal NOT BETWEEN 1 AND 45 THEN RAISE EXCEPTION 'S6ag invalid corpus evidence';END IF;
    payload:=s6ag_bound_corpus(p);
    IF payload IS NULL OR NEW.ordinal>((payload->>'coreCount')::int*((payload->>'coreCount')::int-1))/2 THEN RAISE EXCEPTION 'S6ag invalid corpus pair ordinal or eligibility';END IF;
+   IF p.evaluator_revision='stored-import-evaluator-v34' THEN
+    -- The existing exact ordinal formula enumerates the original complete roster.
+    -- Both members must be eligible and fresh, and share >=3 DISTINCT exact URL
+    -- hashes. The physical leaf checks existence only; full pair witness groups
+    -- remain independently derived by the original helper at every full boundary.
+    BEGIN
+     WITH pair_indexes AS (
+      SELECT li,ri
+      FROM generate_series(1,(payload->>'coreCount')::int-1) AS left_indexes(li)
+      CROSS JOIN LATERAL generate_series(li+1,(payload->>'coreCount')::int) AS right_indexes(ri)
+      WHERE ((li-1)*(2*(payload->>'coreCount')::int-li))/2+(ri-li)=NEW.ordinal
+     ), pair_members AS MATERIALIZED (
+      SELECT payload->'members'->(li-1) AS left_member,payload->'members'->(ri-1) AS right_member FROM pair_indexes
+     )
+     SELECT EXISTS(SELECT 1 FROM pair_members pm
+      WHERE pm.left_member->'eligibleDepth10'='true'::jsonb AND pm.right_member->'eligibleDepth10'='true'::jsonb
+       AND s3o_serp_advanced_observed_time(pm.left_member,'observedAt') BETWEEN p.created_at-make_interval(secs=>least(p.max_age_days,30)*86400) AND p.created_at
+       AND s3o_serp_advanced_observed_time(pm.right_member,'observedAt') BETWEEN p.created_at-make_interval(secs=>least(p.max_age_days,30)*86400) AND p.created_at
+       AND (SELECT count(*) FROM (
+        SELECT (row_value#>>'{url,urlSha256}') COLLATE "C" FROM jsonb_array_elements(pm.left_member->'rows') AS left_rows(row_value)
+        INTERSECT
+        SELECT (row_value#>>'{url,urlSha256}') COLLATE "C" FROM jsonb_array_elements(pm.right_member->'rows') AS right_rows(row_value)
+       ) common_urls)>=3
+     ) INTO v34_ordinal_allowed;
+    EXCEPTION WHEN lock_not_available OR query_canceled THEN RAISE;
+     WHEN OTHERS THEN RAISE EXCEPTION USING ERRCODE='XX000',MESSAGE='INVALID_STORED_SOURCE';
+    END;
+    IF v34_ordinal_allowed IS NOT TRUE THEN RAISE EXCEPTION 'S6ag invalid corpus pair ordinal or eligibility';END IF;
+   ELSE
    IF s6ag_pair(payload,p.created_at,p.max_age_days,NEW.ordinal) IS NULL THEN RAISE EXCEPTION 'S6ag invalid corpus pair ordinal or eligibility';END IF;
+   END IF;
   END IF;
   RETURN NEW;
  END IF;
