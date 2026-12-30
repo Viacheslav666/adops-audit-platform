@@ -82,8 +82,23 @@ class SerpFeatureBlockStoredEvaluatorTest {
         var mixed=new StoredImportEvaluator().evaluate(mixedPlan,List.of(data(old)));assertEquals(result, mixed.getFirst());
         var legacyPlan=plan(old,requested.subList(1,requested.size()),StoredImportEvaluator.REVISION_V15);
         assertEquals(new StoredImportEvaluator().evaluate(legacyPlan,List.of(data(old))),mixed.subList(1,mixed.size()));
-        var historic=plan(old,requested,StoredImportEvaluator.REVISION_V15);
-        var historical=new StoredImportEvaluator().evaluate(historic,List.of(data(old)));
+        // V15 did not support N-04; its nonempty legacy residual requires a selected
+        // legacy source even though that archived rule itself stays unsupported.
+        assertThrows(IllegalArgumentException.class,()->plan(old,requested,StoredImportEvaluator.REVISION_V15));
+        UUID legacyId=new UUID(0,6);
+        var legacySource=new StoredImportRepository.SourceSnapshot("ELMO",legacyId,CONFIG,"v0.8.2","elmo-run-v2-relative-sha",A,B,
+            old.context().planAt().minusSeconds(1),old.context().planAt().minusSeconds(60),"ELMO_RUN","FRESH");
+        var legacyReceipt=J.createObjectNode().put("projectId",PROJECT.toString()).put("runId",legacyId.toString())
+            .put("sourceVersion","v0.8.2").put("revision","elmo-run-v2-relative-sha");
+        legacyReceipt.putObject("observation");
+        var legacyData=new StoredImportRepository.SourceData(legacySource,legacyReceipt,WS);
+        var historicalSources=List.of(legacySource,StoredImportRepository.serpAdvancedSnapshot(old.snapshot()));
+        var admitted=StoredImportEvaluator.serpPlanSupported(StoredImportEvaluator.REVISION_V15,requested,historicalSources);
+        var historic=new StoredImportRepository.Plan(UUID.randomUUID(),PROJECT,CONFIG,SerpAdvancedReportParser.CATALOG,A,
+            old.context().planAt(),old.context().planAt().plusSeconds(900),requested,historicalSources,old.context().maxAgeDays(),List.of(),
+            requested.stream().filter(admitted::contains).toList(),requested.stream().filter(x->!admitted.contains(x)).toList(),StoredImportEvaluator.REVISION_V15);
+        assertEquals(requested.subList(1,requested.size()),historic.supportedRuleIds());assertEquals(List.of("N-04"),historic.unsupportedRuleIds());
+        var historical=new StoredImportEvaluator().evaluate(historic,List.of(legacyData,data(old)));
         assertEquals("SKIPPED",historical.getFirst().status());assertEquals(List.of("RULE_UNSUPPORTED"),historical.getFirst().reasonCodes());
         assertEquals(mixed.subList(1,mixed.size()),historical.subList(1,historical.size()));
         assertFalse(StoredImportRepository.SUPPORTED_V32.contains("N-04"));assertTrue(StoredImportRepository.SUPPORTED_V33.contains("N-04"));

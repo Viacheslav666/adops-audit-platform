@@ -271,9 +271,15 @@ final class StagingV075Fixture {
         var absent=plan(repo,f,List.of("N-04","N-01"),List.of(new StoredImportRepository.SourceSelection("GSC_QUERY_CSV",gsc)));
         var absentRun=run(repo,f,absent);var absentRule=repo.rules(ws1,f.project(),principal,absentRun.runId()).stream().filter(x->"N-04".equals(x.ruleId())).findFirst().orElseThrow();
         assertEquals("NO_DATA",absentRule.verdict());assertEquals(List.of("OWNER_SELECTED_SERP_REPORT_REQUIRED"),absentRule.reasonCodes());assertTrue(absentRule.evidenceIds().isEmpty());
+        // A stored plan can be consumed only once; use a distinct otherwise identical lawful plan
+        // so the attempted raw run reaches the evidence binding guard rather than the run uniqueness key.
+        var unboundPlan=plan(repo,f,List.of("N-04","N-01"),List.of(new StoredImportRepository.SourceSelection("GSC_QUERY_CSV",gsc)));
+        assertNotEquals(absent.planId(),unboundPlan.planId());
+        assertEquals(absent.sources(),unboundPlan.sources());
+        assertEquals(0,in(ws1,()->runtime.queryForObject("SELECT count(*)::int FROM s6_stored_run WHERE project_id=? AND plan_id=?",Integer.class,f.project(),unboundPlan.planId())));
         UUID rawAbsent=UUID.randomUUID();String actualDigest=V071_JSON.readTree(f.receipt()).path("normalizedSha256").asText();
         var unbound=assertThrows(DataAccessException.class,()->in(ws1,()->{
-            v070RawStart(absent,f.project(),rawAbsent);
+            v070RawStart(unboundPlan,f.project(),rawAbsent);
             runtime.update("INSERT INTO s6_stored_evidence(workspace_id,project_id,run_id,id,source,import_id,normalized_sha256,kind,ordinal) VALUES(?,?,?,gen_random_uuid(),?,?,?,'SERP_FEATURE_BLOCK',2)",ws1,f.project(),rawAbsent,SOURCE,f.imported(),actualDigest);return true;
         }));assertEquals("P0001",state(unbound));rollback(f,rawAbsent);
         var oldOnly=repo.createPlan(ws1,f.project(),principal,f.config(),"2026-12-23-v1",List.of("N-44"),selected(f),30,List.of());
