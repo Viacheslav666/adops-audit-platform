@@ -267,7 +267,8 @@ with sync_playwright() as pw:
         assert read(run_path)==before_runs and len(ui_posts)==4
         for nr,reason_text in ((st_run,"Выбранный исторический обход вне срока свежести."),(ab_run,"Выберите сохранённый импорт CrawlSEO.")):
             stored.get_by_role("button",name=re.compile(re.escape(nr["runId"])+"$")).click()
-            expect(result.get_by_text(reason_text,exact=True)).to_be_visible(timeout=20000)
+            rule_item=result.get_by_text("S-17 · S-17. Уведомления после обхода: webhook или почта · Нет данных",exact=True).locator("xpath=ancestor::li[1]")
+            expect(rule_item.get_by_text(f"Причины: {reason_text}.",exact=True)).to_be_visible(timeout=20000)
             expect(result.get_by_label(label,exact=True)).to_have_count(0)
         stored.get_by_role("button",name=re.compile(re.escape(rid)+"$")).click();visible(frozen,first,first_want)
         assert len(details)==detail_count
