@@ -1,0 +1,82 @@
+name: V080 candidate8 independent PostgreSQL oracle
+on:
+  push:
+    branches:
+      - 'diagnostic-v080-oracle8-*'
+permissions:
+  contents: read
+jobs:
+  sql-oracle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - run: docker info
+      - name: Run exact candidate8 oracle on isolated PostgreSQL 17.7 Alpine
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$(mktemp)"
+          cleanup() {
+            docker rm -f -v v080-oracle >/dev/null 2>&1 || true
+            rm -f "$log"
+          }
+          trap cleanup EXIT
+          docker run --name v080-oracle -d --platform linux/amd64 --network none \
+            -e POSTGRES_PASSWORD=fixture-only \
+            postgres:17.7-alpine@sha256:a6d31f853205ce20d399df4e33a0b4c715672f232f4ee7440499747e6e02c126 >/dev/null
+          ready=0
+          for i in {1..60}; do
+            if docker exec v080-oracle sh -c 'test "$(cat /proc/1/comm)" = postgres && pg_isready -U postgres -d postgres' >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != 1 ]]; then
+            echo "Isolated PostgreSQL oracle failed to become ready."
+            exit 1
+          fi
+          status=0
+          { python3 -B scripts/v080_candidate8_oracle.py | docker exec -i v080-oracle psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres; } >"$log" 2>&1 || status=$?
+          report_status=0
+          python3 - "$log" "$status" <<'PY' || report_status=$?
+          import re
+          import sys
+          from pathlib import Path
+          patterns = [
+              r"Candidate8 exact shape whitelist/fallback PASS \d+ cases, zero difference incl duplicate/null/nonstandard bounds",
+              r"Candidate8 actual AO/AN/AM ordered selectors PASS \d+ shapes, \d+ admitted, \d+ malformed, zero diff",
+              r"Candidate8 SERP exact source/digest/nested proof actual PG PASS \d+ native receipts, \d+ malformed validator and \d+ nested null/shape/order vectors",
+              r"Candidate8 SERP exact dense original \d+ bytes five full validators old ms \d+(?:\.\d+)?, new ms \d+(?:\.\d+)?",
+              r"Candidate8 F09 compact original vs Boolean vs full proof actual PG PASS \d+ leaves, \d+ admitted, \d+ omitted physical, missing sources rejected",
+              r"Candidate8 F09 100 bounded inner projection proofs old ms \d+(?:\.\d+)?, new ms \d+(?:\.\d+)?",
+          ]
+          raw = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+          status = int(sys.argv[2])
+          summaries = []
+          for line in raw.splitlines():
+              match = re.fullmatch(r"(?:psql:<stdin>:\d+:\s*)?NOTICE:\s*(Candidate8.*)", line)
+              if match:
+                  summaries.append(match.group(1).strip())
+          validated = 0
+          for pattern, summary in zip(patterns, summaries):
+              if not re.fullmatch(pattern, summary):
+                  break
+              print(summary)
+              validated += 1
+          print(f"Candidate8 oracle validated summaries={validated}/6 pipelineExit={status}")
+          if status != 0:
+              raise SystemExit("Candidate8 generator or PostgreSQL oracle failed; raw SQL output withheld.")
+          if validated != len(patterns) or len(summaries) != len(patterns):
+              raise SystemExit("Expected exactly six Candidate8 count/timing-only notices; raw output withheld.")
+          PY
+          if [[ "$status" != 0 ]]; then
+            exit "$status"
+          fi
+          exit "$report_status"
