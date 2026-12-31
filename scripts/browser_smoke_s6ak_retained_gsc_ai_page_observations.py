@@ -366,7 +366,7 @@ with sync_playwright() as pw:
         for endpoint in (page_commit+"/"+first["importId"],run_path+"/"+rid,run_path+"/"+rid+"/rules",run_path+"/"+rid+"/evidence"):
             foreign=page.request.get(base+endpoint,headers=wrong,max_redirects=0,timeout=20000);assert foreign.status in (403,404)
         assert not blocked and not leaks and len(ui_posts)==4 and len(page_details)==detail_count
-        assert read("/api/v1/catalog/versions/current/evaluation-paths/v2")["supportedEvaluationPathCount"]==109
+        assert read("/api/v1/catalog/versions/current/evaluation-paths/v2")["supportedEvaluationPathCount"]==110
         assert read("/api/v1/catalog/versions/current/evaluation-paths")["supportedEvaluationPathCount"]==62
         print("Browser S6ak actual local native PAGE/QUERY/V045/V071, explicit S06 and S06+N01 UI plans one launch each, sparse original ords 1,3,4,7 exact known/null/encoded values and PT/UTC, retained A16 and old SERP/corpus, all six outcomes, F5 no autolaunch/no implicit detail, exact replay/config, masked dashboard and mocked viewer PASS; no provider or target navigation.")
     finally:browser.close()

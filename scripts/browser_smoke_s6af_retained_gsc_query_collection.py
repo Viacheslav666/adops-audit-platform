@@ -319,6 +319,6 @@ with sync_playwright() as pw:
         stored.get_by_role("button",name=re.compile(re.escape(rid)+"$")).click()
         expect(detail.get_by_text("Строка №1",exact=False)).to_be_visible(timeout=20000)
         assert len(ui_post)==4 and not blocked and not leaks
-        assert read("/api/v1/catalog/versions/current/evaluation-paths/v2")["supportedEvaluationPathCount"]==109 and read("/api/v1/catalog/versions/current/evaluation-paths")["supportedEvaluationPathCount"]==62
+        assert read("/api/v1/catalog/versions/current/evaluation-paths/v2")["supportedEvaluationPathCount"]==110 and read("/api/v1/catalog/versions/current/evaluation-paths")["supportedEvaluationPathCount"]==62
         print("Browser S6af actual local V29 owner synthetic QUERY 90 complete days, 100-prefix/108 matched, legal unknown/stale/short/nonfinal/non-WEB, 28-day N07 disjoint, A16 SUMMARY, N26 residual, invalid metadata/extra source, frozen replay/rotation, 429 isolated project, masked UI8, mocked viewer UI; no provider or target navigation.")
     finally:browser.close()

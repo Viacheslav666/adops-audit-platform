@@ -1842,4 +1842,125 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
             assertFeatureRollingQuota(mvc,obs);
         }
     }
+    private MeasuredFeatureRun measuredS07(MockMvc mvc,UUID project,JsonNode request)throws Exception{
+        long start=System.nanoTime();JsonNode plan=plan(mvc,project,request);long createMs=elapsed(start);
+        start=System.nanoTime();JsonNode planRead=storedRead(mvc,planPath(project,plan));long getPlanMs=elapsed(start);
+        start=System.nanoTime();JsonNode run=run(mvc,project,plan,key());long launchMs=elapsed(start);
+        String detail=runPath(project,run);
+        start=System.nanoTime();JsonNode runRead=storedRead(mvc,detail);long getRunMs=elapsed(start);
+        start=System.nanoTime();JsonNode rules=storedRead(mvc,detail+"/rules");long rulesMs=elapsed(start);
+        start=System.nanoTime();JsonNode evidence=storedRead(mvc,detail+"/evidence");long evidenceMs=elapsed(start);
+        assertEquals(plan,planRead);assertEquals(run,runRead);assertEquals(LighthouseReportInventoryNativeFixture.REVISION,run.path("evaluatorRevision").asText());
+        assertTrue(java.util.stream.LongStream.of(createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs).max().orElseThrow()<=15000,
+            "Every actual V079 measured operation including secured launch commit must pass existing 15s budget: "+List.of(createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs));
+        return new MeasuredFeatureRun(plan,run,rules,evidence,createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs);
+    }
+    private JsonNode assertS07Rule(MeasuredFeatureRun t,String reason,LighthouseReportInventoryNativeFixture.Saved original,String... extra){
+        var r=rule(t.rules(),"S-07");boolean positive=reason.equals(LighthouseReportInventoryNativeFixture.POS);
+        fields(r,"ruleId","status","verdict","complete","reasonCodes","missingSources","evidenceIds","matchedEvidenceCount","omittedEvidenceCount");
+        assertEquals("COMPLETED",r.path("status").asText());assertEquals(positive?"PARTIAL":"NO_DATA",r.path("verdict").asText());assertFalse(r.path("complete").asBoolean());
+        assertEquals(List.of(reason),strings(r.path("reasonCodes")));var missing=new TreeSet<>(LighthouseReportInventoryNativeFixture.MISSING);Collections.addAll(missing,extra);
+        assertEquals(List.copyOf(missing),strings(r.path("missingSources")));assertEquals(positive?1:0,r.path("matchedEvidenceCount").asInt());assertEquals(0,r.path("omittedEvidenceCount").asInt());
+        assertEquals(positive?1:0,r.path("evidenceIds").size());if(!positive)return r;
+        String id=r.path("evidenceIds").get(0).asText();var ev=java.util.stream.StreamSupport.stream(t.evidence().path("items").spliterator(),false).filter(x->x.path("evidenceId").asText().equals(id)).findFirst().orElseThrow();
+        fields(ev,"evidenceId","source","kind","importId","normalizedSha256","ordinal","sourceTrust","lighthouseReportMeta");
+        assertEquals("LIGHTHOUSE_REPORT_META",ev.path("kind").asText());assertEquals("LIGHTHOUSE_REPORT",ev.path("source").asText());assertTrue(ev.path("ordinal").isNull());assertEquals("OWNER_UPLOADED_UNVERIFIED",ev.path("sourceTrust").asText());
+        var receipt=original.receipt();assertEquals(original.id().toString(),ev.path("importId").asText());assertEquals(receipt.normalizedSha256(),ev.path("normalizedSha256").asText());
+        var typed=ev.path("lighthouseReportMeta");fields(typed,"declaredOrigin","lighthouseVersion","observedAt","formFactor","configuredViewport","auditStates");
+        assertEquals(receipt.declaredOrigin().name(),typed.path("declaredOrigin").asText());assertEquals("12.8.2",typed.path("lighthouseVersion").asText());assertEquals(new java.time.format.DateTimeFormatterBuilder().appendInstant(6).toFormatter().format(receipt.observedAt()),typed.path("observedAt").asText());assertEquals(receipt.formFactor(),typed.path("formFactor").asText());assertEquals(json.valueToTree(receipt.configuredViewport()),typed.path("configuredViewport"));assertEquals(3,typed.path("auditStates").size());
+        for(int i=0;i<3;i++){var audit=typed.path("auditStates").get(i);fields(audit,"auditKind","state");assertEquals(receipt.audits().get(i).auditKind().name(),audit.path("auditKind").asText());assertEquals(receipt.audits().get(i).state().name(),audit.path("state").asText());}
+        assertFalse(typed.toString().contains(receipt.normalizedSha256()));assertFalse(typed.toString().contains(receipt.rawFileSha256()));assertFalse(typed.toString().contains(receipt.pageUrlSha256()));assertFalse(typed.toString().contains("http"));
+        var source=oneSource(t.plan(),"LIGHTHOUSE_REPORT");assertEquals("FRESH",source.path("freshness").asText());assertEquals(receipt.normalizedSha256(),source.path("normalizedSha256").asText());assertEquals(receipt.rawFileSha256(),source.path("rawFileSha256").asText());assertEquals(receipt.pageUrlSha256(),source.path("pageUrlSha256").asText());
+        assertEquals(1,scoped(ws,()->db.queryForObject("SELECT count(*)::int FROM s6_stored_evidence WHERE workspace_id=? AND run_id=? AND source='LIGHTHOUSE_REPORT' AND kind='LIGHTHOUSE_REPORT_META' AND ordinal IS NULL",Integer.class,ws,uuid(t.run(),"runId"))));
+        return r;
+    }
+    @Test void denseS07WithExactV078SharedCorpus418PhysicalRefsSixSecuredOperations()throws Exception{
+        try(var c=context()){
+            MockMvc mvc=mvc(c);Instant obs=databaseObservation();List<Selection> selected=new ArrayList<>();
+            var feature=featureOriginal(mvc,p,cfg,"joint","v079-shared-feature",obs);selected.add(feature.selection());
+            for(int i=0;i<9;i++)selected.add(hostOriginal(mvc,p,cfg,"joint","v079-dense-"+i,9,obs));
+            long bytes=selectedFeatureBytes(p,cfg,selected);
+            assertTrue(bytes>=(SerpCorpusReceipt.MAX_SOURCE_BYTES*95L+99)/100&&bytes<=SerpCorpusReceipt.MAX_SOURCE_BYTES);
+            var saved=corpus(mvc,p,cfg,selected);assertEquals(10,saved.path("receipt").path("eligibleDepth10Count").asInt());
+            var page=f09Page(mvc,p,cfg,F09NativeFixture.denseCsv(false));var open=f09Open(p,cfg,true,true,obs);
+            var query=queryDense(mvc,p,cfg);Choice q=new Choice("GSC_QUERY_CSV",uuid(query,"importId"));
+            var completed=databaseObservation().minusSeconds(1).truncatedTo(ChronoUnit.MICROS);
+            var crawl=CrawlSeoCompletionNativeFixture.create(db,tm,json,ws,p,cfg,OWNER,completed.minusSeconds(120).minusNanos(7_000),completed,777,500,500);
+            var lh=LighthouseReportInventoryNativeFixture.create(db,tm,json,ws,p,cfg,OWNER,completed,ru.adops.app.connector.lighthouse.LighthouseNativeReportParser.DeclaredOrigin.PSI_NATIVE_LHR_EXPORT,LighthouseReportInventoryNativeFixture.measuredAll(),500);
+            var t=measuredS07(mvc,p,request(cfg,List.of(F09,"S-06","N-01","N-03","N-04","N-14","N-15","S-17","S-07"),aiChoice(page),openChoice(open),q,choice(saved),featureChoice(feature),new Choice("CRAWLSEO",crawl.id()),new Choice("LIGHTHOUSE_REPORT",lh.id())));
+            assertEquals(7,t.plan().path("sources").size());assertEquals(8,t.run().path("verdictCounts").path("PARTIAL").asInt());assertEquals(1,t.run().path("verdictCounts").path("NO_DATA").asInt());
+            assertF09Evidence(p,t,page,open,500);assertAiRule(t.rules(),"GSC_AI_PAGE_SCOPE_INCOMPATIBLE",0);
+            var n=rule(t.rules(),"N-01");assertEquals("PARTIAL",n.path("verdict").asText());assertEquals(100,n.path("matchedEvidenceCount").asInt());assertEquals(100,n.path("evidenceIds").size());
+            var source=assertCorpusSnapshot(t.plan(),saved,10,10,10,LighthouseReportInventoryNativeFixture.REVISION,"N-14");
+            var h=assertHostRule(t.rules(),HOST_POS,71);var pair=assertRule(t.rules(),POS,45);var ranks=assertRankRule(t.rules(),RANK_POS,10);
+            assertHosts(t.evidence(),h,source,saved);assertPairs(t.evidence(),pair,source,saved,true);assertMemberRanks(t.evidence(),ranks,source,saved);
+            assertPhysicalKind(p,t.run(),h,71,HOST_KIND,"N-14");assertPhysical(p,t.run(),pair,45);assertPhysicalKind(p,t.run(),ranks,10,RANK_KIND,"N-15");
+            var f=assertFeatureRule(t.rules(),FEATURE_POS,90);assertFeatureEvidence(p,t.run(),t.evidence(),f,oneSource(t.plan(),FEATURE_SOURCE),feature,90,45,45);
+            var s17=assertS17Rule(t,"RETAINED_CRAWLSEO_COMPLETION",crawl);
+            var s07=assertS07Rule(t,LighthouseReportInventoryNativeFixture.POS,lh);
+            var union=new HashSet<String>();for(var row:List.of(h,pair,ranks,f,n,rule(t.rules(),F09),s17,s07))for(String id:strings(row.path("evidenceIds")))assertTrue(union.add(id));
+            assertEquals(418,union.size());assertEquals(union,new HashSet<>(java.util.stream.StreamSupport.stream(t.evidence().path("items").spliterator(),false).map(x->x.path("evidenceId").asText()).toList()));
+            assertEquals(10,count(ws,"s3o_serp_advanced_import"));assertEquals(1,count(ws,"s3x_serp_corpus_import"));assertEquals(1,count(ws,"s3_gsc_page_import"));assertEquals(1,count(ws,"s3_openseo_import"));
+            assertEquals(500,crawl.result().issues().size());assertEquals(1,crawl.dials());
+            assertEquals(1,count(ws,"s3_crawlseo_import"));
+            var projected=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6an_residual_sources(evaluator_revision,rule_ids,sources)::text FROM s6_stored_plan WHERE id=?",String.class,uuid(t.plan(),"planId"))));
+            assertEquals(6,projected.size());assertTrue(projected.toString().contains(crawl.id().toString()));assertFalse(projected.toString().contains(lh.id().toString()));
+            var inner=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6am_residual_sources('stored-import-evaluator-v36',s6an_residual_rules(evaluator_revision,rule_ids),s6an_residual_sources(evaluator_revision,rule_ids,sources))::text FROM s6_stored_plan WHERE id=?",String.class,uuid(t.plan(),"planId"))));assertEquals(5,inner.size());assertFalse(inner.toString().contains(crawl.id().toString()));
+            f09Timing("s07-shared-v078-query",page,open,10,bytes,418,t);
+            assertEquals(1,count(ws,"s3_lighthouse_report_import"));
+            assertEquals(300,lh.receipt().audits().stream().mapToInt(x->x.retainedItemCount()).sum());
+            long lhReceiptBytes=scoped(ws,()->db.queryForObject("SELECT pg_column_size(receipt)::bigint FROM s3_lighthouse_report_preview WHERE id=?",Long.class,lh.previewId()));
+            System.out.printf(Locale.ROOT,"S07 native fixture physicalRefs=418 lighthouseReported=1500 lighthouseRetained=300 lighthouseRawBytes=%d lighthouseReceiptBytes=%d crawlRows=%d crawlRawBytes=%d crawlDials=%d createPlanMs=%d getPlanMs=%d launchCommitMs=%d getRunMs=%d rulesMs=%d evidenceMs=%d%n",lh.rawBytes(),lhReceiptBytes,crawl.result().issues().size(),crawl.rawBytes(),crawl.dials(),t.createMs(),t.getPlanMs(),t.launchMs(),t.getRunMs(),t.rulesMs(),t.evidenceMs());
+            assertFeatureRollingQuota(mvc,obs);
+        }
+    }
+    @Test void s07ActualOwnerNativeReportInventoryOldLighthouseAndProjectedIntegrity()throws Exception{
+        try(var c=context()){
+            MockMvc mvc=mvc(c);Instant obs=databaseObservation().minusSeconds(1).truncatedTo(ChronoUnit.MICROS);
+            var psi=LighthouseReportInventoryNativeFixture.create(db,tm,json,ws,p,cfg,OWNER,obs,ru.adops.app.connector.lighthouse.LighthouseNativeReportParser.DeclaredOrigin.PSI_NATIVE_LHR_EXPORT,LighthouseReportInventoryNativeFixture.measuredOne(),0);
+            var open=LighthouseReportInventoryNativeFixture.create(db,tm,json,ws,p,cfg,OWNER,obs,ru.adops.app.connector.lighthouse.LighthouseNativeReportParser.DeclaredOrigin.OPENSEO_NATIVE_EXPORT,LighthouseReportInventoryNativeFixture.measuredAll(),500);
+            var nativeLocal=LighthouseReportInventoryNativeFixture.create(db,tm,json,ws,p,cfg,OWNER,obs,ru.adops.app.connector.lighthouse.LighthouseNativeReportParser.DeclaredOrigin.NATIVE_LOCAL,LighthouseReportInventoryNativeFixture.measuredAll(),0);
+            var unavailable=LighthouseReportInventoryNativeFixture.create(db,tm,json,ws,p,cfg,OWNER,obs,ru.adops.app.connector.lighthouse.LighthouseNativeReportParser.DeclaredOrigin.PSI_NATIVE_LHR_EXPORT,new ru.adops.app.connector.lighthouse.LighthouseNativeReportParser.State[]{ru.adops.app.connector.lighthouse.LighthouseNativeReportParser.State.MISSING,ru.adops.app.connector.lighthouse.LighthouseNativeReportParser.State.UNAVAILABLE,ru.adops.app.connector.lighthouse.LighthouseNativeReportParser.State.MISSING},0);
+            var stale=LighthouseReportInventoryNativeFixture.create(db,tm,json,ws,p,cfg,OWNER,obs.minus(31,ChronoUnit.DAYS),ru.adops.app.connector.lighthouse.LighthouseNativeReportParser.DeclaredOrigin.NATIVE_LOCAL,LighthouseReportInventoryNativeFixture.measuredAll(),0);
+            var first=measuredS07(mvc,p,request(cfg,List.of("S-07","S-04"),new Choice("LIGHTHOUSE_REPORT",psi.id())));
+            assertS07Rule(first,LighthouseReportInventoryNativeFixture.POS,psi);assertEquals("NO_DATA",rule(first.rules(),"S-04").path("verdict").asText());assertEquals(1,first.evidence().path("total").asInt());
+            var mixed=measuredS07(mvc,p,request(cfg,List.of("S-07","S-04","M-13","M-14","M-17"),new Choice("LIGHTHOUSE_REPORT",open.id())));
+            var meta=assertS07Rule(mixed,LighthouseReportInventoryNativeFixture.POS,open);assertEquals(304,mixed.evidence().path("total").asInt());
+            var union=new HashSet<String>();for(var r:List.of("S-04","M-13","M-14","M-17")){var row=rule(mixed.rules(),r);assertEquals("PARTIAL",row.path("verdict").asText());assertEquals(r.equals("S-04")?3:100,row.path("matchedEvidenceCount").asInt());assertFalse(row.path("complete").asBoolean());for(String id:strings(row.path("evidenceIds")))assertTrue(union.add(id));}assertTrue(union.add(strings(meta.path("evidenceIds")).getFirst()));assertEquals(304,union.size());
+            var local=measuredS07(mvc,p,request(cfg,List.of("S-07","S-04"),new Choice("LIGHTHOUSE_REPORT",nativeLocal.id())));assertS07Rule(local,"S07_OWNER_DECLARED_PROVIDER_ORIGIN_REQUIRED",null,"OWNER_DECLARED_OPENSEO_OR_PSI_LIGHTHOUSE_REPORT");assertEquals("PARTIAL",rule(local.rules(),"S-04").path("verdict").asText());assertEquals(3,local.evidence().path("total").asInt());
+            var none=measuredS07(mvc,p,request(cfg,List.of("S-07"),new Choice("LIGHTHOUSE_REPORT",unavailable.id())));assertS07Rule(none,"S07_MEASURED_DIAGNOSTIC_REQUIRED",null,"MEASURED_LIGHTHOUSE_DIAGNOSTIC");assertEquals(0,none.evidence().path("total").asInt());
+            var old=measuredS07(mvc,p,request(cfg,List.of("S-07"),new Choice("LIGHTHOUSE_REPORT",stale.id())));assertS07Rule(old,"S07_FRESH_LIGHTHOUSE_REPORT_REQUIRED",null,"FRESH_LIGHTHOUSE_REPORT");assertEquals(0,old.evidence().path("total").asInt());
+            var query=queryDense(mvc,p,cfg);Choice q=new Choice("GSC_QUERY_CSV",uuid(query,"importId"));
+            var absent=measuredS07(mvc,p,request(cfg,List.of("N-01","S-07"),q));assertS07Rule(absent,"OWNER_SELECTED_S07_LIGHTHOUSE_REPORT_REQUIRED",null,"OWNER_SELECTED_LIGHTHOUSE_REPORT");assertEquals(100,absent.evidence().path("total").asInt());
+            var projected=measuredS07(mvc,p,request(cfg,List.of("N-01","S-07"),q,new Choice("LIGHTHOUSE_REPORT",psi.id())));assertS07Rule(projected,LighthouseReportInventoryNativeFixture.POS,psi);assertEquals(101,projected.evidence().path("total").asInt());
+            String plans=path(p,"stored-import-plans"),runs=path(p,"stored-import-runs");
+            error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("N-01","S-07"),q,new Choice("LIGHTHOUSE_REPORT",UUID.randomUUID())),null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("S-07"),new Choice("LIGHTHOUSE_REPORT",psi.previewId())),null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            var pending=plan(mvc,p,request(cfg,List.of("N-01","S-07"),q,new Choice("LIGHTHOUSE_REPORT",psi.id())));String detail=runPath(p,projected.run());
+            String originalHash=scoped(ws,()->db.queryForObject("SELECT request_sha256 FROM s3_lighthouse_report_import WHERE id=?",String.class,psi.id()));
+            int np=count(ws,"s6_stored_plan"),nr=count(ws,"s6_stored_run"),ne=count(ws,"s6_stored_evidence");
+            replaceDisposableLighthouseRequest(psi.id(),"a".repeat(64));
+            try{
+                error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("N-01","S-07"),q,new Choice("LIGHTHOUSE_REPORT",psi.id())),null,true),500,"INVALID_STORED_SOURCE");
+                for(String path:List.of(planPath(p,projected.plan()),detail,detail+"/rules",detail+"/evidence"))error(getStored(mvc,path,ws,VIEWER),500,"INVALID_STORED_SOURCE");
+                error(writeStored(mvc,runs,ws,OWNER,launch(pending),key(),true),500,"INVALID_STORED_SOURCE");
+                assertEquals(np,count(ws,"s6_stored_plan"));assertEquals(nr,count(ws,"s6_stored_run"));assertEquals(ne,count(ws,"s6_stored_evidence"));
+            }finally{replaceDisposableLighthouseRequest(psi.id(),originalHash);}
+            assertEquals(projected.evidence(),success(getStored(mvc,detail+"/evidence",ws,VIEWER),200));
+            rotate(p);UUID next=scoped(ws,()->db.queryForObject("SELECT current_config_id FROM s1_project WHERE workspace_id=? AND id=?",UUID.class,ws,p));
+            error(writeStored(mvc,plans,ws,OWNER,request(next,List.of("S-07"),new Choice("LIGHTHOUSE_REPORT",psi.id())),null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            assertEquals(projected.evidence(),success(getStored(mvc,detail+"/evidence",ws,VIEWER),200));assertEquals(5,count(ws,"s3_lighthouse_report_import"));assertEquals(5,count(ws,"s3_lighthouse_report_preview"));
+        }
+    }
+    private void replaceDisposableLighthouseRequest(UUID id,String requestHash)throws SQLException{
+        try(Connection conn=migrator.getConnection()){
+            conn.setAutoCommit(false);try(Statement st=conn.createStatement()){
+                st.execute("SET LOCAL ROLE adops_owner");try(PreparedStatement p=conn.prepareStatement("SELECT set_config('adops.workspace_id',?,true)")){p.setString(1,ws.toString());p.execute();}
+                st.execute("ALTER TABLE s3_lighthouse_report_import DISABLE TRIGGER USER");
+                try(PreparedStatement p=conn.prepareStatement("UPDATE s3_lighthouse_report_import SET request_sha256=? WHERE id=?")){p.setString(1,requestHash);p.setObject(2,id);assertEquals(1,p.executeUpdate());}
+                st.execute("ALTER TABLE s3_lighthouse_report_import ENABLE TRIGGER USER");conn.commit();
+            }catch(Throwable failure){conn.rollback();throw failure;}
+        }
+    }
+
 }
