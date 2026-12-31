@@ -36,7 +36,7 @@ final class StagingV076Fixture {
     }
     private static List<String> archivedRaw(org.springframework.jdbc.core.JdbcTemplate db){
         return List.of(
-            db.queryForObject("SELECT to_jsonb(p)::text FROM s6_stored_plan p WHERE id=?",String.class,archivePlan),
+            db.queryForObject("SELECT (to_jsonb(p)-'n09_policy')::text FROM s6_stored_plan p WHERE id=?",String.class,archivePlan),
             db.queryForObject("SELECT to_jsonb(r)::text FROM s6_stored_run r WHERE id=?",String.class,archiveRun),
             db.queryForObject("SELECT jsonb_agg(to_jsonb(e) ORDER BY id)::text FROM s6_stored_evidence e WHERE run_id=?",String.class,archiveRun),
             db.queryForObject("SELECT jsonb_agg(to_jsonb(r) ORDER BY rule_id)::text FROM s6_stored_rule_result r WHERE run_id=?",String.class,archiveRun));
@@ -244,7 +244,7 @@ final class StagingV076Fixture {
         var ownerTx=new TransactionTemplate(new DataSourceTransactionManager(Objects.requireNonNull(owner.getDataSource())));
         record Check(String revision,String rules,String failure){}
         for(var test:List.of(new Check(REV,"[\"S-06\"]",null),new Check(REV,"[\"N-04\"]","s6ak_v34_required_rule"),
-            new Check("stored-import-evaluator-v33","[\"N-04\",\"S-06\"]",null),new Check("stored-import-evaluator-v38","[\"S-06\"]","s6_stored_plan_evaluator_revision_check"))){
+            new Check("stored-import-evaluator-v33","[\"N-04\",\"S-06\"]",null),new Check("stored-import-evaluator-v39","[\"S-06\"]","s6_stored_plan_evaluator_revision_check"))){
             Runnable probe=()->ownerTx.executeWithoutResult(status->{
                 owner.execute("CREATE TEMP TABLE v076_plan_check_probe(evaluator_revision text NOT NULL,rule_ids jsonb NOT NULL,graph_policies jsonb NOT NULL,joint_policies jsonb,elmo_leader_policy jsonb) ON COMMIT DROP");
                 var definitions=owner.queryForList("""

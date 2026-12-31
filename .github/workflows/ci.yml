@@ -36,6 +36,8 @@ jobs:
         run: python -m unittest discover -s scripts -p "test_synthetic_crawlseo_completion_fixture.py"
       - name: Check synthetic Lighthouse report inventory fixture
         run: python -m unittest discover -s scripts -p "test_synthetic_lighthouse_report_inventory_fixture.py"
+      - name: Verify native synthetic PAA and GSC question pairs fixture
+        run: python -m unittest discover -s scripts -p "test_synthetic_paa_gsc_question_pairs_fixture.py"
       - name: Validate offline masked saved Lighthouse delivery adapter (fixture only)
         run: python -m unittest discover -s scripts -p "test_normalize_saved_lighthouse_delivery.py"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -634,6 +636,10 @@ jobs:
         env:
           ADOPS_LIGHTHOUSE_REPORT_INVENTORY_UI_SMOKE: fixture
         run: python scripts/browser_smoke_s6an_retained_lighthouse_report_inventory.py
+      - name: S6ao retained PAA GSC question pairs through local API (synthetic fixture only)
+        env:
+          ADOPS_PAA_GSC_QUESTION_PAIRS_UI_SMOKE: fixture
+        run: python scripts/browser_smoke_s6ao_retained_paa_gsc_question_pairs.py
       - name: S6f local stored GEO sample browser fixture (no provider traffic)
         env:
           ADOPS_GEO_SAMPLE_UI_MOCK: fixture
