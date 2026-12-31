@@ -160,6 +160,110 @@ END $$;
 
 ALTER TABLE s6_stored_plan ADD CONSTRAINT s6ao_n09_policy_shape CHECK(n09_policy IS NULL OR CASE WHEN jsonb_typeof(n09_policy)='object' AND s3f_shape(n09_policy,ARRAY['seedRowOrdinal','country','locationCode','device','ownerDeclaredMarketPair']) AND jsonb_typeof(n09_policy->'seedRowOrdinal')='number' AND n09_policy->>'seedRowOrdinal' ~ '^[1-9][0-9]{0,3}$' AND jsonb_typeof(n09_policy->'locationCode')='number' AND n09_policy->>'locationCode' ~ '^[1-9][0-9]{0,9}$' THEN (n09_policy->>'seedRowOrdinal')::bigint BETWEEN 1 AND 1000 AND (n09_policy->>'locationCode')::bigint BETWEEN 1 AND 2147483647 AND jsonb_typeof(n09_policy->'country')='string' AND s3k_joint_country(n09_policy->>'country') IS TRUE AND jsonb_typeof(n09_policy->'device')='string' AND n09_policy->>'device' IN ('DESKTOP','MOBILE') AND n09_policy->'ownerDeclaredMarketPair'='true'::jsonb ELSE false END IS TRUE);
 
+-- The V034 normalized digest keeps the original length-prefixed UTF-8 bytes
+-- including null and ordered zero markers; accumulate bounded chunks per row
+-- instead of copying the entire growing prefix for every field. The validator
+-- retains its original checks and caches only the immutable root country/device.
+-- This is an implementation replacement in V080, not an edit of V034.
+-- Same bounded row-local concatenation for the original V018 PAGE digest:
+-- original field extraction, decimals, markers, errors and row order unchanged.
+CREATE OR REPLACE FUNCTION s3f_normalized_digest(q jsonb,domain text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE m jsonb:=q->'declared';DECLARE r jsonb;DECLARE z jsonb;DECLARE v text;DECLARE b bytea:=''::bytea;DECLARE row_bytes bytea;DECLARE chunks bytea[]:=ARRAY[]::bytea[];
+BEGIN
+ FOREACH v IN ARRAY ARRAY[q->>'revision',q->>'sourceTrust',q->>'workspaceId',q->>'projectId',q->>'configVersionId',domain,q->>'rawFileSha256',m->>'propertyKind',m->>'sitePropertySha256',m->>'startDate',m->>'endDate',m->>'timezone',m->>'searchType',m->>'scope',m->>'ownerDeclaredFinal',m->>'countryEquals',m->>'deviceEquals',m->>'pageEqualsSha256',m->>'confirmOnlyDeclaredFilters',m->>'locale',m->>'delimiter',m->>'decimal',m->>'ctrFormat',m#>>'{mapping,page}',m#>>'{mapping,clicks}',m#>>'{mapping,impressions}',m#>>'{mapping,ctr}',m#>>'{mapping,position}',q->>'returnedRows'] LOOP b:=b||s3f_digest_field(v);END LOOP;
+ FOR r IN SELECT j FROM jsonb_array_elements(q->'rows') j LOOP
+  row_bytes:=''::bytea;
+  FOREACH v IN ARRAY ARRAY[r->>'ordinal',r->>'urlSha256',r->>'clicks',r->>'impressions',trim_scale((r->>'ctr')::numeric)::text,trim_scale((r->>'position')::numeric)::text,jsonb_array_length(r->'zeroEncoded')::text] LOOP row_bytes:=row_bytes||s3f_digest_field(v);END LOOP;
+  FOR z IN SELECT j FROM jsonb_array_elements(r->'zeroEncoded') j LOOP row_bytes:=row_bytes||s3f_digest_field(z#>>'{}');END LOOP;
+  chunks:=array_append(chunks,row_bytes);
+ END LOOP;
+ RETURN encode(sha256(b||coalesce((SELECT string_agg(x.v,''::bytea ORDER BY x.ord) FROM unnest(chunks) WITH ORDINALITY AS x(v,ord)),''::bytea)),'hex');
+END $$;
+
+CREATE OR REPLACE FUNCTION s3k_joint_normalized_digest(r jsonb) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE acc bytea:=''::bytea; row_bytes bytea; chunks bytea[]:=ARRAY[]::bytea[]; k text; item jsonb; metric text; value_text text;
+BEGIN
+ FOREACH k IN ARRAY ARRAY['revision','sourceVersion','sourceTrust','workspaceId','projectId','configVersionId','catalogVersionId','expectedDomain','propertyKind','sitePropertySha256','dateStart','dateEnd','sourceTimeZone','searchType','scope','dataStateDeclared','country','device','grain','confirmOnlyDeclaredFilters','csvFormatRevision','reportedCtrConsistencyVerified','coverage','populationCoverageKnown','authorizesMetricPass','rawFileSha256','rawFileBytes','retainedRowCount'] LOOP
+   acc:=acc||s3f_digest_field(r->>k);
+ END LOOP;
+ FOR item IN SELECT j.value FROM jsonb_array_elements(r->'rows') WITH ORDINALITY AS j(value,ord) ORDER BY j.ord LOOP
+   row_bytes:=''::bytea;
+   FOREACH k IN ARRAY ARRAY['ordinal','date','querySha256','urlSha256','country','device','clicks','impressions','ctr','position'] LOOP
+     value_text:=item->>k;
+     IF k IN ('ctr','position') AND value_text IS NOT NULL THEN value_text:=trim_scale(value_text::numeric)::text; END IF;
+     row_bytes:=row_bytes||s3f_digest_field(value_text);
+   END LOOP;
+   row_bytes:=row_bytes||s3f_digest_field(jsonb_array_length(item->'zeroEncoded')::text);
+   FOR metric IN SELECT a.value FROM jsonb_array_elements_text(item->'zeroEncoded') WITH ORDINALITY AS a(value,ord) ORDER BY a.ord LOOP
+     row_bytes:=row_bytes||s3f_digest_field(metric);
+   END LOOP;
+   chunks:=array_append(chunks,row_bytes);
+ END LOOP;
+ RETURN encode(sha256(acc||coalesce((SELECT string_agg(x.v,''::bytea ORDER BY x.ord) FROM unnest(chunks) WITH ORDINALITY AS x(v,ord)),''::bytea)),'hex');
+END $$;
+
+CREATE OR REPLACE FUNCTION s3k_joint_validate(r jsonb,ws uuid,p uuid,cfg uuid,cat text,domain text,recorded timestamptz) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE item jsonb; metric text; idx int:=0; row_day date; start_day date; end_day date; today date;
+ root_country text; root_device text;
+ clicks_val numeric; impressions_val numeric; ctr_val numeric; z jsonb; ordered_z jsonb;
+BEGIN
+ IF NOT s3f_shape(r,ARRAY['revision','sourceVersion','sourceTrust','workspaceId','projectId','configVersionId','catalogVersionId','expectedDomain','propertyKind','sitePropertySha256','dateStart','dateEnd','sourceTimeZone','searchType','scope','dataStateDeclared','country','device','grain','confirmOnlyDeclaredFilters','csvFormatRevision','reportedCtrConsistencyVerified','coverage','populationCoverageKnown','authorizesMetricPass','rawFileSha256','rawFileBytes','rowCount','retainedRowCount','rows','normalizedSha256']) THEN RAISE EXCEPTION 'S3k invalid retained receipt shape'; END IF;
+ FOREACH metric IN ARRAY ARRAY['revision','sourceVersion','sourceTrust','workspaceId','projectId','configVersionId','catalogVersionId','expectedDomain','propertyKind','sitePropertySha256','dateStart','dateEnd','sourceTimeZone','searchType','scope','dataStateDeclared','country','device','grain','csvFormatRevision','coverage','rawFileSha256','normalizedSha256'] LOOP
+   IF jsonb_typeof(r->metric) IS DISTINCT FROM 'string' THEN RAISE EXCEPTION 'S3k invalid retained text'; END IF;
+ END LOOP;
+ IF r->>'revision'<>'gsc-query-page-day-csv-v1' OR r->>'sourceVersion'<>'owner-upload-v1' OR r->>'sourceTrust'<>'OWNER_UPLOADED_UNVERIFIED'
+  OR r->>'workspaceId'<>ws::text OR r->>'projectId'<>p::text OR r->>'configVersionId'<>cfg::text OR r->>'catalogVersionId'<>cat OR r->>'expectedDomain'<>domain
+  OR r->>'propertyKind' NOT IN ('DOMAIN','URL_PREFIX') OR NOT s3f_sha(r->'sitePropertySha256') OR NOT s3f_sha(r->'rawFileSha256') OR NOT s3f_sha(r->'normalizedSha256')
+  OR (r->>'propertyKind'='DOMAIN' AND r->>'sitePropertySha256'<>encode(sha256(convert_to('sc-domain:'||domain,'UTF8')),'hex'))
+  OR r->>'sourceTimeZone'<>'America/Los_Angeles' OR r->>'searchType'<>'WEB' OR r->>'scope'<>'OVERALL' OR r->>'dataStateDeclared'<>'FINAL'
+  OR NOT s3k_joint_country(r->>'country') OR r->>'device' NOT IN ('DESKTOP','MOBILE','TABLET') OR r->>'grain'<>'QUERY_PAGE_DAY_COUNTRY_DEVICE'
+  OR r->'confirmOnlyDeclaredFilters'<>'true'::jsonb OR r->>'csvFormatRevision'<>'gsc-query-page-day-fixed-nine-v1'
+  OR r->'reportedCtrConsistencyVerified'<>'false'::jsonb OR r->>'coverage'<>'OWNER_EXPORTED_TOP_ROWS_UNKNOWN'
+  OR r->'populationCoverageKnown'<>'false'::jsonb OR r->'authorizesMetricPass'<>'false'::jsonb THEN RAISE EXCEPTION 'S3k invalid retained declarations'; END IF;
+ IF r->>'dateStart' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' OR r->>'dateEnd' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN RAISE EXCEPTION 'S3k invalid date'; END IF;
+ start_day:=(r->>'dateStart')::date; end_day:=(r->>'dateEnd')::date; today:=(recorded AT TIME ZONE 'America/Los_Angeles')::date;
+ IF to_char(start_day,'YYYY-MM-DD')<>r->>'dateStart' OR to_char(end_day,'YYYY-MM-DD')<>r->>'dateEnd'
+  OR end_day-start_day<>55 OR end_day>=today OR start_day<(today-interval '16 months')::date THEN RAISE EXCEPTION 'S3k invalid PT window'; END IF;
+ FOREACH metric IN ARRAY ARRAY['rawFileBytes','rowCount','retainedRowCount'] LOOP
+   IF jsonb_typeof(r->metric) IS DISTINCT FROM 'number' OR r->>metric !~ '^(0|[1-9][0-9]{0,6})$' THEN RAISE EXCEPTION 'S3k invalid count'; END IF;
+ END LOOP;
+ IF (r->>'rawFileBytes')::int NOT BETWEEN 62 AND 1048576 OR (r->>'rowCount')::int NOT BETWEEN 0 AND 1000 OR r->>'rowCount'<>r->>'retainedRowCount'
+  OR jsonb_typeof(r->'rows') IS DISTINCT FROM 'array' OR jsonb_array_length(r->'rows')<>(r->>'retainedRowCount')::int THEN RAISE EXCEPTION 'S3k invalid retained bounds'; END IF;
+ root_country:=r->>'country'; root_device:=r->>'device';
+ FOR item IN SELECT j.value FROM jsonb_array_elements(r->'rows') WITH ORDINALITY AS j(value,ord) ORDER BY j.ord LOOP
+   idx:=idx+1;
+   IF NOT s3f_shape(item,ARRAY['ordinal','date','querySha256','urlSha256','country','device','clicks','impressions','ctr','position','zeroEncoded'])
+    OR jsonb_typeof(item->'ordinal') IS DISTINCT FROM 'number' OR item->>'ordinal' IS DISTINCT FROM idx::text
+    OR jsonb_typeof(item->'date') IS DISTINCT FROM 'string' OR item->>'date' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    OR NOT s3f_sha(item->'querySha256') OR NOT s3f_sha(item->'urlSha256')
+    OR jsonb_typeof(item->'country') IS DISTINCT FROM 'string' OR item->>'country' IS DISTINCT FROM root_country
+    OR jsonb_typeof(item->'device') IS DISTINCT FROM 'string' OR item->>'device' IS DISTINCT FROM root_device
+    OR jsonb_typeof(item->'zeroEncoded') IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'S3k invalid retained row'; END IF;
+   row_day:=(item->>'date')::date;
+   IF to_char(row_day,'YYYY-MM-DD')<>item->>'date' OR row_day NOT BETWEEN start_day AND end_day THEN RAISE EXCEPTION 'S3k row outside PT window'; END IF;
+   z:=item->'zeroEncoded';
+   SELECT coalesce(jsonb_agg(to_jsonb(a.m) ORDER BY a.ord),'[]'::jsonb) INTO ordered_z FROM unnest(ARRAY['CLICKS','IMPRESSIONS','CTR','POSITION']) WITH ORDINALITY AS a(m,ord) WHERE z ? a.m;
+   IF z IS DISTINCT FROM ordered_z THEN RAISE EXCEPTION 'S3k invalid zero markers'; END IF;
+   FOREACH metric IN ARRAY ARRAY['clicks','impressions','ctr','position'] LOOP
+     IF jsonb_typeof(item->metric) NOT IN ('number','null') OR (z ? upper(metric) AND jsonb_typeof(item->metric)<>'null') THEN RAISE EXCEPTION 'S3k invalid metric type/marker'; END IF;
+     IF jsonb_typeof(item->metric)='number' THEN
+       IF metric IN ('clicks','impressions') THEN
+         IF item->>metric !~ '^[1-9][0-9]{0,15}$' OR (item->>metric)::numeric>9007199254740991 THEN RAISE EXCEPTION 'S3k invalid count metric'; END IF;
+       ELSE
+         IF item->>metric !~ '^(0|[1-9][0-9]{0,6})(\.[0-9]{1,8})?$' OR (item->>metric)::numeric<=0 OR
+          (metric='ctr' AND (item->>metric)::numeric>1) OR (metric='position' AND (item->>metric)::numeric NOT BETWEEN 1 AND 1000000) THEN RAISE EXCEPTION 'S3k invalid decimal metric'; END IF;
+       END IF;
+     END IF;
+   END LOOP;
+   clicks_val:=CASE WHEN z ? 'CLICKS' THEN 0 ELSE (item->>'clicks')::numeric END;
+   impressions_val:=CASE WHEN z ? 'IMPRESSIONS' THEN 0 ELSE (item->>'impressions')::numeric END;
+   ctr_val:=(item->>'ctr')::numeric;
+   IF clicks_val>impressions_val OR (ctr_val>0 AND (clicks_val=0 OR impressions_val=0)) THEN RAISE EXCEPTION 'S3k contradictory known metrics'; END IF;
+ END LOOP;
+ IF (SELECT count(DISTINCT (j.value->>'date',j.value->>'querySha256',j.value->>'urlSha256')) FROM jsonb_array_elements(r->'rows') AS j(value))<>idx THEN RAISE EXCEPTION 'S3k duplicate retained row'; END IF;
+ IF s3k_joint_normalized_digest(r) IS DISTINCT FROM r->>'normalizedSha256' THEN RAISE EXCEPTION 'S3k normalized digest mismatch'; END IF;
+END $$;
+
 CREATE FUNCTION s6ao_joint_source_data(w uuid,p uuid,c uuid,i uuid,at_time timestamptz,max_age int,strict_current boolean) RETURNS jsonb
 LANGUAGE plpgsql STABLE AS $$
 DECLARE pr s3_gsc_joint_preview%ROWTYPE; imp s3_gsc_joint_import%ROWTYPE; data jsonb; domain text; observed timestamptz; fresh text; meta jsonb;
@@ -177,7 +281,7 @@ BEGIN
  THEN RAISE EXCEPTION 'S6 joint source unavailable or config mismatch';END IF;
  data:=pr.receipt;
  PERFORM s3k_joint_validate(data,w,p,pr.config_version_id,pr.catalog_version,domain,pr.created_at);
- IF pr.preview_hash IS DISTINCT FROM data->>'normalizedSha256' OR s3k_joint_normalized_digest(data) IS DISTINCT FROM pr.preview_hash THEN RAISE EXCEPTION 'S6 joint source immutable digest mismatch';END IF;
+ IF pr.preview_hash IS DISTINCT FROM data->>'normalizedSha256' /* full s3k_joint_validate above already proved this digest equals data.normalizedSha256 */ THEN RAISE EXCEPTION 'S6 joint source immutable digest mismatch';END IF;
  observed:=(((data->>'dateEnd')::date+1)::timestamp AT TIME ZONE 'America/Los_Angeles');
  IF observed IS NULL OR observed>imp.created_at OR observed>at_time THEN RAISE EXCEPTION 'S6 joint source invalid observation time';END IF;
  IF pr.config_version_id IS DISTINCT FROM c OR (strict_current AND c IS DISTINCT FROM (SELECT current_config_id FROM s1_project WHERE (workspace_id,id)=(w,p))) THEN RAISE EXCEPTION USING ERRCODE='P0002',MESSAGE='SOURCE_IMPORT_UNAVAILABLE';END IF;
@@ -3314,14 +3418,35 @@ BEGIN
      AND pr.already_held_native_report AND pr.authorized_project_scope AND pr.no_personal_secrets_or_restricted_data AND pr.acknowledge_unverified_and_no_coverage
      AND pr.receipt->>'normalizedSha256'=ss->>'normalizedSha256';
    IF joint_receipt IS NULL OR serp_receipt IS NULL OR serp_receipt->>'spellState' IS DISTINCT FROM 'NONE_REPORTED' OR serp_receipt->>'nativeItemsState' IS DISTINCT FROM 'ARRAY_RETAINED' THEN RAISE EXCEPTION 'S6ao invalid retained source eligibility';END IF;
-   SELECT value INTO seed FROM jsonb_array_elements(joint_receipt->'rows') WHERE value->'ordinal'=p.n09_policy->'seedRowOrdinal';
-   IF seed IS NULL OR coalesce((seed->>'impressions')::bigint,0)<=0 OR seed->'querySha256' IS DISTINCT FROM serp_receipt->'querySha256' OR (seed->>'date')::date IS DISTINCT FROM ((serp_receipt->>'observedAt')::timestamptz AT TIME ZONE 'America/Los_Angeles')::date THEN RAISE EXCEPTION 'S6ao invalid retained seed';END IF;
-   -- Identical original earliest native question, positive exact seed cohort,
-   -- literal masked hash join and first49 whole pairs as s6ao_pair_rows.
-   -- The leaf needs only membership, not the typed JSON projection/counters.
-   WITH q AS MATERIALIZED(SELECT DISTINCT ON (serp_row#>>'{question,questionSha256}' COLLATE "C") flat_ordinal,serp_row FROM s6p_serp_rows(serp_receipt) WHERE serp_row->>'rowKind'='QUESTION' ORDER BY serp_row#>>'{question,questionSha256}' COLLATE "C",flat_ordinal),
-   gsc AS MATERIALIZED(SELECT g AS row,g->>'querySha256' AS hash FROM jsonb_array_elements(joint_receipt->'rows') g WHERE g->'date'=seed->'date' AND g->'urlSha256'=seed->'urlSha256' AND (g->>'impressions')::bigint>0 AND g->'country'=p.n09_policy->'country' AND g->'device'=p.n09_policy->'device'),
-   retained AS MATERIALIZED(SELECT q.flat_ordinal,gsc.row AS gsc FROM q JOIN gsc ON gsc.hash=q.serp_row#>>'{question,questionSha256}' ORDER BY flat_ordinal LIMIT 49)
+   -- Full independent V034 proof verified contiguous row ordinals; check the
+   -- exact row ordinal again when reading by its zero-based JSON array index.
+   seed:=joint_receipt->'rows'->((p.n09_policy->>'seedRowOrdinal')::int-1);
+   IF seed IS NULL OR seed->'ordinal' IS DISTINCT FROM p.n09_policy->'seedRowOrdinal' OR coalesce((seed->>'impressions')::bigint,0)<=0 OR seed->'querySha256' IS DISTINCT FROM serp_receipt->'querySha256' OR (seed->>'date')::date IS DISTINCT FROM ((serp_receipt->>'observedAt')::timestamptz AT TIME ZONE 'America/Los_Angeles')::date THEN RAISE EXCEPTION 'S6ao invalid retained seed';END IF;
+   -- Independent V045 proof checked all retained original item/child shapes,
+   -- ordered unique numeric ordinals and typed array counts. V046 emits one
+   -- BLOCK per item, a QUESTION per PAA child, and a REFERENCE per AIO top/
+   -- direct-element reference (not an AIO element or expanded PAA answer).
+   -- The preceding width plus BLOCK and child ROW_NUMBER is precisely its
+   -- original flattened question ordinal, including sparse native ordinals.
+   -- The complete historical/commit proof still uses original s6p_serp_rows
+   -- in s6ao_pair_rows; this compact leaf requires only the exact prefix.
+   WITH native_items AS MATERIALIZED(
+    SELECT (j->>'itemOrdinal')::int AS item_n,j->>'type' AS typ,j->'details' AS d FROM jsonb_array_elements(serp_receipt->'items') j),
+   item_offsets AS MATERIALIZED(
+    SELECT item_n,typ,d,coalesce(sum(1+CASE typ
+      WHEN 'PEOPLE_ALSO_ASK' THEN jsonb_array_length(d->'questions')
+      WHEN 'AI_OVERVIEW' THEN jsonb_array_length(d->'references')+coalesce((SELECT sum(jsonb_array_length(el->'references')) FROM jsonb_array_elements(d->'elements') el),0)
+      ELSE 0 END) OVER (ORDER BY item_n ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS preceding_width
+    FROM native_items),
+   native_questions AS MATERIALIZED(
+    SELECT (preceding_width+1+row_number() OVER(PARTITION BY item_n ORDER BY (qq->>'questionOrdinal')::int))::int AS flat_ordinal,qq->>'questionSha256' AS hash
+    FROM item_offsets CROSS JOIN LATERAL jsonb_array_elements(CASE typ WHEN 'PEOPLE_ALSO_ASK' THEN d->'questions' ELSE '[]'::jsonb END) qq),
+   q AS MATERIALIZED(SELECT DISTINCT ON (hash COLLATE "C") flat_ordinal,hash FROM native_questions ORDER BY hash COLLATE "C",flat_ordinal),
+   candidates AS MATERIALIZED(
+    SELECT q.flat_ordinal,g AS gsc FROM q JOIN jsonb_array_elements(joint_receipt->'rows') g ON q.hash=(g->>'querySha256')),
+   retained AS MATERIALIZED(
+    SELECT flat_ordinal,gsc FROM candidates
+    WHERE gsc->'date'=seed->'date' AND gsc->'urlSha256'=seed->'urlSha256' AND (gsc->>'impressions')::bigint>0 AND gsc->'country'=p.n09_policy->'country' AND gsc->'device'=p.n09_policy->'device' ORDER BY flat_ordinal LIMIT 49)
    SELECT EXISTS(SELECT 1 FROM retained WHERE CASE NEW.kind WHEN 'N09_GSC_SEED' THEN NEW.source='GSC_QUERY_PAGE_DAY_CSV' AND NEW.ordinal=(p.n09_policy->>'seedRowOrdinal')::int WHEN 'N09_GSC_QUERY' THEN NEW.source='GSC_QUERY_PAGE_DAY_CSV' AND (gsc->>'ordinal')::int=NEW.ordinal WHEN 'N09_SERP_Q' THEN NEW.source='SERP_ADVANCED_OWNER' AND flat_ordinal=NEW.ordinal ELSE false END) INTO allowed;
    IF NOT allowed THEN RAISE EXCEPTION 'S6ao invalid retained original ordinal';END IF;
   END;
