@@ -31,7 +31,7 @@ with sync_playwright() as pw:
         page.locator("button[type=submit]").click()
         hero=page.locator("#overview")
         expect(hero.get_by_text("Реализован путь оценки: 113 из 184",exact=True)).to_be_visible(timeout=20000)
-        expect(hero.get_by_text("HTTP: 38 (требуется явное разрешение); сохранённые импорты: 71 (требуются доказательства); локальная GEO-выборка: 2 (M-V1, N-49, только PARTIAL или NO_DATA). Без реализованного пути оценки: 73.",exact=True)).to_be_visible()
+        expect(hero.get_by_text("HTTP: 38 (требуется явное разрешение); сохранённые импорты: 73 (требуются доказательства); локальная GEO-выборка: 2 (M-V1, N-49, только PARTIAL или NO_DATA). Без реализованного пути оценки: 71.",exact=True)).to_be_visible()
         expect(hero.get_by_text(re.compile(r"Фактический охват, качество, затраты и видимость: нет данных"))).to_be_visible()
         data=page.request.get(base+legacy_path,headers={"Accept":"application/json"},max_redirects=0,timeout=10000)
         assert data.status==200;cap=data.json()

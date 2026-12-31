@@ -69,8 +69,10 @@ hidden=set(private)
 for mask in (fresh_mask,old_mask,empty_mask,dense_mask):
     for pair in mask["pairs"]:
         if pair["observation"]:
-            hidden.update(v for k,v in pair["observation"].items() if k in typed_hidden)
+            hidden.update(v for k,v in pair["observation"].items() if k in typed_hidden and isinstance(v,str) and v)
     assert all(x.encode() not in canonical(mask) for x in private)
+# Every log/export sentinel must be a nonempty string, including masks with nullable commitments.
+assert all(isinstance(x,str) and x for x in hidden)
 with sync_playwright() as pw:
     executable=os.environ.get("ADOPS_CHROMIUM");browser=pw.chromium.launch(**({"executable_path":executable} if executable else {}),timeout=20000)
     try:
