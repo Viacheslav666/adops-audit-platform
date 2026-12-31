@@ -2437,3 +2437,57 @@ REVOKE EXECUTE ON FUNCTION s6al_bound_openseo(s6_stored_plan) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION s6al_pair_rows(jsonb,jsonb,timestamptz,timestamptz,timestamptz,int,text,int) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION s6al_expected(s6_stored_plan) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION s6al_rule_proof(s6_stored_plan,s6_stored_rule_result) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION s3o_serp_advanced_scalar(v jsonb) RETURNS bytea LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE t text;b bytea;
+BEGIN
+ IF v IS NULL OR v='null'::jsonb THEN RETURN convert_to('N','UTF8');END IF;
+ IF jsonb_typeof(v)='boolean' THEN t:=CASE WHEN v='true'::jsonb THEN '1' ELSE '0' END;
+ ELSIF jsonb_typeof(v) IN ('string','number') THEN t:=v#>>'{}';
+ ELSE RAISE EXCEPTION 'S3o scalar digest';END IF;
+ -- Exact S3o token encoding, with the same UTF8 bytes materialized once.
+ IF t IS NULL THEN RETURN convert_to('N','UTF8');END IF;
+ b:=convert_to(t,'UTF8');
+ RETURN convert_to('V'||octet_length(b)::text||':','UTF8')||b;
+END $$;
+
+CREATE OR REPLACE FUNCTION s3o_serp_advanced_nested_tokens(j jsonb,kind text) RETURNS bytea LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE result bytea;fields text[];k text;sub text;v jsonb;
+BEGIN
+ IF j IS NULL OR j='null'::jsonb THEN RETURN s3o_serp_advanced_token(NULL);END IF;
+ IF right(kind,2)='[]' THEN
+  IF jsonb_typeof(j) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'S3o digest array';END IF;
+  result:=s3o_serp_advanced_token(jsonb_array_length(j)::text);sub:=left(kind,length(kind)-2);
+  FOR v IN SELECT e.value FROM jsonb_array_elements(j) WITH ORDINALITY e(value,ord) ORDER BY e.ord LOOP result:=result||s3o_serp_advanced_nested_tokens(v,sub);END LOOP;
+  RETURN result;
+ END IF;
+ fields:=CASE kind
+  WHEN 'summary' THEN ARRAY['type','listed']
+  WHEN 'item' THEN ARRAY['itemOrdinal','type','rankGroup','rankAbsolute','page','position','url','details']
+  WHEN 'url' THEN ARRAY['state','urlSha256','hostSha256']
+  WHEN 'paa' THEN ARRAY['questionsState','questions','otherChildCount']
+  WHEN 'question' THEN ARRAY['questionOrdinal','questionSha256','expandedState','answers','otherExpandedCount']
+  WHEN 'answer' THEN ARRAY['answerOrdinal','url','textState']
+  WHEN 'aio' THEN ARRAY['asynchronous','markdownState','elementsState','elements','otherElementCount','referencesState','references','otherReferenceCount']
+  WHEN 'element' THEN ARRAY['elementOrdinal','textState','referencesState','references','otherReferenceCount']
+  WHEN 'reference' THEN ARRAY['referenceOrdinal','url']
+  WHEN 'counts' THEN ARRAY['retainedItems','otherTopItems','organicItems','featuredSnippetItems','paaItems','aioItems','paaQuestions','paaAnswers','aioElements','aioReferences','usableUrls','unavailableUrls','unsupportedUrls']
+  ELSE NULL END;
+ -- All typed field lists above have unique nonnull keys. Checking every expected
+ -- key and an empty remainder is exactly the same object-shape predicate.
+ IF fields IS NULL OR (CASE WHEN jsonb_typeof(j)='object' THEN j ?& fields AND (j-fields)='{}'::jsonb ELSE false END) IS NOT TRUE THEN RAISE EXCEPTION 'S3o digest object shape';END IF;
+ result:=s3o_serp_advanced_token('1');
+ FOREACH k IN ARRAY fields LOOP
+  sub:=CASE k
+   WHEN 'url' THEN 'url'
+   WHEN 'details' THEN CASE j->>'type' WHEN 'PEOPLE_ALSO_ASK' THEN 'paa' WHEN 'AI_OVERVIEW' THEN 'aio' ELSE 'null' END
+   WHEN 'questions' THEN 'question[]'
+   WHEN 'answers' THEN 'answer[]'
+   WHEN 'elements' THEN 'element[]'
+   WHEN 'references' THEN 'reference[]'
+   ELSE NULL END;
+  IF sub IS NULL THEN result:=result||s3o_serp_advanced_scalar(j->k);
+  ELSE result:=result||s3o_serp_advanced_nested_tokens(j->k,sub);END IF;
+ END LOOP;
+ RETURN result;
+END $$;
