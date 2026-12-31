@@ -1,0 +1,1 @@
+{"schema":"har-http-comparison-pairs-v1","pairs":[{"family":"CONDITIONAL_GET","firstNativeOrdinal":2,"secondNativeOrdinal":3},{"family":"LOWERCASE_REDIRECT","firstNativeOrdinal":4,"secondNativeOrdinal":5}]}

@@ -1,0 +1,1163 @@
+{
+  "log": {
+    "version": "1.2",
+    "creator": {
+      "name": "WebInspector",
+      "version": "537.36"
+    },
+    "pages": [
+      {
+        "startedDateTime": "2026-01-01T00:00:00.001Z",
+        "id": "page_1",
+        "title": "https://example.com/fixture",
+        "pageTimings": {
+          "onContentLoad": 400.00009536743164,
+          "onLoad": 500
+        }
+      }
+    ],
+    "entries": [
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/fixture",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "cookies": [],
+          "content": {
+            "size": 128,
+            "mimeType": "text/html",
+            "compression": 0
+          },
+          "redirectURL": "",
+          "headersSize": 19,
+          "bodySize": 128,
+          "_transferSize": 147,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.000Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/fixture-cache",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "ETag",
+              "value": "\"synthetic-v1\""
+            },
+            {
+              "name": "Last-Modified",
+              "value": "Thu, 01 Jan 2026 00:00:00 GMT"
+            }
+          ],
+          "cookies": [],
+          "content": {
+            "size": 128,
+            "mimeType": "text/html",
+            "compression": 0
+          },
+          "redirectURL": "",
+          "headersSize": 87,
+          "bodySize": 128,
+          "_transferSize": 215,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.010Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/fixture-cache",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "If-None-Match",
+              "value": "\"synthetic-v1\""
+            },
+            {
+              "name": "If-Modified-Since",
+              "value": "Thu, 01 Jan 2026 00:00:00 GMT"
+            }
+          ],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "ETag",
+              "value": "\"synthetic-v1\""
+            },
+            {
+              "name": "Last-Modified",
+              "value": "Thu, 01 Jan 2026 00:00:00 GMT"
+            }
+          ],
+          "cookies": [],
+          "content": {
+            "size": 0,
+            "mimeType": "text/html"
+          },
+          "redirectURL": "",
+          "headersSize": 97,
+          "bodySize": 0,
+          "_transferSize": 97,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.020Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/FiXture-Case",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 301,
+          "statusText": "Moved Permanently",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "Location",
+              "value": "/fixture-case"
+            }
+          ],
+          "cookies": [],
+          "content": {
+            "size": 0,
+            "mimeType": "text/html",
+            "compression": 0
+          },
+          "redirectURL": "/fixture-case",
+          "headersSize": 59,
+          "bodySize": 0,
+          "_transferSize": 59,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.030Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/fixture-case",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "cookies": [],
+          "content": {
+            "size": 128,
+            "mimeType": "text/html",
+            "compression": 0
+          },
+          "redirectURL": "",
+          "headersSize": 19,
+          "bodySize": 128,
+          "_transferSize": 147,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.040Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/fixture-cache-ok",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "ETag",
+              "value": "\"synthetic-v1\""
+            },
+            {
+              "name": "Last-Modified",
+              "value": "Thu, 01 Jan 2026 00:00:00 GMT"
+            }
+          ],
+          "cookies": [],
+          "content": {
+            "size": 128,
+            "mimeType": "text/html",
+            "compression": 0
+          },
+          "redirectURL": "",
+          "headersSize": 87,
+          "bodySize": 128,
+          "_transferSize": 215,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.050Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/fixture-cache-ok",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "If-None-Match",
+              "value": "\"synthetic-v1\""
+            },
+            {
+              "name": "If-Modified-Since",
+              "value": "Thu, 01 Jan 2026 00:00:00 GMT"
+            }
+          ],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "ETag",
+              "value": "\"synthetic-v1\""
+            },
+            {
+              "name": "Last-Modified",
+              "value": "Thu, 01 Jan 2026 00:00:00 GMT"
+            }
+          ],
+          "cookies": [],
+          "content": {
+            "size": 256,
+            "mimeType": "text/html",
+            "compression": 0
+          },
+          "redirectURL": "",
+          "headersSize": 87,
+          "bodySize": 256,
+          "_transferSize": 343,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.060Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/Fixture-Case-Ok",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "cookies": [],
+          "content": {
+            "size": 128,
+            "mimeType": "text/html",
+            "compression": 0
+          },
+          "redirectURL": "",
+          "headersSize": 19,
+          "bodySize": 128,
+          "_transferSize": 147,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.070Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/fixture-case-ok",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "cookies": [],
+          "content": {
+            "size": 128,
+            "mimeType": "text/html",
+            "compression": 0
+          },
+          "redirectURL": "",
+          "headersSize": 19,
+          "bodySize": 128,
+          "_transferSize": 147,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.080Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/fixture-cache-mismatch",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "ETag",
+              "value": "\"synthetic-v1\""
+            },
+            {
+              "name": "Last-Modified",
+              "value": "Thu, 01 Jan 2026 00:00:00 GMT"
+            }
+          ],
+          "cookies": [],
+          "content": {
+            "size": 128,
+            "mimeType": "text/html",
+            "compression": 0
+          },
+          "redirectURL": "",
+          "headersSize": 87,
+          "bodySize": 128,
+          "_transferSize": 215,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.090Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/fixture-cache-mismatch",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "If-None-Match",
+              "value": "\"synthetic-v2\""
+            },
+            {
+              "name": "If-Modified-Since",
+              "value": "Thu, 01 Jan 2026 00:00:00 GMT"
+            }
+          ],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "cookies": [],
+          "content": {
+            "size": 0,
+            "mimeType": "text/html"
+          },
+          "redirectURL": "",
+          "headersSize": 29,
+          "bodySize": 0,
+          "_transferSize": 29,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.100Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/fixture-cache-duplicate",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "ETag",
+              "value": "\"synthetic-v1\""
+            },
+            {
+              "name": "Last-Modified",
+              "value": "Thu, 01 Jan 2026 00:00:00 GMT"
+            },
+            {
+              "name": "eTAG",
+              "value": "\"synthetic-v1\""
+            }
+          ],
+          "cookies": [],
+          "content": {
+            "size": 128,
+            "mimeType": "text/html",
+            "compression": 0
+          },
+          "redirectURL": "",
+          "headersSize": 109,
+          "bodySize": 128,
+          "_transferSize": 237,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.110Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/fixture-cache-duplicate",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "If-None-Match",
+              "value": "\"synthetic-v1\""
+            },
+            {
+              "name": "If-Modified-Since",
+              "value": "Thu, 01 Jan 2026 00:00:00 GMT"
+            }
+          ],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "cookies": [],
+          "content": {
+            "size": 0,
+            "mimeType": "text/html"
+          },
+          "redirectURL": "",
+          "headersSize": 29,
+          "bodySize": 0,
+          "_transferSize": 29,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.120Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/fixture-cache-single",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "ETag",
+              "value": "\"synthetic-v1\""
+            }
+          ],
+          "cookies": [],
+          "content": {
+            "size": 128,
+            "mimeType": "text/html",
+            "compression": 0
+          },
+          "redirectURL": "",
+          "headersSize": 41,
+          "bodySize": 128,
+          "_transferSize": 169,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.130Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/fixture-cache-single",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "If-None-Match",
+              "value": "\"synthetic-v1\""
+            }
+          ],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "cookies": [],
+          "content": {
+            "size": 0,
+            "mimeType": "text/html"
+          },
+          "redirectURL": "",
+          "headersSize": 29,
+          "bodySize": 0,
+          "_transferSize": 29,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.140Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/Fixture-Case-Wrong",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 301,
+          "statusText": "Moved Permanently",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "Location",
+              "value": "/fixture-other"
+            }
+          ],
+          "cookies": [],
+          "content": {
+            "size": 0,
+            "mimeType": "text/html",
+            "compression": 0
+          },
+          "redirectURL": "/fixture-other",
+          "headersSize": 60,
+          "bodySize": 0,
+          "_transferSize": 60,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.150Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/fixture-case-wrong",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "cookies": [],
+          "content": {
+            "size": 128,
+            "mimeType": "text/html",
+            "compression": 0
+          },
+          "redirectURL": "",
+          "headersSize": 19,
+          "bodySize": 128,
+          "_transferSize": 147,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.160Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/Fixture-Case-Unsafe",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 301,
+          "statusText": "Moved Permanently",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "Location",
+              "value": "//example.com/fixture-case-unsafe"
+            }
+          ],
+          "cookies": [],
+          "content": {
+            "size": 0,
+            "mimeType": "text/html",
+            "compression": 0
+          },
+          "redirectURL": "//example.com/fixture-case-unsafe",
+          "headersSize": 79,
+          "bodySize": 0,
+          "_transferSize": 79,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.170Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/fixture-case-unsafe",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "cookies": [],
+          "content": {
+            "size": 128,
+            "mimeType": "text/html",
+            "compression": 0
+          },
+          "redirectURL": "",
+          "headersSize": 19,
+          "bodySize": 128,
+          "_transferSize": 147,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.180Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/fixture-cache-memory",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "ETag",
+              "value": "\"synthetic-v1\""
+            },
+            {
+              "name": "Last-Modified",
+              "value": "Thu, 01 Jan 2026 00:00:00 GMT"
+            }
+          ],
+          "cookies": [],
+          "content": {
+            "size": 128,
+            "mimeType": "text/html",
+            "compression": 0
+          },
+          "redirectURL": "",
+          "headersSize": 87,
+          "bodySize": 128,
+          "_transferSize": 215,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.190Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "pageref": "page_1"
+      },
+      {
+        "_initiator": null,
+        "_priority": null,
+        "_resourceType": "document",
+        "cache": {},
+        "request": {
+          "method": "GET",
+          "url": "https://example.com/fixture-cache-memory",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "If-None-Match",
+              "value": "\"synthetic-v1\""
+            },
+            {
+              "name": "If-Modified-Since",
+              "value": "Thu, 01 Jan 2026 00:00:00 GMT"
+            }
+          ],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "httpVersion": "HTTP/1.1",
+          "headers": [],
+          "cookies": [],
+          "content": {
+            "size": 0,
+            "mimeType": "text/html"
+          },
+          "redirectURL": "",
+          "headersSize": 29,
+          "bodySize": 0,
+          "_transferSize": 29,
+          "_error": null,
+          "_fetchedViaServiceWorker": false
+        },
+        "serverIPAddress": "",
+        "startedDateTime": "2026-01-01T00:00:00.200Z",
+        "time": 30.99989891052246,
+        "timings": {
+          "blocked": 0.9999275207519531,
+          "dns": -1,
+          "ssl": -1,
+          "connect": -1,
+          "send": 0,
+          "wait": 19.999980926513672,
+          "receive": 9.999990463256836,
+          "_blocked_queueing": 0.9999275207519531
+        },
+        "_fromCache": "memory",
+        "pageref": "page_1"
+      }
+    ]
+  }
+}
