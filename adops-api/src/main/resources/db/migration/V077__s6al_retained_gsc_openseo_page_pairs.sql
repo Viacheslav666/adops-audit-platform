@@ -2120,7 +2120,53 @@ BEGIN
  THEN RAISE EXCEPTION 'S6m incomplete exact rule/evidence union';END IF;
 
  IF pl.evaluator_revision='stored-import-evaluator-v35' AND pl.rule_ids ? 'F-09' THEN
-  f09_expected:=s6al_expected(pl);
+  -- Full plan/original proof has already run above in this SAME STABLE invocation.
+  -- Re-bind both actual immutable receipts at the same snapshot with existing compact helpers.
+  -- Keep the independent full s6al_expected(p) proof for direct calls and result guards.
+  -- Do not move this local block before the full s6m_plan_proof(pl) run-envelope check.
+  DECLARE actual s6_stored_plan%ROWTYPE;gs jsonb;os jsonb;q jsonb;o jsonb;m jsonb;derived jsonb;pair jsonb;refs jsonb:='[]';matched int:=0;report_end timestamptz;reason text;
+  DECLARE missing text[]:=ARRAY['CONTENT_GAP_INSPECTION','CONTROLLED_PERIOD_COMPARISON','GA4_ORGANIC_LANDING_KEY_EVENTS','INDEPENDENT_GSC_VERIFICATION','INTENT_ALIGNMENT_EVIDENCE','LIVE_INTEGRATION_VERIFICATION','URL_VARIANT_REVIEW'];
+  BEGIN
+   SELECT * INTO actual FROM s6_stored_plan WHERE (workspace_id,project_id,id)=(pl.workspace_id,pl.project_id,pl.id);
+   IF NOT FOUND OR actual IS DISTINCT FROM pl OR actual.sources::text COLLATE "C" IS DISTINCT FROM pl.sources::text COLLATE "C" OR pl.workspace_id IS DISTINCT FROM nullif(current_setting('adops.workspace_id',true),'')::uuid OR pl.evaluator_revision IS DISTINCT FROM 'stored-import-evaluator-v35' OR NOT pl.rule_ids ? 'F-09' THEN RAISE EXCEPTION 'S6al exact expected plan binding';END IF;
+   BEGIN
+    PERFORM s6al_residual_sources(pl.evaluator_revision,pl.rule_ids,pl.sources);
+   EXCEPTION WHEN lock_not_available OR query_canceled THEN RAISE;WHEN OTHERS THEN RAISE EXCEPTION USING ERRCODE='XX000',MESSAGE='INVALID_STORED_SOURCE';END;
+   SELECT j INTO gs FROM jsonb_array_elements(pl.sources) j WHERE j->>'source'='GSC_PAGE_CSV';
+   SELECT j INTO os FROM jsonb_array_elements(pl.sources) j WHERE j->>'source'='OPENSEO';
+   IF gs IS NOT NULL THEN
+    q:=s6ak_bound_page(pl);
+    IF q IS NULL THEN RAISE EXCEPTION USING ERRCODE='XX000',MESSAGE='INVALID_STORED_SOURCE';END IF;
+    m:=q->'declared';report_end:=(((m->>'endDate')::date+1)::timestamp AT TIME ZONE 'America/Los_Angeles');
+   END IF;
+   IF os IS NOT NULL THEN
+    o:=s6al_bound_openseo(pl);
+    IF o IS NULL THEN RAISE EXCEPTION USING ERRCODE='XX000',MESSAGE='INVALID_STORED_SOURCE';END IF;
+   END IF;
+   IF gs IS NULL OR os IS NULL THEN
+    reason:='OWNER_SELECTED_F09_SOURCES_REQUIRED';
+    IF gs IS NULL THEN missing:=array_append(missing,'OWNER_SELECTED_GSC_PAGE_REPORT');END IF;
+    IF os IS NULL THEN missing:=array_append(missing,'OWNER_SELECTED_OPENSEO_AUDIT');END IF;
+   ELSIF m->>'scope' IS DISTINCT FROM 'OVERALL' OR m->>'searchType' IS DISTINCT FROM 'WEB' THEN reason:='F09_GSC_SCOPE_INCOMPATIBLE';missing:=array_append(missing,'GSC_WEB_OVERALL_PAGE_SCOPE');
+   ELSIF m->'ownerDeclaredFinal' IS DISTINCT FROM 'true'::jsonb OR report_end>(gs->>'importedAt')::timestamptz OR report_end>pl.created_at OR (m->>'endDate')::date>=(pl.created_at AT TIME ZONE 'America/Los_Angeles')::date THEN reason:='F09_GSC_PERIOD_NOT_DECLARED_COMPLETE';missing:=array_append(missing,'COMPLETE_OWNER_DECLARED_GSC_PERIOD');
+   ELSIF gs->>'freshness' IS DISTINCT FROM 'FRESH' OR os->>'freshness' IS DISTINCT FROM 'FRESH' THEN
+    reason:='F09_FRESH_SOURCES_REQUIRED';
+    IF gs->>'freshness' IS DISTINCT FROM 'FRESH' THEN missing:=array_append(missing,'FRESH_GSC_PAGE_REPORT');END IF;
+    IF os->>'freshness' IS DISTINCT FROM 'FRESH' THEN missing:=array_append(missing,'FRESH_OPENSEO_AUDIT');END IF;
+   ELSE
+    derived:=s6al_pair_rows(q,o,(gs->>'importedAt')::timestamptz,(os->>'importedAt')::timestamptz,pl.created_at,pl.max_age_days,NULL,NULL);
+    matched:=(derived->>'matched')::int;
+    IF matched=0 THEN reason:='NO_RETAINED_F09_PAGE_PAIR';missing:=array_append(missing,'RETAINED_F09_PAGE_PAIRS');
+    ELSE
+     reason:='RETAINED_F09_PAGE_PAIRS';
+     FOR pair IN SELECT j FROM jsonb_array_elements(derived->'rows') WITH ORDINALITY t(j,ord) ORDER BY ord LOOP
+      refs:=refs||jsonb_build_array(jsonb_build_object('source','GSC_PAGE_CSV','importId',gs->>'importId','kind','GSC_F09_PAGE_ROW','ordinal',(pair#>>'{gscF09PageRow,pageOrdinal}')::int),jsonb_build_object('source','OPENSEO','importId',os->>'importId','kind','OPENSEO_F09_PAGE_ROW','ordinal',(pair#>>'{openSeoF09PageRow,pageOrdinal}')::int));
+     END LOOP;
+     IF jsonb_array_length(refs)<>least(matched,100) OR matched NOT BETWEEN 2 AND 1000 OR matched%2<>0 THEN RAISE EXCEPTION USING ERRCODE='XX000',MESSAGE='INVALID_STORED_SOURCE';END IF;
+    END IF;
+   END IF;
+   f09_expected:=jsonb_build_object('verdict',CASE WHEN matched=0 THEN 'NO_DATA' ELSE 'PARTIAL' END,'reasonCodes',jsonb_build_array(reason),'missingSources',(SELECT jsonb_agg(v ORDER BY v COLLATE "C") FROM unnest(missing) v),'matched',matched,'omitted',greatest(0,matched-100),'refs',refs);
+  END;
   SELECT coalesce(jsonb_agg(jsonb_build_object('source',e.source,'importId',e.import_id,'kind',e.kind,'ordinal',e.ordinal) ORDER BY e.kind COLLATE "C",e.ordinal,e.id),'[]'::jsonb) INTO actual_refs FROM s6_stored_evidence e WHERE (e.workspace_id,e.project_id,e.run_id)=(w,pid,rr.id) AND e.kind IN ('GSC_F09_PAGE_ROW','OPENSEO_F09_PAGE_ROW');
   IF actual_refs IS DISTINCT FROM (SELECT coalesce(jsonb_agg(j ORDER BY (j->>'kind') COLLATE "C",(j->>'ordinal')::int),'[]'::jsonb) FROM jsonb_array_elements(f09_expected->'refs') j) THEN RAISE EXCEPTION 'S6al exact paired physical evidence union';END IF;
  END IF;
@@ -2490,4 +2536,135 @@ BEGIN
   ELSE result:=result||s3o_serp_advanced_nested_tokens(j->k,sub);END IF;
  END LOOP;
  RETURN result;
+END $$;
+
+CREATE OR REPLACE FUNCTION s3o_serp_advanced_url(u jsonb) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE st text;empty_sha constant text:='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+BEGIN
+ IF (CASE WHEN jsonb_typeof(u)='object' THEN u ?& ARRAY['state','urlSha256','hostSha256'] AND (u-ARRAY['state','urlSha256','hostSha256'])='{}'::jsonb ELSE false END) IS NOT TRUE THEN RAISE EXCEPTION 'S3o URL shape';END IF;
+ st:=s3o_serp_advanced_enum(u,'state',ARRAY['USABLE','UNAVAILABLE','UNSAFE_OR_UNSUPPORTED']);
+ IF st='USABLE' THEN
+  IF s3d_sha(u,'urlSha256')=empty_sha OR s3d_sha(u,'hostSha256')=empty_sha THEN RAISE EXCEPTION 'S3o URL digest';END IF;
+  RETURN 11;
+ END IF;
+ IF u->'urlSha256' IS DISTINCT FROM 'null'::jsonb OR u->'hostSha256' IS DISTINCT FROM 'null'::jsonb THEN RAISE EXCEPTION 'S3o URL state';END IF;
+ RETURN CASE st WHEN 'UNAVAILABLE' THEN 12 ELSE 13 END;
+END $$;
+
+CREATE OR REPLACE FUNCTION s3o_serp_advanced_refs(d jsonb,c int[]) RETURNS int[] LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE j jsonb;idx int;st text;u jsonb;ut text;last_url_text text;last_url_idx int;
+BEGIN
+ st:=s3o_serp_advanced_enum(d,'referencesState',ARRAY['NOT_AVAILABLE','ARRAY_RETAINED']);
+ PERFORM s3o_serp_advanced_array(d->'references',st,s3d_count(d,'otherReferenceCount'),'referenceOrdinal',50);
+ FOR j IN SELECT e.value FROM jsonb_array_elements(d->'references') WITH ORDINALITY e(value,ord) ORDER BY e.ord LOOP
+  IF (CASE WHEN jsonb_typeof(j)='object' THEN j ?& ARRAY['referenceOrdinal','url'] AND (j-ARRAY['referenceOrdinal','url'])='{}'::jsonb ELSE false END) IS NOT TRUE THEN RAISE EXCEPTION 'S3o reference shape';END IF;
+  -- Only reuse the last successfully checked immutable URL inside this
+  -- invocation after exact canonical-text equality; all reference shapes,
+  -- ordinal checks and per-occurrence counts remain independent.
+  u:=j->'url';ut:=u::text;
+  IF last_url_idx IS NOT NULL AND ut COLLATE "C" IS NOT DISTINCT FROM last_url_text COLLATE "C" THEN idx:=last_url_idx;
+  ELSE idx:=s3o_serp_advanced_url(u);last_url_text:=ut;last_url_idx:=idx;END IF;
+  c[idx]:=c[idx]+1;c[10]:=c[10]+1;
+ END LOOP;
+ RETURN c;
+END $$;
+
+CREATE OR REPLACE FUNCTION s3o_serp_advanced_validate(r jsonb,ws uuid,p uuid,cfg uuid,cat text,rid uuid,origin_sha text,recorded timestamptz,held boolean,scope boolean,no_secrets boolean,ack boolean) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE k text;item jsonb;d jsonb;q jsonb;a jsonb;e jsonb;summary jsonb;f jsonb;st text;typ text;idx int;idx_type int;ord int:=0;n bigint;parsed timestamptz;observed timestamptz;tokens bigint;depth_n int;deep_refs boolean:=false;
+DECLARE types text[]:=ARRAY['ORGANIC','FEATURED_SNIPPET','PEOPLE_ALSO_ASK','AI_OVERVIEW'];listed boolean[]:=array_fill(false,ARRAY[4]);
+DECLARE count_fields text[]:=ARRAY['retainedItems','otherTopItems','organicItems','featuredSnippetItems','paaItems','aioItems','paaQuestions','paaAnswers','aioElements','aioReferences','usableUrls','unavailableUrls','unsupportedUrls'];counts int[]:=array_fill(0,ARRAY[13]);
+DECLARE empty_sha constant text:='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';arr_states text[]:=ARRAY['NOT_AVAILABLE','ARRAY_RETAINED'];text_states text[]:=ARRAY['UNAVAILABLE','EMPTY','NONEMPTY'];
+BEGIN
+ IF r IS NULL OR octet_length(r::text)>1048576 OR (CASE WHEN jsonb_typeof(r)='object' THEN r ?& ARRAY['receiptId','workspaceId','projectId','configVersionId','catalogVersionId','expectedOriginSha256','source','sourceVersion','normalizerRevision','bindingRevision','sourceTrust','authorizesMetricPass','populationCoverageKnown','parsedAt','fileSha256','fileBytes','bindingSha256','declarationSha256','normalizedSha256','nativeApiVersion','nativeFileSha256','nativeFileBytes','adapterRevision','querySha256','searchDomainSha256','locationCode','languageCode','device','os','observedAt','spellState','correctionType','correctedQuerySha256','nativeItemsState','nativeItemsCount','typeSummary','items','counts'] AND (r-ARRAY['receiptId','workspaceId','projectId','configVersionId','catalogVersionId','expectedOriginSha256','source','sourceVersion','normalizerRevision','bindingRevision','sourceTrust','authorizesMetricPass','populationCoverageKnown','parsedAt','fileSha256','fileBytes','bindingSha256','declarationSha256','normalizedSha256','nativeApiVersion','nativeFileSha256','nativeFileBytes','adapterRevision','querySha256','searchDomainSha256','locationCode','languageCode','device','os','observedAt','spellState','correctionType','correctedQuerySha256','nativeItemsState','nativeItemsCount','typeSummary','items','counts'])='{}'::jsonb ELSE false END) IS NOT TRUE
+ OR origin_sha IS NULL OR recorded IS NULL OR NOT isfinite(recorded) OR held IS DISTINCT FROM true OR scope IS DISTINCT FROM true OR no_secrets IS DISTINCT FROM true OR ack IS DISTINCT FROM true THEN RAISE EXCEPTION 'S3o receipt envelope';END IF;
+ FOREACH k IN ARRAY ARRAY['receiptId','workspaceId','projectId','configVersionId','catalogVersionId','source','sourceVersion','normalizerRevision','bindingRevision','sourceTrust','adapterRevision'] LOOP
+  IF jsonb_typeof(r->k) IS DISTINCT FROM 'string' THEN RAISE EXCEPTION 'S3o scalar identity';END IF;
+ END LOOP;
+ IF ROW(r->>'receiptId',r->>'workspaceId',r->>'projectId',r->>'configVersionId',r->>'catalogVersionId',r->>'expectedOriginSha256',r->>'source',r->>'sourceVersion',r->>'normalizerRevision',r->>'bindingRevision',r->>'sourceTrust',r->>'adapterRevision')
+ IS DISTINCT FROM ROW(rid::text,ws::text,p::text,cfg::text,cat,origin_sha,'SERP_ADVANCED_OWNER','owner-upload-v1','dataforseo-google-organic-task-get-advanced-v1','serp-advanced-binding-v1','OWNER_UPLOADED_UNVERIFIED','serp-advanced-offline-v1') OR cat<>'2026-12-23-v1'
+ OR r->'authorizesMetricPass' IS DISTINCT FROM 'false'::jsonb OR r->'populationCoverageKnown' IS DISTINCT FROM 'false'::jsonb THEN RAISE EXCEPTION 'S3o identity/trust';END IF;
+ FOREACH k IN ARRAY ARRAY['expectedOriginSha256','fileSha256','nativeFileSha256','querySha256','searchDomainSha256'] LOOP
+  IF s3d_sha(r,k)=empty_sha THEN RAISE EXCEPTION 'S3o nonempty digest';END IF;
+ END LOOP;
+ FOREACH k IN ARRAY ARRAY['bindingSha256','declarationSha256','normalizedSha256'] LOOP PERFORM s3d_sha(r,k);END LOOP;
+ IF s3d_count(r,'fileBytes') NOT BETWEEN 1 AND 524288 OR s3d_count(r,'nativeFileBytes') NOT BETWEEN 1 AND 16777216 OR s3d_count(r,'locationCode') NOT BETWEEN 1 AND 2147483647 THEN RAISE EXCEPTION 'S3o declared bounds';END IF;
+ IF jsonb_typeof(r->'nativeApiVersion') IS DISTINCT FROM 'string' OR length(r->>'nativeApiVersion')>32 OR r->>'nativeApiVersion'!~'^[0-9]+(\.[0-9]+){1,3}$'
+ OR jsonb_typeof(r->'languageCode') IS DISTINCT FROM 'string' OR length(r->>'languageCode')>22 OR r->>'languageCode'!~'^[a-z]{2,3}(-[a-z0-9]{2,8}){0,2}$' THEN RAISE EXCEPTION 'S3o native metadata shape';END IF;
+ typ:=s3o_serp_advanced_enum(r,'device',ARRAY['DESKTOP','MOBILE']);
+ st:=s3o_serp_advanced_enum(r,'os',ARRAY['WINDOWS','MACOS','ANDROID','IOS']);
+ IF (typ='DESKTOP' AND st NOT IN ('WINDOWS','MACOS')) OR (typ='MOBILE' AND st NOT IN ('ANDROID','IOS')) THEN RAISE EXCEPTION 'S3o device/OS';END IF;
+ st:=s3o_serp_advanced_enum(r,'spellState',ARRAY['NONE_REPORTED','CORRECTION_REPORTED']);
+ IF st='NONE_REPORTED' THEN
+  IF r->'correctionType' IS DISTINCT FROM 'null'::jsonb OR r->'correctedQuerySha256' IS DISTINCT FROM 'null'::jsonb THEN RAISE EXCEPTION 'S3o spell state';END IF;
+ ELSE
+  PERFORM s3o_serp_advanced_enum(r,'correctionType',ARRAY['DID_YOU_MEAN','SHOWING_RESULTS_FOR','NO_RESULTS_FOUND_FOR','INCLUDING_RESULTS_FOR']);
+  IF s3d_sha(r,'correctedQuerySha256')=empty_sha THEN RAISE EXCEPTION 'S3o correction digest';END IF;
+ END IF;
+ parsed:=s3n_browser_comparison_time(r,'parsedAt');observed:=s3o_serp_advanced_observed_time(r,'observedAt');
+ IF parsed>recorded OR observed>recorded THEN RAISE EXCEPTION 'S3o receipt chronology';END IF;
+ IF jsonb_typeof(r->'typeSummary') IS DISTINCT FROM 'array' OR jsonb_array_length(r->'typeSummary')<>4 THEN RAISE EXCEPTION 'S3o type inventory';END IF;
+ FOR summary IN SELECT x.value FROM jsonb_array_elements(r->'typeSummary') WITH ORDINALITY x(value,ord) ORDER BY x.ord LOOP
+  ord:=ord+1;
+  IF (CASE WHEN jsonb_typeof(summary)='object' THEN summary ?& ARRAY['type','listed'] AND (summary-ARRAY['type','listed'])='{}'::jsonb ELSE false END) IS NOT TRUE OR jsonb_typeof(summary->'type') IS DISTINCT FROM 'string' OR summary->>'type' IS DISTINCT FROM types[ord] OR jsonb_typeof(summary->'listed') IS DISTINCT FROM 'boolean' THEN RAISE EXCEPTION 'S3o type summary shape';END IF;
+  listed[ord]:=(summary->>'listed')::boolean;
+ END LOOP;
+ st:=s3o_serp_advanced_enum(r,'nativeItemsState',arr_states);n:=s3d_count(r,'nativeItemsCount');
+ IF n>500 OR jsonb_typeof(r->'items') IS DISTINCT FROM 'array' OR jsonb_array_length(r->'items')>100 THEN RAISE EXCEPTION 'S3o top items';END IF;
+ counts[1]:=jsonb_array_length(r->'items');counts[2]:=n-counts[1];
+ PERFORM s3o_serp_advanced_array(r->'items',st,counts[2],'itemOrdinal',500);
+ FOR item IN SELECT x.value FROM jsonb_array_elements(r->'items') WITH ORDINALITY x(value,ord) ORDER BY x.ord LOOP
+  IF (CASE WHEN jsonb_typeof(item)='object' THEN item ?& ARRAY['itemOrdinal','type','rankGroup','rankAbsolute','page','position','url','details'] AND (item-ARRAY['itemOrdinal','type','rankGroup','rankAbsolute','page','position','url','details'])='{}'::jsonb ELSE false END) IS NOT TRUE OR s3d_count(item,'rankGroup') NOT BETWEEN 1 AND 1000 OR s3d_count(item,'rankAbsolute') NOT BETWEEN 1 AND 1000 OR s3d_count(item,'page') NOT BETWEEN 1 AND 100 THEN RAISE EXCEPTION 'S3o item shape/rank';END IF;
+  typ:=s3o_serp_advanced_enum(item,'type',types);idx_type:=array_position(types,typ);
+  IF listed[idx_type] IS DISTINCT FROM true THEN RAISE EXCEPTION 'S3o unlisted retained type';END IF;
+  counts[idx_type+2]:=counts[idx_type+2]+1;
+  PERFORM s3o_serp_advanced_enum(item,'position',ARRAY['LEFT','RIGHT']);d:=item->'details';
+  IF typ IN ('ORGANIC','FEATURED_SNIPPET') THEN
+   IF d IS DISTINCT FROM 'null'::jsonb THEN RAISE EXCEPTION 'S3o no detail';END IF;
+   idx:=s3o_serp_advanced_url(item->'url');counts[idx]:=counts[idx]+1;
+  ELSIF typ='PEOPLE_ALSO_ASK' THEN
+   IF item->'url' IS DISTINCT FROM 'null'::jsonb OR (CASE WHEN jsonb_typeof(d)='object' THEN d ?& ARRAY['questionsState','questions','otherChildCount'] AND (d-ARRAY['questionsState','questions','otherChildCount'])='{}'::jsonb ELSE false END) IS NOT TRUE THEN RAISE EXCEPTION 'S3o PAA shape';END IF;
+   st:=s3o_serp_advanced_enum(d,'questionsState',arr_states);
+   PERFORM s3o_serp_advanced_array(d->'questions',st,s3d_count(d,'otherChildCount'),'questionOrdinal',30);
+   counts[7]:=counts[7]+jsonb_array_length(d->'questions');
+   FOR q IN SELECT x.value FROM jsonb_array_elements(d->'questions') WITH ORDINALITY x(value,ord) ORDER BY x.ord LOOP
+    IF (CASE WHEN jsonb_typeof(q)='object' THEN q ?& ARRAY['questionOrdinal','questionSha256','expandedState','answers','otherExpandedCount'] AND (q-ARRAY['questionOrdinal','questionSha256','expandedState','answers','otherExpandedCount'])='{}'::jsonb ELSE false END) IS NOT TRUE OR s3d_sha(q,'questionSha256')=empty_sha THEN RAISE EXCEPTION 'S3o question shape';END IF;
+    st:=s3o_serp_advanced_enum(q,'expandedState',arr_states);
+    PERFORM s3o_serp_advanced_array(q->'answers',st,s3d_count(q,'otherExpandedCount'),'answerOrdinal',20);
+    counts[8]:=counts[8]+jsonb_array_length(q->'answers');
+    FOR a IN SELECT x.value FROM jsonb_array_elements(q->'answers') WITH ORDINALITY x(value,ord) ORDER BY x.ord LOOP
+     IF (CASE WHEN jsonb_typeof(a)='object' THEN a ?& ARRAY['answerOrdinal','url','textState'] AND (a-ARRAY['answerOrdinal','url','textState'])='{}'::jsonb ELSE false END) IS NOT TRUE THEN RAISE EXCEPTION 'S3o PAA answer shape';END IF;
+     PERFORM s3o_serp_advanced_enum(a,'textState',text_states);idx:=s3o_serp_advanced_url(a->'url');counts[idx]:=counts[idx]+1;
+    END LOOP;
+   END LOOP;
+  ELSE
+   IF item->'url' IS DISTINCT FROM 'null'::jsonb OR (CASE WHEN jsonb_typeof(d)='object' THEN d ?& ARRAY['asynchronous','markdownState','elementsState','elements','otherElementCount','referencesState','references','otherReferenceCount'] AND (d-ARRAY['asynchronous','markdownState','elementsState','elements','otherElementCount','referencesState','references','otherReferenceCount'])='{}'::jsonb ELSE false END) IS NOT TRUE OR jsonb_typeof(d->'asynchronous') IS DISTINCT FROM 'boolean' THEN RAISE EXCEPTION 'S3o AIO shape';END IF;
+   PERFORM s3o_serp_advanced_enum(d,'markdownState',text_states);st:=s3o_serp_advanced_enum(d,'elementsState',arr_states);
+   PERFORM s3o_serp_advanced_array(d->'elements',st,s3d_count(d,'otherElementCount'),'elementOrdinal',30);
+   counts[9]:=counts[9]+jsonb_array_length(d->'elements');counts:=s3o_serp_advanced_refs(d,counts);
+   FOR e IN SELECT x.value FROM jsonb_array_elements(d->'elements') WITH ORDINALITY x(value,ord) ORDER BY x.ord LOOP
+    IF (CASE WHEN jsonb_typeof(e)='object' THEN e ?& ARRAY['elementOrdinal','textState','referencesState','references','otherReferenceCount'] AND (e-ARRAY['elementOrdinal','textState','referencesState','references','otherReferenceCount'])='{}'::jsonb ELSE false END) IS NOT TRUE THEN RAISE EXCEPTION 'S3o AIO element shape';END IF;
+    PERFORM s3o_serp_advanced_enum(e,'textState',text_states);counts:=s3o_serp_advanced_refs(e,counts);deep_refs:=deep_refs OR jsonb_array_length(e->'references')>0;
+   END LOOP;
+  END IF;
+ END LOOP;
+ IF (CASE WHEN jsonb_typeof(r->'counts')='object' THEN (r->'counts') ?& count_fields AND ((r->'counts')-count_fields)='{}'::jsonb ELSE false END) IS NOT TRUE THEN RAISE EXCEPTION 'S3o count shape';END IF;
+ FOR idx IN 1..13 LOOP IF s3d_count(r->'counts',count_fields[idx]) IS DISTINCT FROM counts[idx]::bigint THEN RAISE EXCEPTION 'S3o count mismatch';END IF;END LOOP;
+ -- All file-shaped fields and every retained child above are now fully typed.
+ -- The reconstructed file has twenty root keys, eighteen scalar leaves and
+ -- two arrays; the four summaries have two keys and two scalar leaves each.
+ -- Count the exact former tree traversal from validated shapes: an object
+ -- costs 2+keys, an array 2, each scalar/null 1. Each item contributes 16
+ -- before url/details; typed URL costs 8, null 1; PAA/AIO details cost 9/20
+ -- before children; question/answer/element/reference cost 13/15/13/13.
+ tokens:=68+25::bigint*(counts[3]+counts[4])+26::bigint*counts[5]+37::bigint*counts[6]
+  +13::bigint*(counts[7]+counts[9]+counts[10])+15::bigint*counts[8];
+ -- Exact maximal depth: root=1, summary leaves=4, item ordinary leaves=5,
+ -- child question/element leaves=7, top AIO references=8, answer/element
+ -- reference URL leaves=10. All nullable values are counted as scalar leaves.
+ depth_n:=CASE WHEN counts[8]>0 OR deep_refs THEN 10 WHEN counts[10]>0 THEN 8
+  WHEN counts[7]>0 OR counts[9]>0 THEN 7 WHEN counts[1]>0 THEN 5 ELSE 4 END;
+ IF tokens>50000 OR depth_n>12 THEN RAISE EXCEPTION 'S3o global typed structure cap';END IF;
+ IF r->>'bindingSha256' IS DISTINCT FROM s3o_serp_advanced_binding_digest(r)
+ OR r->>'declarationSha256' IS DISTINCT FROM s3o_serp_advanced_declaration_digest(r,held,scope,no_secrets,ack)
+ OR r->>'normalizedSha256' IS DISTINCT FROM s3o_serp_advanced_normalized_digest(r) THEN RAISE EXCEPTION 'S3o immutable digest';END IF;
 END $$;
