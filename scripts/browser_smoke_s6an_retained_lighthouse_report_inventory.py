@@ -249,6 +249,9 @@ with sync_playwright() as pw:
         assert next(x for x in rr if x["ruleId"]=="S-04")["verdict"]=="NO_DATA" and {e["kind"] for e in ev}=={kind}
         pl,rl,_=scenario(["S-07","S-04"],[ref(local)]);rr,ev=check(pl,rl,reason=origin_required)
         assert next(x for x in rr if x["ruleId"]=="S-04")["verdict"]=="PARTIAL" and {e["kind"] for e in ev}=={"LIGHTHOUSE_AUDIT"}
+        local_audits=ev
+        assert len(local_audits)==3 and {e["lighthouseAudit"]["auditKind"] for e in local_audits}=={"JS_UNUSED","CSS_UNUSED","IMAGE_RESPONSIVE"}
+        assert all(e["importId"]==local["importId"] and e["lighthouseAudit"]["state"]=="MEASURED" for e in local_audits)
         st_plan,st_run,_=scenario(["S-07"],[ref(old)]);check(st_plan,st_run,reason=stale)
         em_plan,em_run,_=scenario(["S-07"],[ref(empty)]);check(em_plan,em_run,reason=unmeasured)
         ab_plan,ab_run,_=scenario(["S-07","N-01"],[ref_query]);rr,_=check(ab_plan,ab_run,reason=absent)
@@ -270,17 +273,33 @@ with sync_playwright() as pw:
         finally:
             sql_fixture("v079_lighthouse_corruption.sql",first["importId"],fixture_mode="restore")
         assert read(run_path)==before_runs and check(frozen,run,first,first_want)==(first_rr,first_ev)
-        detail_count=len(details);reselect();open_stored()
+        expected_details=details.copy();reselect();open_stored()
         assert read(run_path)==before_runs and len(ui_posts)==4
         for nr,reason_text in ((st_run,"Выбранный отчёт Lighthouse вне срока свежести"),
             (ab_run,"Выберите сохранённый отчёт Lighthouse"),(rl,"Нужен сохранённый отчёт с заявленным владельцем источником OpenSEO или PSI"),
             (em_run,"В сохранённом отчёте нет измеренной диагностики из трёх поддерживаемых")):
-            stored.get_by_role("button",name=re.compile(re.escape(nr["runId"])+"$")).click()
+            history_button=stored.get_by_role("button",name=re.compile(re.escape(nr["runId"])+"$"))
+            if nr["runId"]==rl["runId"]:
+                local_path=source_path+"/"+local["importId"]
+                with page.expect_response(lambda r:r.url==base+local_path and r.request.method=="GET",timeout=20000) as detail_response:
+                    history_button.click()
+                assert detail_response.value.status==200
+            else:
+                history_button.click()
+            expect(result.get_by_text(re.compile("^Запуск "+re.escape(nr["runId"])+";"))).to_be_visible(timeout=20000)
             rule_item=result.get_by_text("S-07 · S-07. Расширение выборки PageSpeed для CrawlSEO · Нет данных",exact=True).locator("xpath=ancestor::li[1]")
             expect(rule_item.get_by_text(f"Причины: {reason_text}.",exact=True)).to_be_visible(timeout=20000)
             expect(result.get_by_label(label,exact=True)).to_have_count(0)
+            if nr["runId"]==rl["runId"]:
+                # Mixed S07+S04 retains the old authorized detail proof. Wait for
+                # its exact verified audit evidence, not merely a network side effect.
+                for e in local_audits:
+                    audit_item=result.locator("#stored-evidence-"+e["evidenceId"])
+                    expect(audit_item.get_by_text(e["lighthouseAudit"]["auditKind"]+" · Измерена (MEASURED)",exact=True)).to_be_visible(timeout=20000)
+                expected_details.append(local_path)
+            assert details==expected_details
         stored.get_by_role("button",name=re.compile(re.escape(rid)+"$")).click();visible(frozen,first,first_want)
-        assert len(details)==detail_count
+        assert details==expected_details
         page.get_by_role("button",name="Создать новую версию настроек",exact=True).click()
         pages=page.get_by_label("Лимит страниц",exact=True);pages.fill("123" if pages.input_value()!="123" else "124")
         page.get_by_role("button",name="Сохранить новую версию",exact=True).click()
@@ -322,7 +341,7 @@ with sync_playwright() as pw:
         wrong={"Accept":"application/json","X-Workspace-Id":str(uuid.uuid4())}
         for endpoint in (source_path+"/"+first["importId"],run_path+"/"+rid,run_path+"/"+rid+"/rules",run_path+"/"+rid+"/evidence"):
             foreign=page.request.get(base+endpoint,headers=wrong,max_redirects=0,timeout=20000);assert foreign.status in (403,404)
-        assert not blocked and not leaks and len(ui_posts)==4 and len(details)==detail_count
+        assert not blocked and not leaks and len(ui_posts)==4 and details==expected_details
         assert read("/api/v1/catalog/versions/current/evaluation-paths/v2")["supportedEvaluationPathCount"]==110
         assert read("/api/v1/catalog/versions/current/evaluation-paths")["supportedEvaluationPathCount"]==62
         print("Browser S6an actual V036 owner LHR, S07 fresh/zero/stale/origin/unmeasured/absence and independent old S04/M13/N01/F09, strict409/500 restored, F5/replay/config/masked dashboard+export/mock viewer PASS; no provider/target navigation.")
