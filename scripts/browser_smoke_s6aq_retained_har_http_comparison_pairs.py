@@ -138,7 +138,7 @@ with sync_playwright() as pw:
         small_csv=b"Query,Clicks,Impressions,CTR,Position\nsynthetic-v082-query-alpha,1,20,5%,40\n"
         day=datetime.now(ZoneInfo("America/Los_Angeles")).date()-timedelta(days=1)
         qprev=post(qp,{"configVersionId":cfg,"property":"https://example.com/","searchType":"WEB","scope":"OVERALL","startDate":(day-timedelta(days=89)).isoformat(),"endDate":day.isoformat(),"country":None,"device":None,"ownerDeclaredFinal":True,"confirmOnlyDeclaredFilters":True,"locale":"EN","delimiter":"COMMA","decimalSeparator":"DOT","ctrFormat":"PERCENT_SUFFIX","columnMap":{"query":0,"clicks":1,"impressions":2,"ctr":3,"position":4},"fileBase64":base64.b64encode(small_csv).decode("ascii")})
-        qrow=post(qi,{"previewId":qprev["previewId"],"previewHash":qprev["previewHash"],"confirmImport":True},str(uuid.uuid4()))
+        qrow=post(qi,{"previewId":qprev["previewId"],"previewHash":qprev["previewHash"],"confirmOwnerUpload":True},str(uuid.uuid4()))
         h_ref=lambda a:{"source":H,"importId":a["importId"]};qref={"source":Q,"importId":qrow["importId"]}
         def request(r,s):return {"configVersionId":cfg,"catalogVersionId":catalog,"ruleIds":r,"sourceImports":s,"maxAgeDays":30,"importantUrlSha256":[]}
         def scenario(r,s):
@@ -198,7 +198,10 @@ with sync_playwright() as pw:
         def open_stored():
             if opener.is_visible():opener.click()
         def reselect():
-            selector.select_option(value="");selector.select_option(value=p)
+            page.reload(wait_until="domcontentloaded")
+            expect(page.get_by_text("Версия каталога: "+catalog,exact=True)).to_be_visible(timeout=20000)
+            page.get_by_role("combobox",name="Рабочая область",exact=True).select_option(value=workspace)
+            selector.select_option(value=p)
             expect(page.get_by_role("heading",name=name,exact=True)).to_be_visible(timeout=20000)
         def visible():
             expect(stored.get_by_text("Сохранённые пары условных GET (HAR)",exact=True).first).to_be_visible(timeout=20000)
@@ -239,8 +242,7 @@ with sync_playwright() as pw:
             bad=fetch(runs+"/"+rid+"/evidence",status=500);assert bad["code"]=="INVALID_STORED_SOURCE" and all(x not in json.dumps(bad) for x in hidden)
         finally:corrupt("restore")
         assert verify(frozen,run,positive)==(first_rr,first_ev) and fetch(runs)==before
-        page.reload(wait_until="domcontentloaded")
-        expect(page.get_by_role("heading",name=name,exact=True)).to_be_visible(timeout=20000);open_stored()
+        reselect();open_stored()
         stored.get_by_role("button",name=re.compile(re.escape(rid)+r"$")).click();visible()
         assert len(ui_posts)==2 and not details
         page.get_by_role("button",name="Создать новую версию настроек",exact=True).click()
@@ -255,7 +257,9 @@ with sync_playwright() as pw:
         expect(sel.locator('option[value="'+rid+'"]')).to_have_count(1,timeout=20000);sel.select_option(rid)
         dash.get_by_role("button",name="Собрать сводку из выбранных данных",exact=True).click()
         expect(dash.get_by_role("region",name="Собранная сводка аудита",exact=True)).to_be_visible(timeout=30000)
-        dash.get_by_text("Связанные доказательства (4)",exact=True).click()
+        assert len(first_ev)==4 and sorted(len(r["evidenceIds"]) for r in first_rr)==[2,2]
+        related=dash.get_by_text("Связанные доказательства (2)",exact=True);expect(related).to_have_count(2)
+        for i in range(2):related.nth(i).click()
         with page.expect_download(timeout=20000) as download:dash.get_by_role("button",name="Скачать JSON-снимок сводного аудита",exact=True).click()
         raw=download.value.path().read_text();snap=json.loads(raw);index=snap["stored"]
         assert snap["schemaVersion"] in ("adops-dashboard-v8","adops-dashboard-v9")
