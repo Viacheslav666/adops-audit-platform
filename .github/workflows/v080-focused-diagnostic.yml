@@ -1,0 +1,78 @@
+name: V080 focused PostgreSQL diagnostic
+on:
+  push:
+    branches:
+      - 'diagnostic-v080-*'
+permissions:
+  contents: read
+jobs:
+  secured-workflows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: docker info
+      - name: Run exact secured methods through original PostgreSQL Testcontainers
+        run: ./mvnw -B -ntp -pl adops-api -am '-Dtest=StoredImportSerpCorpusOverlapWorkflowPostgresTest#denseN09Standalone99ExactNativePairsAndSixSecuredOperations+denseN09WithExactV079SharedCorpus517PhysicalRefsSixSecuredOperations+denseS07WithExactV078SharedCorpus418PhysicalRefsSixSecuredOperations+n09NativeSeedEchoReasonsPolicyLegacyAndIntegrity+n09RawWriterCannotForgeEvidenceOrCommitAndOriginalProofBoundaries' -Dsurefire.failIfNoSpecifiedTests=false verify
+      - name: Verify every requested case ran without failure, error or skip
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          suite = ET.parse(Path("adops-api/target/surefire-reports/TEST-ru.adops.app.StoredImportSerpCorpusOverlapWorkflowPostgresTest.xml")).getroot()
+          expected = {
+              "denseN09Standalone99ExactNativePairsAndSixSecuredOperations",
+              "denseN09WithExactV079SharedCorpus517PhysicalRefsSixSecuredOperations",
+              "denseS07WithExactV078SharedCorpus418PhysicalRefsSixSecuredOperations",
+              "n09NativeSeedEchoReasonsPolicyLegacyAndIntegrity",
+              "n09RawWriterCannotForgeEvidenceOrCommitAndOriginalProofBoundaries",
+          }
+          cases = suite.findall("testcase")
+          assert suite.get("tests") == str(len(expected)), "Unexpected selected test count"
+          assert len(cases) == len(expected), "Missing or duplicate test case"
+          assert {c.get("name") for c in cases} == expected, "Unexpected test method set"
+          assert all(c.get("classname") == "ru.adops.app.StoredImportSerpCorpusOverlapWorkflowPostgresTest" for c in cases)
+          assert all(suite.get(key) == "0" for key in ("failures", "errors", "skipped"))
+          assert all(not any(c.find(key) is not None for key in ("failure", "error", "skipped")) for c in cases)
+          print(f"Verified {len(expected)} exact secured PostgreSQL cases; zero failures, errors or skips.")
+          PY
+  staging-roles:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: docker info
+      - name: Run exact secured methods through original PostgreSQL Testcontainers
+        run: ./mvnw -B -ntp -pl adops-api -am '-Dtest=StagingDatabaseRolesPostgresTest#preV080ArchivedV37N09RemainsUnsupported+v080ExactN09PolicyAndProofAcl+v080ExactPriorSelections' -Dsurefire.failIfNoSpecifiedTests=false verify
+      - name: Verify every requested case ran without failure, error or skip
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          suite = ET.parse(Path("adops-api/target/surefire-reports/TEST-ru.adops.app.StagingDatabaseRolesPostgresTest.xml")).getroot()
+          expected = {
+              "preV080ArchivedV37N09RemainsUnsupported",
+              "v080ExactN09PolicyAndProofAcl",
+              "v080ExactPriorSelections",
+          }
+          cases = suite.findall("testcase")
+          assert suite.get("tests") == str(len(expected)), "Unexpected selected test count"
+          assert len(cases) == len(expected), "Missing or duplicate test case"
+          assert {c.get("name") for c in cases} == expected, "Unexpected test method set"
+          assert all(c.get("classname") == "ru.adops.app.StagingDatabaseRolesPostgresTest" for c in cases)
+          assert all(suite.get(key) == "0" for key in ("failures", "errors", "skipped"))
+          assert all(not any(c.find(key) is not None for key in ("failure", "error", "skipped")) for c in cases)
+          print(f"Verified {len(expected)} exact secured PostgreSQL cases; zero failures, errors or skips.")
+          PY
