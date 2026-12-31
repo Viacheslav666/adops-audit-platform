@@ -1,0 +1,100 @@
+name: V080 secured C517 profiling
+on:
+  push:
+    branches:
+      - 'diagnostic-v080-profile-*'
+permissions:
+  contents: read
+jobs:
+  secured-profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: docker info
+      - name: Profile exactly the unchanged secured C517 gate; report only timing and count metrics
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          status=0
+          ./mvnw -B -ntp -pl adops-api -am '-Dtest=StoredImportSerpCorpusOverlapWorkflowPostgresTest#denseN09WithExactV079SharedCorpus517PhysicalRefsSixSecuredOperations' -Dsurefire.failIfNoSpecifiedTests=false verify >"$log" 2>&1 || status=$?
+          report_status=0
+          python3 - "$log" "$status" <<'PY' || report_status=$?
+          import re
+          import sys
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          patterns = [
+              r"V080 PROFILE [A-Za-z0-9_.-]{1,120}(?: count=\d+)? (?:elapsedMs=\d+|START)",
+              r"V080 QA ex=[A-Za-z0-9_.$]+(?: state=(?:[A-Z0-9]{5}|null))?",
+              r"V080 QA frame=[A-Za-z0-9_.$]+:-?\d+",
+              r"V080 PGSET trackFunctions=all jit=(?:on|off) jitAvailable=(?:true|false)",
+              r"V080 (?:PGSTAT|XACT) [a-z][a-z0-9_]{0,62} calls=\d+ totalMs=\d+(?:\.\d+)? selfMs=\d+(?:\.\d+)?",
+              r"V080 (?:PGSTAT|XACT) completed functions=\d+",
+              r"V080 (?:PGSTAT|XACT) unavailable class=[A-Za-z0-9_.$]+",
+          ]
+          raw = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+          status = int(sys.argv[2])
+          lines = re.sub(r"\x1b\[[0-9;]*m", "", raw).splitlines()
+          metrics = []
+          six = None
+          failures = set()
+          compile_errors = set()
+          for line in lines:
+              if any(re.fullmatch(pattern, line) for pattern in patterns):
+                  metrics.append(line)
+                  continue
+              m = re.search(r"Every actual V080 secured operation including launch COMMIT must pass existing 15s budget: (\[\d+(?:, \d+){5}\])", line)
+              if m:
+                  six = m.group(1)
+              m = re.fullmatch(r"N09 native fixture scenario=mixed .*? createPlanMs=(\d+) getPlanMs=(\d+) launchCommitMs=(\d+) getRunMs=(\d+) rulesMs=(\d+) evidenceMs=(\d+)", line)
+              if m:
+                  six = "[" + ", ".join(m.groups()) + "]"
+              m = re.search(r"Expected status; problem=([A-Z0-9_]{1,70}) ==> expected: <(\d{3})> but was: <(\d{3})>", line)
+              if m:
+                  failures.add("V080 RESULT HTTP expected="+m[2]+" actual="+m[3]+" code="+m[1])
+              m = re.search(r"(StoredImportRepository|StoredImportAdvice|StoredImportSerpCorpusOverlapWorkflowPostgresTest)\.java:\[(\d+),(\d+)\]", line)
+              if line.startswith("[ERROR]") and m:
+                  compile_errors.add("V080 RESULT compiler location="+m[1]+":"+m[2]+":"+m[3])
+          for metric in metrics:
+              print(metric)
+          if six:
+              print("V080 RESULT sixSecureMs="+six)
+          for item in sorted(failures | compile_errors):
+              print(item)
+          print("V080 RESULT mavenExit="+str(status))
+          expected_class = "ru.adops.app.StoredImportSerpCorpusOverlapWorkflowPostgresTest"
+          expected_method = "denseN09WithExactV079SharedCorpus517PhysicalRefsSixSecuredOperations"
+          report = Path("adops-api/target/surefire-reports/TEST-"+expected_class+".xml")
+          if report.is_file():
+              suite = ET.parse(report).getroot()
+              fields = [suite.get(k, "") for k in ("tests", "failures", "errors", "skipped")]
+              if not all(re.fullmatch(r"\d+", v) for v in fields):
+                  raise SystemExit("Unexpected Surefire count metadata; raw output withheld.")
+              print("V080 RESULT tests=%s failures=%s errors=%s skipped=%s" % tuple(fields))
+              cases = suite.findall("testcase")
+              valid_case = len(cases)==1 and cases[0].get("classname")==expected_class and cases[0].get("name")==expected_method
+          else:
+              fields = []
+              valid_case = False
+              print("V080 RESULT no Surefire report; raw output withheld.")
+          have_launch = any(line.startswith("V080 PROFILE launch.httpIncludingCommit elapsedMs=") for line in metrics)
+          have_stats = any(re.fullmatch(r"V080 PGSTAT completed functions=[1-9]\d*", line) for line in metrics)
+          if not valid_case or not have_launch or not have_stats:
+              raise SystemExit("C517 profiling incomplete or wrong test selected; raw output withheld.")
+          if status==0 and fields!=["1", "0", "0", "0"]:
+              raise SystemExit("Maven success without the exact unskipped C517 gate; raw output withheld.")
+          PY
+          if [[ "$status" != 0 ]]; then
+            exit "$status"
+          fi
+          exit "$report_status"

@@ -62,6 +62,13 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
         assumeTrue(DockerClientFactory.instance().isDockerAvailable(),"Docker unavailable");
         pg=new PostgreSQLContainer<>("postgres:17.7-alpine").withDatabaseName("postgres");pg.start();
         var cluster=source(pg.getJdbcUrl(),pg.getUsername(),pg.getPassword());var admin=new JdbcTemplate(cluster);
+        // Diagnostic-only: default Testcontainers command and roles remain unmodified.
+        // Statistics are enabled on this freshly allocated disposable cluster before fixture data.
+        admin.execute("ALTER SYSTEM SET track_functions = 'all'");
+        assertEquals(Boolean.TRUE,admin.queryForObject("SELECT pg_reload_conf()",Boolean.class));
+        for(int i=0;i<40&&!"all".equals(admin.queryForObject("SHOW track_functions",String.class));i++)TimeUnit.MILLISECONDS.sleep(50);
+        assertEquals("all",admin.queryForObject("SHOW track_functions",String.class));
+        System.out.println("V080 PGSET trackFunctions=all jit="+admin.queryForObject("SHOW jit",String.class)+" jitAvailable="+admin.queryForObject("SELECT pg_jit_available()",Boolean.class));
         execute(cluster,read("bootstrap-roles.sql"));admin.execute("CREATE DATABASE adops_staging OWNER adops_owner");
         String stage=pg.getJdbcUrl().replaceFirst("/postgres(?:\\?.*)?$","/adops_staging");execute(source(stage,pg.getUsername(),pg.getPassword()),read("bootstrap-schema.sql"));
         admin.execute("ALTER ROLE adops_migrator PASSWORD '"+PW+"'");admin.execute("ALTER ROLE adops_runtime PASSWORD '"+PW+"'");
@@ -2025,10 +2032,40 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
     }
     private ObjectNode n09Policy(int seed){return json.createObjectNode().put("seedRowOrdinal",seed).put("country","USA").put("locationCode",2840).put("device","DESKTOP").put("ownerDeclaredMarketPair",true);}
     private ObjectNode n09Request(JointOriginal joint,FeatureOriginal feature){return request(cfg,List.of(N09),jointChoice(joint),featureChoice(feature)).set("n09Policy",n09Policy(1));}
+    // Diagnostic-only statistics; never include statement text, arguments, or identifiers.
+    private JdbcTemplate profileAdmin(){
+        String stage=pg.getJdbcUrl().replaceFirst("/postgres(?:\\?.*)?$","/adops_staging");
+        return new JdbcTemplate(source(stage,pg.getUsername(),pg.getPassword()));
+    }
+    private void profileReset(){
+        JdbcTemplate admin=profileAdmin();
+        assertEquals("all",admin.queryForObject("SHOW track_functions",String.class));
+        admin.execute("SELECT pg_stat_reset()");
+    }
+    private void profileCollect(){
+        try{
+            var rows=profileAdmin().queryForList("SELECT funcname,sum(calls)::bigint AS calls,round(sum(total_time)::numeric,3)::text AS total_ms,round(sum(self_time)::numeric,3)::text AS self_ms FROM pg_stat_user_functions WHERE schemaname='public' AND calls>0 GROUP BY funcname ORDER BY sum(self_time) DESC,funcname LIMIT 120");
+            int count=0;
+            for(var row:rows){
+                String name=String.valueOf(row.get("funcname"));
+                if(!name.matches("[a-z][a-z0-9_]{0,62}"))continue;
+                System.out.printf(Locale.ROOT,"V080 PGSTAT %s calls=%d totalMs=%s selfMs=%s%n",name,((Number)row.get("calls")).longValue(),row.get("total_ms"),row.get("self_ms"));
+                count++;
+            }
+            System.out.printf(Locale.ROOT,"V080 PGSTAT completed functions=%d%n",count);
+        }catch(RuntimeException ex){System.out.println("V080 PGSTAT unavailable class="+ex.getClass().getName());}
+    }
     private MeasuredFeatureRun measuredN09(MockMvc mvc,UUID project,JsonNode request)throws Exception{
         long start=System.nanoTime();JsonNode plan=plan(mvc,project,request);long createMs=elapsed(start);
         start=System.nanoTime();JsonNode planRead=storedRead(mvc,planPath(project,plan));long getPlanMs=elapsed(start);
-        start=System.nanoTime();JsonNode run=run(mvc,project,plan,key());long launchMs=elapsed(start);
+        profileReset(); // Outside measured HTTP launch; source data and transaction options unchanged.
+        start=System.nanoTime();JsonNode run;long launchMs;
+        try{run=run(mvc,project,plan,key());}
+        finally{
+            launchMs=elapsed(start);
+            System.out.printf(Locale.ROOT,"V080 PROFILE launch.httpIncludingCommit elapsedMs=%d%n",launchMs);
+            profileCollect(); // Also outside measured HTTP launch, including when a 503 fails the test.
+        }
         String detail=runPath(project,run);
         start=System.nanoTime();JsonNode runRead=storedRead(mvc,detail);long getRunMs=elapsed(start);
         start=System.nanoTime();JsonNode rules=storedRead(mvc,detail+"/rules");long rulesMs=elapsed(start);
