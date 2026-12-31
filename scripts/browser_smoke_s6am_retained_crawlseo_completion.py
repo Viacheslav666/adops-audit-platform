@@ -299,7 +299,10 @@ with sync_playwright() as pw:
         index=snapshot["stored"];assert index["run"]["coverage"]=={"numerator":0,"denominator":1,"value":0} and index["run"]["quality"] is None
         assert index["rules"][0]["ruleId"]=="S-17" and index["rules"][0]["evidenceIds"]==first_rr[0]["evidenceIds"] and len(index["evidence"])==1
         entry=index["evidence"][0];assert entry["crawlSeoCompletion"]==first_want and entry["importId"]==first["importId"] and entry["kind"]==kind
-        assert set(entry)==set(first_ev[0])-{"normalizedSha256"}
+        # Dashboard index keeps its common null sourceTrust marker; only the wire digest is masked.
+        expected_entry={k:v for k,v in first_ev[0].items() if k!="normalizedSha256"}|{"sourceTrust":None}
+        assert entry==expected_entry
+        assert next(s for s in index["plan"]["sources"] if s["source"]==source)["normalizedSha256"]==first_ev[0]["normalizedSha256"]
         for term in ('"crawlId"','"siteId"','"rawResponseSha256"','"urlSha256"','"receipt"','"expectedDomain"',PRIVATE,*restricted):assert term not in dump
         viewer=True;reselect();open_stored()
         expect(stored.get_by_text("Режим чтения: локальные планы и запуски создаёт только владелец.",exact=True)).to_be_visible(timeout=20000)
