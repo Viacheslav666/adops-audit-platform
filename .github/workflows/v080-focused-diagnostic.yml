@@ -1,0 +1,138 @@
+name: V080 focused PostgreSQL diagnostic
+on:
+  push:
+    branches:
+      - 'diagnostic-v080-*'
+permissions:
+  contents: read
+jobs:
+  secured-workflows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: docker info
+      - name: Run exact secured methods through original PostgreSQL Testcontainers
+        run: ./mvnw -B -ntp -pl adops-api -am '-Dtest=StoredImportSerpCorpusOverlapWorkflowPostgresTest#denseN09Standalone99ExactNativePairsAndSixSecuredOperations+denseN09WithExactV079SharedCorpus517PhysicalRefsSixSecuredOperations+denseS07WithExactV078SharedCorpus418PhysicalRefsSixSecuredOperations+n09NativeSeedEchoReasonsPolicyLegacyAndIntegrity+n09RawWriterCannotForgeEvidenceOrCommitAndOriginalProofBoundaries' -Dsurefire.failIfNoSpecifiedTests=false verify
+      - name: Verify every requested case ran without failure, error or skip
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          suite = ET.parse(Path("adops-api/target/surefire-reports/TEST-ru.adops.app.StoredImportSerpCorpusOverlapWorkflowPostgresTest.xml")).getroot()
+          expected = {
+              "denseN09Standalone99ExactNativePairsAndSixSecuredOperations",
+              "denseN09WithExactV079SharedCorpus517PhysicalRefsSixSecuredOperations",
+              "denseS07WithExactV078SharedCorpus418PhysicalRefsSixSecuredOperations",
+              "n09NativeSeedEchoReasonsPolicyLegacyAndIntegrity",
+              "n09RawWriterCannotForgeEvidenceOrCommitAndOriginalProofBoundaries",
+          }
+          cases = suite.findall("testcase")
+          assert suite.get("tests") == str(len(expected)), "Unexpected selected test count"
+          assert len(cases) == len(expected), "Missing or duplicate test case"
+          assert {c.get("name") for c in cases} == expected, "Unexpected test method set"
+          assert all(c.get("classname") == "ru.adops.app.StoredImportSerpCorpusOverlapWorkflowPostgresTest" for c in cases)
+          assert all(suite.get(key) == "0" for key in ("failures", "errors", "skipped"))
+          assert all(not any(c.find(key) is not None for key in ("failure", "error", "skipped")) for c in cases)
+          print(f"Verified {len(expected)} exact secured PostgreSQL cases; zero failures, errors or skips.")
+          PY
+  staging-roles:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: docker info
+      - name: Run exact secured methods through original PostgreSQL Testcontainers
+        run: ./mvnw -B -ntp -pl adops-api -am '-Dtest=StagingDatabaseRolesPostgresTest#preV080ArchivedV37N09RemainsUnsupported+v080ExactN09PolicyAndProofAcl+v080ExactPriorSelections' -Dsurefire.failIfNoSpecifiedTests=false verify
+      - name: Verify every requested case ran without failure, error or skip
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          suite = ET.parse(Path("adops-api/target/surefire-reports/TEST-ru.adops.app.StagingDatabaseRolesPostgresTest.xml")).getroot()
+          expected = {
+              "preV080ArchivedV37N09RemainsUnsupported",
+              "v080ExactN09PolicyAndProofAcl",
+              "v080ExactPriorSelections",
+          }
+          cases = suite.findall("testcase")
+          assert suite.get("tests") == str(len(expected)), "Unexpected selected test count"
+          assert len(cases) == len(expected), "Missing or duplicate test case"
+          assert {c.get("name") for c in cases} == expected, "Unexpected test method set"
+          assert all(c.get("classname") == "ru.adops.app.StagingDatabaseRolesPostgresTest" for c in cases)
+          assert all(suite.get(key) == "0" for key in ("failures", "errors", "skipped"))
+          assert all(not any(c.find(key) is not None for key in ("failure", "error", "skipped")) for c in cases)
+          print(f"Verified {len(expected)} exact secured PostgreSQL cases; zero failures, errors or skips.")
+          PY
+  sql-oracle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - run: docker info
+      - name: Run exact synthetic differential oracle in isolated PostgreSQL 17.7 Alpine
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$(mktemp)"
+          cleanup() {
+            docker rm -f -v v080-oracle >/dev/null 2>&1 || true
+            rm -f "$log"
+          }
+          trap cleanup EXIT
+          docker run --name v080-oracle -d --platform linux/amd64 --network none \
+            -e POSTGRES_PASSWORD=fixture-only \
+            postgres:17.7-alpine@sha256:a6d31f853205ce20d399df4e33a0b4c715672f232f4ee7440499747e6e02c126 >/dev/null
+          ready=0
+          for i in {1..60}; do
+            if docker exec v080-oracle sh -c 'test "$(cat /proc/1/comm)" = postgres && pg_isready -U postgres -d postgres' >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != 1 ]]; then
+            echo "Isolated PostgreSQL oracle failed to become ready."
+            exit 1
+          fi
+          if ! { python3 -B scripts/v080_candidate7_oracle.py | docker exec -i v080-oracle psql -v ON_ERROR_STOP=1 -U postgres -d postgres; } >"$log" 2>&1; then
+            echo "Candidate7 differential oracle failed; raw SQL output withheld."
+            exit 1
+          fi
+          python3 - "$log" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+          patterns = [
+              r"Candidate7 prefix actual PG PASS synthetic contexts 320, independent native writer variants 5, positives \d+, empty \d+, negative 64, top items \d+, exact pairs \d+, omitted \d+, zero mismatch, elapsed [0-9:.]+" ,
+              r"Candidate7 dense 12048 kind/source-constrained physical leaf predicates exact; admitted99, forged0, omitted pair absent",
+              r"actual native dense 99 repeated leaf prefixes old ms \d+(?:\.\d+)?, new ms \d+(?:\.\d+)?, admitted pairs 49",
+              r"PAGE 1000 rows digest old ms \d+(?:\.\d+)?, new ms \d+(?:\.\d+)?, exact 8 valid size matches",
+              r"Candidate7 PAGE actual PG PASS \d+ digest/SQLSTATE/message vectors, zero mismatch",
+          ]
+          summaries = []
+          for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+              if line.startswith("NOTICE:"):
+                  summaries.append(line[len("NOTICE:"):].strip())
+          if len(summaries) != len(patterns) or not all(re.fullmatch(pattern, summary) for pattern, summary in zip(patterns, summaries)):
+              raise SystemExit("Expected five exact count/timing-only oracle notices; raw output withheld.")
+          for summary in summaries:
+              print(summary)
+          PY
