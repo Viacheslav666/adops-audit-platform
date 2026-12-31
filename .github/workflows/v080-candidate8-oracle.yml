@@ -59,21 +59,100 @@ jobs:
           ]
           raw = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
           status = int(sys.argv[2])
+          phases = {
+              "binding",
+              "declaration",
+              "normalized",
+              "serp-start",
+              "native-digest",
+              "native-validate",
+              "malformed-root",
+              "malformed-child",
+              "ordered-array",
+              "arbitrary-nested",
+              "serp-coverage",
+              "serp-benchmark",
+              "f09-start",
+              "f09-fixture",
+              "f09-full",
+              "f09-old-compact",
+              "f09-new-compact",
+              "f09-membership",
+              "f09-missing",
+              "f09-coverage",
+              "f09-benchmark",
+              "native-validator",
+          }
+          reasons = {
+              "S3n time",
+              "actual native augmented receipt invalid",
+              "S3o receipt envelope",
+              "S3o scalar identity",
+              "S3o identity/trust",
+              "S3o nonempty digest",
+              "S3o declared bounds",
+              "S3o native metadata shape",
+              "S3o device/OS",
+              "S3o spell state",
+              "S3o correction digest",
+              "S3o receipt chronology",
+              "S3o type inventory",
+              "S3o type summary shape",
+              "S3o top items",
+              "S3o item shape/rank",
+              "S3o unlisted retained type",
+              "S3o no detail",
+              "S3o PAA shape",
+              "S3o question shape",
+              "S3o PAA answer shape",
+              "S3o AIO shape",
+              "S3o AIO element shape",
+              "S3o count shape",
+              "S3o count mismatch",
+              "S3o global typed structure cap",
+              "S3o immutable digest",
+              "actual native object digest or materialization mismatch",
+              "exact SERP validator result or error mismatch",
+              "nested malformed difference",
+              "nested ordered array difference",
+              "nested late invalid object difference",
+              "nested null sentinel difference",
+              "empty path changed JSONB identity",
+              "nested arbitrary type mismatch",
+              "full SERP oracle coverage",
+              "F09 omitted ordinal admitted",
+              "missing source admitted",
+              "F09 oracle coverage",
+              "other",
+          }
+          diagnostics = []
+          rejected_diagnostics = 0
           summaries = []
           for line in raw.splitlines():
               match = re.fullmatch(r"(?:psql:<stdin>:\d+:\s*)?NOTICE:\s*(Candidate8.*)", line)
               if match:
-                  summaries.append(match.group(1).strip())
+                  summary = match.group(1).strip()
+                  if summary.startswith("Candidate8 oracle FAIL"):
+                      marker = re.fullmatch(r"Candidate8 oracle FAIL phase=([a-z0-9-]+) state=([A-Z0-9]{5}) reason=(.*)", summary)
+                      if marker and marker.group(1) in phases and marker.group(3) in reasons:
+                          diagnostics.append("Candidate8 oracle FAIL phase="+marker.group(1)+" state="+marker.group(2)+" reason="+marker.group(3))
+                      else:
+                          rejected_diagnostics += 1
+                  else:
+                      summaries.append(summary)
           validated = 0
           for pattern, summary in zip(patterns, summaries):
               if not re.fullmatch(pattern, summary):
                   break
               print(summary)
               validated += 1
+          for diagnostic in diagnostics:
+              print(diagnostic)
           print(f"Candidate8 oracle validated summaries={validated}/6 pipelineExit={status}")
+          print(f"Candidate8 oracle approved diagnostic markers={len(diagnostics)} rejected={rejected_diagnostics}")
           if status != 0:
               raise SystemExit("Candidate8 generator or PostgreSQL oracle failed; raw SQL output withheld.")
-          if validated != len(patterns) or len(summaries) != len(patterns):
+          if diagnostics or rejected_diagnostics or validated != len(patterns) or len(summaries) != len(patterns):
               raise SystemExit("Expected exactly six Candidate8 count/timing-only notices; raw output withheld.")
           PY
           if [[ "$status" != 0 ]]; then

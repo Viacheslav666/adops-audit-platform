@@ -44,7 +44,7 @@ def make_receipt(mask_bytes,label):
             d=item["details"];cnt["aioElements"]+=len(d["elements"]);refs(d)
             for el in d["elements"]:refs(el)
     q={k:v for k,v in m.items() if k!="schema"}
-    q.update(receiptId="00000000-0000-0000-0000-000000000004",workspaceId="00000000-0000-0000-0000-000000000001",projectId="00000000-0000-0000-0000-000000000002",configVersionId="00000000-0000-0000-0000-000000000003",catalogVersionId="2026-12-23-v1",source="SERP_ADVANCED_OWNER",sourceVersion="owner-upload-v1",normalizerRevision="dataforseo-google-organic-task-get-advanced-v1",bindingRevision="serp-advanced-binding-v1",sourceTrust="OWNER_UPLOADED_UNVERIFIED",authorizesMetricPass=False,populationCoverageKnown=False,parsedAt="2026-12-30T21:00:00Z",fileSha256=hashlib.sha256(mask_bytes).hexdigest(),fileBytes=len(mask_bytes),bindingSha256="0"*64,declarationSha256="0"*64,normalizedSha256="0"*64,counts=cnt)
+    q.update(receiptId="00000000-0000-0000-0000-000000000004",workspaceId="00000000-0000-0000-0000-000000000001",projectId="00000000-0000-0000-0000-000000000002",configVersionId="00000000-0000-0000-0000-000000000003",catalogVersionId="2026-12-23-v1",source="SERP_ADVANCED_OWNER",sourceVersion="owner-upload-v1",normalizerRevision="dataforseo-google-organic-task-get-advanced-v1",bindingRevision="serp-advanced-binding-v1",sourceTrust="OWNER_UPLOADED_UNVERIFIED",authorizesMetricPass=False,populationCoverageKnown=False,parsedAt="2026-12-30T21:00:00.000000Z",fileSha256=hashlib.sha256(mask_bytes).hexdigest(),fileBytes=len(mask_bytes),bindingSha256="0"*64,declarationSha256="0"*64,normalizedSha256="0"*64,counts=cnt)
     assert len(q)==38, (label,len(q),sorted(q))
     raw=json.dumps(q,separators=(",",":"),ensure_ascii=True);assert "$fixture$" not in raw
     print("INSERT INTO diag_serps VALUES ('"+label+"',$fixture$"+raw+"$fixture$::jsonb);")
@@ -124,16 +124,28 @@ BEGIN
 END $$;
 """)
 print(r"""
-UPDATE diag_serps SET j=jsonb_set(j,'{bindingSha256}',to_jsonb(s3o_serp_advanced_binding_digest(j)));
-UPDATE diag_serps SET j=jsonb_set(j,'{declarationSha256}',to_jsonb(s3o_serp_advanced_declaration_digest(j,true,true,true,true)));
-UPDATE diag_serps SET j=jsonb_set(j,'{normalizedSha256}',to_jsonb(diag_old_normalized_digest(j)));
+CREATE FUNCTION diag_safe_reason(m text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+ SELECT CASE WHEN m=ANY(ARRAY['S3n time','actual native augmented receipt invalid','S3o receipt envelope','S3o scalar identity','S3o identity/trust','S3o nonempty digest','S3o declared bounds','S3o native metadata shape','S3o device/OS','S3o spell state','S3o correction digest','S3o receipt chronology','S3o type inventory','S3o type summary shape','S3o top items','S3o item shape/rank','S3o unlisted retained type','S3o no detail','S3o PAA shape','S3o question shape','S3o PAA answer shape','S3o AIO shape','S3o AIO element shape','S3o count shape','S3o count mismatch','S3o global typed structure cap','S3o immutable digest','actual native object digest or materialization mismatch','exact SERP validator result or error mismatch','nested malformed difference','nested ordered array difference','nested late invalid object difference','nested null sentinel difference','empty path changed JSONB identity','nested arbitrary type mismatch','full SERP oracle coverage','F09 omitted ordinal admitted','missing source admitted','F09 oracle coverage']) THEN m ELSE 'other' END
+$$;
+DO $$
+DECLARE phase text:='binding';
+BEGIN
+ UPDATE diag_serps SET j=jsonb_set(j,'{bindingSha256}',to_jsonb(s3o_serp_advanced_binding_digest(j)));
+ phase:='declaration';
+ UPDATE diag_serps SET j=jsonb_set(j,'{declarationSha256}',to_jsonb(s3o_serp_advanced_declaration_digest(j,true,true,true,true)));
+ phase:='normalized';
+ UPDATE diag_serps SET j=jsonb_set(j,'{normalizedSha256}',to_jsonb(diag_old_normalized_digest(j)));
+EXCEPTION WHEN OTHERS THEN
+ RAISE NOTICE 'Candidate8 oracle FAIL phase=% state=% reason=%',phase,SQLSTATE,diag_safe_reason(SQLERRM);
+ RAISE;
+END $$;
 CREATE FUNCTION diag_validator_compare(r jsonb,origin text) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE ast text;bst text;am text;bm text;
 BEGIN
  BEGIN PERFORM diag_old_validate(r,'00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000003','2026-12-23-v1','00000000-0000-0000-0000-000000000004',origin,'2026-12-30 21:00:00+00',true,true,true,true);EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS ast=RETURNED_SQLSTATE,am=MESSAGE_TEXT;END;
  BEGIN PERFORM s3o_serp_advanced_validate(r,'00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000003','2026-12-23-v1','00000000-0000-0000-0000-000000000004',origin,'2026-12-30 21:00:00+00',true,true,true,true);EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS bst=RETURNED_SQLSTATE,bm=MESSAGE_TEXT;END;
  IF ROW(ast,am) IS DISTINCT FROM ROW(bst,bm) THEN RAISE EXCEPTION 'exact SERP validator result or error mismatch';END IF;
- RETURN jsonb_build_object('state',ast);
+ RETURN jsonb_build_object('state',ast,'reason',diag_safe_reason(am));
 END $$;
 CREATE FUNCTION diag_nested_compare(j jsonb,k text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE a bytea;b bytea;ast text;bst text;am text;bm text;
@@ -143,25 +155,25 @@ BEGIN
  RETURN ROW(a,ast,am) IS NOT DISTINCT FROM ROW(b,bst,bm);
 END $$;
 DO $$
-DECLARE z record;item jsonb;q jsonb;r jsonb;a jsonb;origin text;valid_n int:=0;negative_n int:=0;nested_n int:=0;idx int;k text;t timestamptz;old_t timestamptz;new_t timestamptz;bytes_n int;
+DECLARE z record;item jsonb;q jsonb;r jsonb;a jsonb;origin text;valid_n int:=0;negative_n int:=0;nested_n int:=0;idx int;k text;t timestamptz;old_t timestamptz;new_t timestamptz;bytes_n int;phase text:='serp-start';
 BEGIN
  FOR z IN SELECT * FROM diag_serps LOOP
-  q:=z.j;origin:=q->>'expectedOriginSha256';
+  q:=z.j;origin:=q->>'expectedOriginSha256';phase:='native-digest';
   IF q::text COLLATE "C" IS DISTINCT FROM (q #> ARRAY[]::text[])::text COLLATE "C" OR diag_old_normalized_digest(q) IS DISTINCT FROM s3o_serp_advanced_normalized_digest(q) OR NOT diag_nested_compare(q->'items','item[]') THEN RAISE EXCEPTION 'actual native object digest or materialization mismatch';END IF;
-  r:=diag_validator_compare(q,origin);IF r->>'state' IS NOT NULL THEN RAISE EXCEPTION 'actual native augmented receipt invalid for label %',z.label;END IF;
-  valid_n:=valid_n+1;
+  phase:='native-validate';r:=diag_validator_compare(q,origin);IF r->>'state' IS NOT NULL THEN RAISE NOTICE 'Candidate8 oracle FAIL phase=native-validator state=% reason=%',r->>'state',r->>'reason';RAISE EXCEPTION 'actual native augmented receipt invalid';END IF;
+  valid_n:=valid_n+1;phase:='malformed-root';
   FOREACH k IN ARRAY ARRAY['revision','nativeApiVersion','sourceTrust','counts','normalizedSha256','bindingSha256','declarationSha256','items','typeSummary','fileBytes','recordedAt'] LOOP
    PERFORM diag_validator_compare(jsonb_set(q,ARRAY[k],'null',true),origin);negative_n:=negative_n+1;
   END LOOP;
   PERFORM diag_validator_compare(q||jsonb_build_object('extra',false),origin);
   PERFORM diag_validator_compare(q-'items',origin);negative_n:=negative_n+2;
   IF jsonb_array_length(q->'items')>0 THEN
-   item:=q#>'{items,0}';
+   item:=q#>'{items,0}';phase:='malformed-child';
    FOREACH k IN ARRAY ARRAY['itemOrdinal','rankGroup','rankAbsolute','type','url','details'] LOOP
     PERFORM diag_validator_compare(jsonb_set(q,ARRAY['items','0',k],'null',true),origin);negative_n:=negative_n+1;
     IF NOT diag_nested_compare(jsonb_set(q->'items',ARRAY['0',k],'null',true),'item[]') THEN RAISE EXCEPTION 'nested malformed difference';END IF;nested_n:=nested_n+1;
    END LOOP;
-   FOREACH idx IN ARRAY ARRAY[0,1,7,8,9,15,100,256] LOOP
+   phase:='ordered-array';FOREACH idx IN ARRAY ARRAY[0,1,7,8,9,15,100,256] LOOP
     SELECT coalesce(jsonb_agg(item),'[]') INTO a FROM generate_series(1,idx);
     IF NOT diag_nested_compare(a,'item[]') THEN RAISE EXCEPTION 'nested ordered array difference';END IF;nested_n:=nested_n+1;
     IF idx>0 THEN
@@ -171,18 +183,21 @@ BEGIN
    END LOOP;
   END IF;
  END LOOP;
- FOREACH a IN ARRAY ARRAY[NULL::jsonb,'null'::jsonb,'1.000'::jsonb,'"x"'::jsonb,'[]'::jsonb,'{}'::jsonb,'{"x":1.2300,"y":null,"z":[0,1.10]}'::jsonb] LOOP
+ phase:='arbitrary-nested';FOREACH a IN ARRAY ARRAY[NULL::jsonb,'null'::jsonb,'1.000'::jsonb,'"x"'::jsonb,'[]'::jsonb,'{}'::jsonb,'{"x":1.2300,"y":null,"z":[0,1.10]}'::jsonb] LOOP
   IF jsonb_typeof(a)='object' AND a::text COLLATE "C" IS DISTINCT FROM (a #> ARRAY[]::text[])::text COLLATE "C" THEN RAISE EXCEPTION 'empty path changed JSONB identity';END IF;
   FOREACH k IN ARRAY ARRAY['item[]','question[]','url','counts','wrong',NULL::text] LOOP
    IF NOT diag_nested_compare(a,k) THEN RAISE EXCEPTION 'nested arbitrary type mismatch';END IF;nested_n:=nested_n+1;
   END LOOP;
  END LOOP;
- IF valid_n<>11 OR negative_n<180 OR nested_n<200 THEN RAISE EXCEPTION 'full SERP oracle coverage';END IF;
+ phase:='serp-coverage';IF valid_n<>11 OR negative_n<180 OR nested_n<200 THEN RAISE EXCEPTION 'full SERP oracle coverage';END IF;
  RAISE NOTICE 'Candidate8 SERP exact source/digest/nested proof actual PG PASS % native receipts, % malformed validator and % nested null/shape/order vectors',valid_n,negative_n,nested_n;
- SELECT j INTO q FROM diag_serps WHERE label='host-12';bytes_n:=octet_length(q::text);origin:=q->>'expectedOriginSha256';
+ phase:='serp-benchmark';SELECT j INTO q FROM diag_serps WHERE label='host-12';bytes_n:=octet_length(q::text);origin:=q->>'expectedOriginSha256';
  t:=clock_timestamp(); FOR idx IN 1..5 LOOP PERFORM diag_old_validate(q,'00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000003','2026-12-23-v1','00000000-0000-0000-0000-000000000004',origin,'2026-12-30 21:00:00+00',true,true,true,true);END LOOP;old_t:=clock_timestamp();
  FOR idx IN 1..5 LOOP PERFORM s3o_serp_advanced_validate(q,'00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000003','2026-12-23-v1','00000000-0000-0000-0000-000000000004',origin,'2026-12-30 21:00:00+00',true,true,true,true);END LOOP;new_t:=clock_timestamp();
  RAISE NOTICE 'Candidate8 SERP exact dense original % bytes five full validators old ms %, new ms %',bytes_n,extract(epoch FROM old_t-t)*1000,extract(epoch FROM new_t-old_t)*1000;
+EXCEPTION WHEN OTHERS THEN
+ RAISE NOTICE 'Candidate8 oracle FAIL phase=% state=% reason=%',phase,SQLSTATE,diag_safe_reason(SQLERRM);
+ RAISE;
 END $$;
 CREATE FUNCTION diag_hash(t text) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS $$ SELECT encode(sha256(convert_to(t,'UTF8')),'hex') $$;
 CREATE FUNCTION diag_f09_page(variant int,n int) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
@@ -194,30 +209,33 @@ CREATE FUNCTION diag_f09_open(variant int,n int) RETURNS jsonb LANGUAGE sql IMMU
  'pages',(SELECT coalesce(jsonb_agg(jsonb_build_object('idSha256',diag_hash('id-'||i),'urlSha256',diag_hash('page-'||CASE WHEN variant IN (1,2) AND i>n-2 THEN i-(n-2) ELSE i END),'sameDomain',NOT(variant=2 AND i>n-2),'statusCode',CASE WHEN variant=1 AND i>n-2 THEN 403 ELSE 200 END,'fetchClass',CASE WHEN variant=1 AND i>n-2 THEN 'BLOCKED' ELSE 'OK' END,'indexable',true,'crawlDepth',1,'inSitemap',true,'wordCount',100,'h1Count',1,'imagesTotal',0,'imagesMissingAlt',0,'internalLinks',1,'responseTimeMs',20,'missingTitle',false,'hasTitle',true,'hasMetaDescription',true) ORDER BY i),'[]'::jsonb) FROM generate_series(1,n)i WHERE variant<>3 OR i<>17))
 $$;
 DO $$
-DECLARE v int;i int;n int:=100;q jsonb;o jsonb;src jsonb;plan_at timestamptz:='2026-12-31 16:00+00';full_rows jsonb;old_ok boolean;new_ok boolean;full_ok boolean;kind text;vectors int:=0;accepted int:=0;omitted int:=0;t timestamptz;old_t timestamptz;new_t timestamptz;
+DECLARE v int;i int;n int:=100;q jsonb;o jsonb;src jsonb;plan_at timestamptz:='2026-12-31 16:00+00';full_rows jsonb;old_ok boolean;new_ok boolean;full_ok boolean;kind text;vectors int:=0;accepted int:=0;omitted int:=0;t timestamptz;old_t timestamptz;new_t timestamptz;phase text:='f09-start';
 BEGIN
  src:=jsonb_build_object('importedAt','2026-12-31T10:00:00Z');
  FOR v IN 0..7 LOOP
-  q:=diag_f09_page(v,n);o:=diag_f09_open(v,n+2);
+  phase:='f09-fixture';q:=diag_f09_page(v,n);o:=diag_f09_open(v,n+2);phase:='f09-full';
   full_rows:=s6al_pair_rows(q,o,'2026-12-31 10:00+00','2026-12-31 10:00+00',plan_at,2,NULL,NULL);
   omitted:=omitted+greatest(0,(full_rows->>'matched')::int-jsonb_array_length(full_rows->'rows')*2);
   FOREACH kind IN ARRAY ARRAY['GSC_F09_PAGE_ROW','OPENSEO_F09_PAGE_ROW'] LOOP
    FOR i IN 1..n+4 LOOP
-    old_ok:=jsonb_array_length(s6al_pair_rows(q,o,'2026-12-31 10:00+00','2026-12-31 10:00+00',plan_at,2,kind,i)->'rows')=1;
-    new_ok:=diag_new_f09(q,o,src,src,plan_at,2,kind,i);
-    SELECT EXISTS(SELECT 1 FROM jsonb_array_elements(full_rows->'rows') j WHERE CASE kind WHEN 'GSC_F09_PAGE_ROW' THEN (j#>>'{gscF09PageRow,pageOrdinal}')::int=i ELSE (j#>>'{openSeoF09PageRow,pageOrdinal}')::int=i END) INTO full_ok;
+    phase:='f09-old-compact';old_ok:=jsonb_array_length(s6al_pair_rows(q,o,'2026-12-31 10:00+00','2026-12-31 10:00+00',plan_at,2,kind,i)->'rows')=1;
+    phase:='f09-new-compact';new_ok:=diag_new_f09(q,o,src,src,plan_at,2,kind,i);
+    phase:='f09-membership';SELECT EXISTS(SELECT 1 FROM jsonb_array_elements(full_rows->'rows') j WHERE CASE kind WHEN 'GSC_F09_PAGE_ROW' THEN (j#>>'{gscF09PageRow,pageOrdinal}')::int=i ELSE (j#>>'{openSeoF09PageRow,pageOrdinal}')::int=i END) INTO full_ok;
     IF old_ok IS DISTINCT FROM new_ok OR new_ok IS DISTINCT FROM full_ok THEN RAISE EXCEPTION 'F09 compact vs full proof mismatch variant % kind % ordinal %',v,kind,i;END IF;
     vectors:=vectors+1;IF new_ok THEN accepted:=accepted+1;END IF;
     IF v=0 AND i=51 AND new_ok THEN RAISE EXCEPTION 'F09 omitted ordinal admitted';END IF;
    END LOOP;
   END LOOP;
  END LOOP;
- IF diag_new_f09(NULL,o,src,src,plan_at,2,'GSC_F09_PAGE_ROW',1) OR diag_new_f09(q,NULL,src,src,plan_at,2,'OPENSEO_F09_PAGE_ROW',1) THEN RAISE EXCEPTION 'missing source admitted';END IF;
- IF vectors<>1664 OR accepted<200 OR omitted<100 THEN RAISE EXCEPTION 'F09 oracle coverage';END IF;
+ phase:='f09-missing';IF diag_new_f09(NULL,o,src,src,plan_at,2,'GSC_F09_PAGE_ROW',1) OR diag_new_f09(q,NULL,src,src,plan_at,2,'OPENSEO_F09_PAGE_ROW',1) THEN RAISE EXCEPTION 'missing source admitted';END IF;
+ phase:='f09-coverage';IF vectors<>1664 OR accepted<200 OR omitted<100 THEN RAISE EXCEPTION 'F09 oracle coverage';END IF;
  RAISE NOTICE 'Candidate8 F09 compact original vs Boolean vs full proof actual PG PASS % leaves, % admitted, % omitted physical, missing sources rejected',vectors,accepted,omitted;
- q:=diag_f09_page(1,1000);o:=diag_f09_open(1,500);
+ phase:='f09-benchmark';q:=diag_f09_page(1,1000);o:=diag_f09_open(1,500);
  t:=clock_timestamp();FOR i IN 1..100 LOOP PERFORM s6al_pair_rows(q,o,'2026-12-31 10:00+00','2026-12-31 10:00+00',plan_at,2,'GSC_F09_PAGE_ROW',i);END LOOP;old_t:=clock_timestamp();
  FOR i IN 1..100 LOOP PERFORM diag_new_f09(q,o,src,src,plan_at,2,'GSC_F09_PAGE_ROW',i);END LOOP;new_t:=clock_timestamp();
  RAISE NOTICE 'Candidate8 F09 100 bounded inner projection proofs old ms %, new ms %',extract(epoch FROM old_t-t)*1000,extract(epoch FROM new_t-old_t)*1000;
+EXCEPTION WHEN OTHERS THEN
+ RAISE NOTICE 'Candidate8 oracle FAIL phase=% state=% reason=%',phase,SQLSTATE,diag_safe_reason(SQLERRM);
+ RAISE;
 END $$;
 """)
