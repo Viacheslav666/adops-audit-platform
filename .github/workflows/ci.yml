@@ -32,6 +32,8 @@ jobs:
         run: python -m unittest discover -s scripts -p "test_synthetic_gsc_ai_page_fixture.py"
       - name: Verify raw synthetic V077 GSC/OpenSEO pair fixtures (stdlib, no network)
         run: python -m unittest discover -s scripts -p "test_synthetic_gsc_openseo_pair_fixture.py"
+      - name: Verify raw synthetic V078 CrawlSEO completion fixtures (stdlib, no network)
+        run: python -m unittest discover -s scripts -p "test_synthetic_crawlseo_completion_fixture.py"
       - name: Validate offline masked saved Lighthouse delivery adapter (fixture only)
         run: python -m unittest discover -s scripts -p "test_normalize_saved_lighthouse_delivery.py"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -622,6 +624,10 @@ jobs:
         env:
           ADOPS_F09_PAGE_PAIRS_UI_SMOKE: fixture
         run: python scripts/browser_smoke_s6al_retained_gsc_openseo_page_pairs.py
+      - name: S6am retained CrawlSEO completion through local API (synthetic fixture only)
+        env:
+          ADOPS_CRAWLSEO_COMPLETION_UI_SMOKE: fixture
+        run: python scripts/browser_smoke_s6am_retained_crawlseo_completion.py
       - name: S6f local stored GEO sample browser fixture (no provider traffic)
         env:
           ADOPS_GEO_SAMPLE_UI_MOCK: fixture

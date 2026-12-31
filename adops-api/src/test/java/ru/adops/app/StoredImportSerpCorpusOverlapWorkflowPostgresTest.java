@@ -1714,4 +1714,132 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
     private static String read(String name)throws Exception{return Files.readString(Path.of("..","infra","staging",name)).replaceAll("(?m)^\\\\set[^\n]*\n","");}
     private static PGSimpleDataSource source(String url,String u,String pw){var ds=new PGSimpleDataSource();ds.setURL(url);ds.setUser(u);ds.setPassword(pw);return ds;}
     private static void execute(DataSource ds,String sql)throws SQLException{try(Connection c=ds.getConnection();Statement s=c.createStatement()){s.execute(sql);}}
+    private MeasuredFeatureRun measuredS17(MockMvc mvc,UUID project,JsonNode request)throws Exception{
+        long start=System.nanoTime();JsonNode plan=plan(mvc,project,request);long createMs=elapsed(start);
+        start=System.nanoTime();JsonNode planRead=storedRead(mvc,planPath(project,plan));long getPlanMs=elapsed(start);
+        start=System.nanoTime();JsonNode run=run(mvc,project,plan,key());long launchMs=elapsed(start);
+        String detail=runPath(project,run);
+        start=System.nanoTime();JsonNode runRead=storedRead(mvc,detail);long getRunMs=elapsed(start);
+        start=System.nanoTime();JsonNode rules=storedRead(mvc,detail+"/rules");long rulesMs=elapsed(start);
+        start=System.nanoTime();JsonNode evidence=storedRead(mvc,detail+"/evidence");long evidenceMs=elapsed(start);
+        assertEquals(plan,planRead);assertEquals(run,runRead);assertEquals(CrawlSeoCompletionNativeFixture.REVISION,run.path("evaluatorRevision").asText());
+        assertTrue(java.util.stream.LongStream.of(createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs).max().orElseThrow()<=15000,
+            "Every actual V078 measured operation including secured launch commit must pass existing 15s budget: "+List.of(createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs));
+        return new MeasuredFeatureRun(plan,run,rules,evidence,createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs);
+    }
+    private JsonNode assertS17Rule(MeasuredFeatureRun t,String reason,CrawlSeoCompletionNativeFixture.Original original,String... extra){
+        var r=rule(t.rules(),"S-17");boolean positive=reason.equals("RETAINED_CRAWLSEO_COMPLETION");
+        fields(r,"ruleId","status","verdict","complete","reasonCodes","missingSources","evidenceIds","matchedEvidenceCount","omittedEvidenceCount");
+        assertEquals("COMPLETED",r.path("status").asText());assertEquals(positive?"PARTIAL":"NO_DATA",r.path("verdict").asText());assertFalse(r.path("complete").asBoolean());
+        assertEquals(List.of(reason),strings(r.path("reasonCodes")));var missing=new TreeSet<>(CrawlSeoCompletionNativeFixture.MISSING);Collections.addAll(missing,extra);
+        assertEquals(List.copyOf(missing),strings(r.path("missingSources")));assertEquals(positive?1:0,r.path("matchedEvidenceCount").asInt());assertEquals(0,r.path("omittedEvidenceCount").asInt());
+        assertEquals(positive?1:0,r.path("evidenceIds").size());if(!positive)return r;
+        var ev=f09Evidence(t,r).getFirst();fields(ev,"evidenceId","source","importId","normalizedSha256","kind","ordinal","crawlSeoCompletion");
+        assertEquals("CRAWLSEO_COMPLETION",ev.path("kind").asText());assertEquals("CRAWLSEO",ev.path("source").asText());assertTrue(ev.path("ordinal").isNull());
+        assertEquals(original.id().toString(),ev.path("importId").asText());assertEquals(original.digest(),ev.path("normalizedSha256").asText());
+        var typed=ev.path("crawlSeoCompletion");fields(typed,"crawlStartedAt","crawlFinishedAt","durationSeconds","pagesFound");
+        var formatter=new java.time.format.DateTimeFormatterBuilder().appendInstant(6).toFormatter();
+        assertEquals(formatter.format(original.result().crawlStartedAt()),typed.path("crawlStartedAt").asText());assertEquals(formatter.format(original.result().crawlFinishedAt()),typed.path("crawlFinishedAt").asText());
+        var duration=Duration.between(original.result().crawlStartedAt(),original.result().crawlFinishedAt());
+        var seconds=java.math.BigDecimal.valueOf(duration.getSeconds()).add(java.math.BigDecimal.valueOf(duration.getNano(),9)).setScale(6,java.math.RoundingMode.UNNECESSARY);
+        assertEquals(seconds.toPlainString(),typed.path("durationSeconds").asText());assertTrue(typed.path("pagesFound").isIntegralNumber());assertEquals(original.result().pagesFound(),typed.path("pagesFound").asLong());
+        var source=oneSource(t.plan(),"CRAWLSEO");assertEquals("FRESH",source.path("freshness").asText());assertEquals("CRAWL_FINISHED",source.path("ageBasis").asText());
+        assertEquals(original.result().crawlFinishedAt(),Instant.parse(source.path("observationAt").asText()));assertEquals(original.digest(),source.path("normalizedSha256").asText());
+        assertFalse(typed.toString().contains("crawl1"));assertFalse(typed.toString().contains("site1"));assertFalse(typed.toString().contains(original.digest()));assertFalse(typed.toString().contains("http"));
+        assertEquals(1,scoped(ws,()->db.queryForObject("SELECT count(*)::int FROM s6_stored_evidence WHERE workspace_id=? AND run_id=? AND source='CRAWLSEO' AND kind='CRAWLSEO_COMPLETION' AND ordinal IS NULL",Integer.class,ws,uuid(t.run(),"runId"))));
+        return r;
+    }
+    @Test void s17ActualTlsHistoryWithExactMicrosZeroCoverageAndReleasedLegacyRetained()throws Exception{
+        try(var c=context()){
+            MockMvc mvc=mvc(c);Instant finish=databaseObservation().minusSeconds(1).truncatedTo(ChronoUnit.MICROS);
+            var complete=CrawlSeoCompletionNativeFixture.create(db,tm,json,ws,p,cfg,OWNER,finish,finish,0,0,0);
+            var historical=CrawlSeoCompletionNativeFixture.create(db,tm,json,ws,p,cfg,OWNER,Instant.parse("1969-12-31T23:59:59.999999Z"),finish,Integer.MAX_VALUE,3,7);
+            var staleFinish=finish.minus(31,ChronoUnit.DAYS);var stale=CrawlSeoCompletionNativeFixture.create(db,tm,json,ws,p,cfg,OWNER,staleFinish.minusSeconds(17),staleFinish,2,2,2);
+            var leap=Instant.parse("0000-02-29T00:00:00.123456Z");var ancient=CrawlSeoCompletionNativeFixture.createAncient(db,tm,json,ws,p,cfg,OWNER,leap.minusSeconds(1),leap);
+            var apparentFuture=Instant.parse("-3000-01-01T00:00:00.123456Z");var bc=CrawlSeoCompletionNativeFixture.createAncient(db,tm,json,ws,p,cfg,OWNER,apparentFuture.minusSeconds(1),apparentFuture);
+            for(var item:List.of(ancient,bc)){
+                var t=measuredS17(mvc,p,request(cfg,List.of("S-17","A-16"),new Choice("CRAWLSEO",item)));
+                assertS17Rule(t,"S17_FRESH_CRAWLSEO_REQUIRED",null,"FRESH_CRAWLSEO_COMPLETION");
+                var snap=oneSource(t.plan(),"CRAWLSEO");assertEquals("STALE",snap.path("freshness").asText());
+                assertEquals(item.equals(ancient)?"0001-02-29T00:00:00.123456Z":"3001-01-01T00:00:00.123456Z",snap.path("observationAt").asText());
+                assertTrue(java.util.stream.StreamSupport.stream(t.evidence().path("items").spliterator(),false).noneMatch(e->e.path("kind").asText().equals("CRAWLSEO_COMPLETION")));
+            }
+            assertEquals("COMPLETE_VISIBLE_ISSUE_LIST",complete.result().coverage().name());assertEquals("PARTIAL_INCONSISTENT_COUNTS",historical.result().coverage().name());
+            for(var original:List.of(complete,historical)){
+                var t=measuredS17(mvc,p,request(cfg,List.of("S-17"),new Choice("CRAWLSEO",original.id())));assertS17Rule(t,"RETAINED_CRAWLSEO_COMPLETION",original);assertEquals(1,t.evidence().path("total").asInt());
+            }
+            var mixed=measuredS17(mvc,p,request(cfg,List.of("S-17","A-16","M-77"),new Choice("CRAWLSEO",complete.id())));assertS17Rule(mixed,"RETAINED_CRAWLSEO_COMPLETION",complete);
+            assertEquals("PARTIAL",rule(mixed.rules(),"A-16").path("verdict").asText());assertEquals("NO_DATA",rule(mixed.rules(),"M-77").path("verdict").asText());
+            assertEquals(Set.of("CRAWL","CRAWLSEO_COMPLETION"),new HashSet<>(java.util.stream.StreamSupport.stream(mixed.evidence().path("items").spliterator(),false).map(e->e.path("kind").asText()).toList()));
+            var no=measuredS17(mvc,p,request(cfg,List.of("S-17"),new Choice("CRAWLSEO",stale.id())));assertS17Rule(no,"S17_FRESH_CRAWLSEO_REQUIRED",null,"FRESH_CRAWLSEO_COMPLETION");assertEquals(0,no.evidence().path("total").asInt());
+            var query=queryDense(mvc,p,cfg);Choice q=new Choice("GSC_QUERY_CSV",uuid(query,"importId"));
+            var absent=measuredS17(mvc,p,request(cfg,List.of("N-01","S-17"),q));assertS17Rule(absent,"OWNER_SELECTED_CRAWLSEO_IMPORT_REQUIRED",null,"OWNER_SELECTED_CRAWLSEO_IMPORT");assertEquals(100,absent.evidence().path("total").asInt());
+            var projected=measuredS17(mvc,p,request(cfg,List.of("N-01","S-17"),q,new Choice("CRAWLSEO",complete.id())));assertS17Rule(projected,"RETAINED_CRAWLSEO_COMPLETION",complete);assertEquals(101,projected.evidence().path("total").asInt());
+            String plans=path(p,"stored-import-plans"),runs=path(p,"stored-import-runs");
+            error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("S-17"),q),null,true),400,null);
+            error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("S-17"),q,new Choice("CRAWLSEO",complete.id())),null,true),400,null);
+            error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("N-01","S-17"),q,new Choice("CRAWLSEO",UUID.randomUUID())),null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            error(writeStored(mvc,plans,ws2,OWNER,request(cfg,List.of("S-17"),new Choice("CRAWLSEO",complete.id())),null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            error(writeStored(mvc,plans,ws,VIEWER,request(cfg,List.of("S-17"),new Choice("CRAWLSEO",complete.id())),null,true),403,null);
+            // Corrupt the explicitly selected but projected-away original intent, not the typed scalar or common receipt digest.
+            var body=request(cfg,List.of("N-01","S-17"),q,new Choice("CRAWLSEO",complete.id()));var pending=plan(mvc,p,body);
+            int np=count(ws,"s6_stored_plan"),nr=count(ws,"s6_stored_run"),ne=count(ws,"s6_stored_evidence");String detail=runPath(p,projected.run());
+            String originalPath="/api/v1/sites/site1/crawls/crawl1/issues?limit=500";replaceDisposableCrawlIntent(complete.id(),originalPath.replace("crawl1","other"));
+            try{
+                error(writeStored(mvc,plans,ws,OWNER,body,null,true),500,"INVALID_STORED_SOURCE");
+                for(String u:List.of(planPath(p,projected.plan()),detail,detail+"/rules",detail+"/evidence"))error(getStored(mvc,u,ws,VIEWER),500,"INVALID_STORED_SOURCE");
+                error(writeStored(mvc,runs,ws,OWNER,launch(pending),key(),true),500,"INVALID_STORED_SOURCE");
+                assertEquals(np,count(ws,"s6_stored_plan"));assertEquals(nr,count(ws,"s6_stored_run"));assertEquals(ne,count(ws,"s6_stored_evidence"));
+            }finally{replaceDisposableCrawlIntent(complete.id(),originalPath);}
+            assertEquals(projected.evidence(),success(getStored(mvc,detail+"/evidence",ws,VIEWER),200));
+            rotate(p);UUID current=scoped(ws,()->db.queryForObject("SELECT current_config_id FROM s1_project WHERE workspace_id=? AND id=?",UUID.class,ws,p));
+            error(writeStored(mvc,plans,ws,OWNER,request(current,List.of("S-17"),new Choice("CRAWLSEO",complete.id())),null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            assertEquals(projected.evidence(),success(getStored(mvc,detail+"/evidence",ws,VIEWER),200));
+            assertEquals(5,count(ws,"s3_crawlseo_import"));assertEquals(5,count(ws,"s3_crawlseo_intent"));assertEquals(20,count(ws,"s3_crawlseo_event"));
+        }
+    }
+    private void replaceDisposableCrawlIntent(UUID id,String endpoint)throws SQLException{
+        try(Connection conn=migrator.getConnection()){
+            conn.setAutoCommit(false);try(Statement st=conn.createStatement()){
+                st.execute("SET LOCAL ROLE adops_owner");try(PreparedStatement p=conn.prepareStatement("SELECT set_config('adops.workspace_id',?,true)")){p.setString(1,ws.toString());p.execute();}
+                st.execute("ALTER TABLE s3_crawlseo_intent DISABLE TRIGGER USER");
+                try(PreparedStatement q=conn.prepareStatement("UPDATE s3_crawlseo_intent SET endpoint_path=? WHERE workspace_id=? AND project_id=? AND import_id=?")){q.setString(1,endpoint);q.setObject(2,ws);q.setObject(3,p);q.setObject(4,id);assertEquals(1,q.executeUpdate());}
+                st.execute("ALTER TABLE s3_crawlseo_intent ENABLE TRIGGER USER");conn.commit();
+            }catch(RuntimeException|SQLException|Error e){conn.rollback();throw e;}
+        }
+    }
+    @Test void denseS17WithExactV077SharedCorpus417PhysicalRefsSixSecuredOperations()throws Exception{
+        try(var c=context()){
+            MockMvc mvc=mvc(c);Instant obs=databaseObservation();List<Selection> selected=new ArrayList<>();
+            var feature=featureOriginal(mvc,p,cfg,"joint","v078-shared-feature",obs);selected.add(feature.selection());
+            for(int i=0;i<9;i++)selected.add(hostOriginal(mvc,p,cfg,"joint","v078-dense-"+i,9,obs));
+            long bytes=selectedFeatureBytes(p,cfg,selected);
+            assertTrue(bytes>=(SerpCorpusReceipt.MAX_SOURCE_BYTES*95L+99)/100&&bytes<=SerpCorpusReceipt.MAX_SOURCE_BYTES);
+            var saved=corpus(mvc,p,cfg,selected);assertEquals(10,saved.path("receipt").path("eligibleDepth10Count").asInt());
+            var page=f09Page(mvc,p,cfg,F09NativeFixture.denseCsv(false));var open=f09Open(p,cfg,true,true,obs);
+            var query=queryDense(mvc,p,cfg);Choice q=new Choice("GSC_QUERY_CSV",uuid(query,"importId"));
+            var completed=databaseObservation().minusSeconds(1).truncatedTo(ChronoUnit.MICROS);
+            var crawl=CrawlSeoCompletionNativeFixture.create(db,tm,json,ws,p,cfg,OWNER,completed.minusSeconds(120).minusNanos(7_000),completed,777,500,500);
+            var t=measuredS17(mvc,p,request(cfg,List.of(F09,"S-06","N-01","N-03","N-04","N-14","N-15","S-17"),aiChoice(page),openChoice(open),q,choice(saved),featureChoice(feature),new Choice("CRAWLSEO",crawl.id())));
+            assertEquals(6,t.plan().path("sources").size());assertEquals(7,t.run().path("verdictCounts").path("PARTIAL").asInt());assertEquals(1,t.run().path("verdictCounts").path("NO_DATA").asInt());
+            assertF09Evidence(p,t,page,open,500);assertAiRule(t.rules(),"GSC_AI_PAGE_SCOPE_INCOMPATIBLE",0);
+            var n=rule(t.rules(),"N-01");assertEquals("PARTIAL",n.path("verdict").asText());assertEquals(100,n.path("matchedEvidenceCount").asInt());assertEquals(100,n.path("evidenceIds").size());
+            var source=assertCorpusSnapshot(t.plan(),saved,10,10,10,CrawlSeoCompletionNativeFixture.REVISION,"N-14");
+            var h=assertHostRule(t.rules(),HOST_POS,71);var pair=assertRule(t.rules(),POS,45);var ranks=assertRankRule(t.rules(),RANK_POS,10);
+            assertHosts(t.evidence(),h,source,saved);assertPairs(t.evidence(),pair,source,saved,true);assertMemberRanks(t.evidence(),ranks,source,saved);
+            assertPhysicalKind(p,t.run(),h,71,HOST_KIND,"N-14");assertPhysical(p,t.run(),pair,45);assertPhysicalKind(p,t.run(),ranks,10,RANK_KIND,"N-15");
+            var f=assertFeatureRule(t.rules(),FEATURE_POS,90);assertFeatureEvidence(p,t.run(),t.evidence(),f,oneSource(t.plan(),FEATURE_SOURCE),feature,90,45,45);
+            var s17=assertS17Rule(t,"RETAINED_CRAWLSEO_COMPLETION",crawl);
+            var union=new HashSet<String>();for(var row:List.of(h,pair,ranks,f,n,rule(t.rules(),F09),s17))for(String id:strings(row.path("evidenceIds")))assertTrue(union.add(id));
+            assertEquals(417,union.size());assertEquals(union,new HashSet<>(java.util.stream.StreamSupport.stream(t.evidence().path("items").spliterator(),false).map(x->x.path("evidenceId").asText()).toList()));
+            assertEquals(10,count(ws,"s3o_serp_advanced_import"));assertEquals(1,count(ws,"s3x_serp_corpus_import"));assertEquals(1,count(ws,"s3_gsc_page_import"));assertEquals(1,count(ws,"s3_openseo_import"));
+            assertEquals(500,crawl.result().issues().size());assertEquals(1,crawl.dials());
+            assertEquals(1,count(ws,"s3_crawlseo_import"));
+            var projected=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6am_residual_sources(evaluator_revision,rule_ids,sources)::text FROM s6_stored_plan WHERE id=?",String.class,uuid(t.plan(),"planId"))));
+            assertEquals(5,projected.size());assertFalse(projected.toString().contains(crawl.id().toString()));
+            f09Timing("s17-shared-v077-query",page,open,10,bytes,417,t);
+            System.out.printf(Locale.ROOT,"S17 native fixture physicalRefs=417 crawlRows=%d crawlRawBytes=%d crawlDials=%d createPlanMs=%d getPlanMs=%d launchCommitMs=%d getRunMs=%d rulesMs=%d evidenceMs=%d%n",crawl.result().issues().size(),crawl.rawBytes(),crawl.dials(),t.createMs(),t.getPlanMs(),t.launchMs(),t.getRunMs(),t.rulesMs(),t.evidenceMs());
+            assertFeatureRollingQuota(mvc,obs);
+        }
+    }
 }

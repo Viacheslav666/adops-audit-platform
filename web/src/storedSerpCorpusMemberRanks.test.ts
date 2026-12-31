@@ -64,7 +64,7 @@ describe('V074 retained exact organic rank groups',()=>{
   }
   expect(()=>form(['N-01','N-15'],[selection])).toThrow();expect(()=>form(['N-01','N-15'],[query,{...selection,importId:query.importId}])).toThrow();
   expect(()=>parsePlan({...rankPlan,evaluatorRevision:'stored-import-evaluator-v35'},p,known)).toThrow();;
-  expect(()=>parsePlan({...rankPlan,evaluatorRevision:'stored-import-evaluator-v36'},p,known)).toThrow();
+  expect(()=>parsePlan({...rankPlan,evaluatorRevision:'stored-import-evaluator-v37'},p,known)).toThrow();
   const archived={...hostPlan,ruleIds:['N-14','N-15'],unsupportedRuleIds:['N-15']};
   const skipped:StoredRule={ruleId:'N-15',status:'SKIPPED',verdict:'NO_DATA',complete:false,reasonCodes:['RULE_UNSUPPORTED'],missingSources:[],evidenceIds:[],matchedEvidenceCount:0,omittedEvidenceCount:0};
   // Archived unsupported rule does not relax the old mixed-residual admission. The actual valid mixed historical case with GSC is tested in storedImport.test.ts.

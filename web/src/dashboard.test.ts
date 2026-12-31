@@ -748,3 +748,15 @@ describe('UI8 V077 F09 retained paired evidence',()=>{
   const out=JSON.parse(exportDashboard(snapshot));expect(out.stored.evidence[0].gscF09PageRow).toEqual(evidence[0]?.gscF09PageRow);expect(out.stored.evidence[1].openSeoF09PageRow).toEqual(evidence[1]?.openSeoF09PageRow);expect(out.stored.evidence.every((e:object)=>!('normalizedSha256' in e))).toBe(true);expect(out.stored.plan.sources[0].normalizedSha256).toBe(f.page.normalizedSha256);expect(JSON.stringify(out.stored.evidence)).not.toContain('urlSha256');expect(new Set(fetch.mock.calls.map(x=>x[0]))).toEqual(new Set(Object.keys(storedEndpoints(fixture))))
  })
 });
+
+describe('UI8 V078 retained CrawlSEO completion',()=>{
+ it('loads one exact historical witness, shows zero and exports only the four masked facts without reference digest',async()=>{
+  const f=await import('./storedCrawlSeoCompletion.testFixtures'),{StoredRefs}=await import('./DashboardPanel'),catalog=storedCatalog.map((r,i)=>i===storedCatalog.length-1?{...r,id:'S-17',title:'Synthetic completion metadata'}:r);
+  const source={...f.crawl,configVersionId:cv},plan:StoredPlan={...f.plan(source),planId:storedPlanId,projectId:p,configVersionId:cv,catalogVersionId:CATALOG},evidence=[f.evidence(source)],rules=[f.rule('RETAINED_CRAWLSEO_COMPLETION',evidence)],fixture={plan,run:storedRun(plan,rules),rules,evidence};
+  const fetch=mockEndpoints(storedEndpoints(fixture)),snapshot=await loadDashboard(w,p,catalog,null,null,signal,null,null,null,storedRunId),stored=selectedStored(snapshot)!;
+  expect(stored.evidence[0]?.crawlSeoCompletion).toEqual(evidence[0]?.crawlSeoCompletion);expect(stored.run.quality).toBeNull();expect(stored.run.coverage.value).toBe(0);
+  const finding=findings(snapshot,catalog).find(f=>f.source==='STORED_IMPORT_ONLY'&&f.ruleId==='S-17');if(!finding||finding.source!=='STORED_IMPORT_ONLY')throw new Error('Missing fixture finding');
+  const html=renderToStaticMarkup(createElement(StoredRefs,{row:finding,byId:new Map(stored.evidence.map(e=>[e.evidenceId,e]))}));expect(html).toContain('Страниц по данным CrawlSEO: 0');expect(html).toContain('0.000001');expect(html).toContain('расписание и доставка уведомлений не проверены');expect(html).toContain(source.importId);expect(html).not.toContain(source.normalizedSha256);expect(html).toContain('без нормализованного дайджеста');
+  const out=JSON.parse(exportDashboard(snapshot));expect(out.stored.evidence[0].crawlSeoCompletion).toEqual(evidence[0]?.crawlSeoCompletion);expect(out.stored.evidence[0]).not.toHaveProperty('normalizedSha256');expect(out.stored.plan.sources[0].normalizedSha256).toBe(source.normalizedSha256);for(const field of ['crawlId','siteId','urlSha256','rawResponseSha256'])expect(JSON.stringify(out.stored.evidence)).not.toContain(field);expect(new Set(fetch.mock.calls.map(x=>x[0]))).toEqual(new Set(Object.keys(storedEndpoints(fixture))))
+ })
+});

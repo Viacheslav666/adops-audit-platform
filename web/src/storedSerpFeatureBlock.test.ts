@@ -35,7 +35,7 @@ describe('V075 top-level retained SERP feature observation, not intent or curren
   expect(()=>validateSnapshot(f.run,f.plan,[{...f.rule,evidenceIds:[e.evidenceId],matchedEvidenceCount:1}],[e])).toThrow();
   expect(()=>validateSnapshot(f.run,f.plan,[f.rule],[...f.evidence,{...e,evidenceId:uid(99)}])).toThrow();
   expect(()=>validateFeaturePartition(f.source,[block,block])).toThrow();expect(()=>parsePlan({...f.plan,evaluatorRevision:'stored-import-evaluator-v35'},fp,known)).toThrow();;
-  expect(()=>parsePlan({...f.plan,evaluatorRevision:'stored-import-evaluator-v36'},fp,known)).toThrow();
+  expect(()=>parsePlan({...f.plan,evaluatorRevision:'stored-import-evaluator-v37'},fp,known)).toThrow();
  });
  it('exact residual admission oracle over all 512 old rule subsets and 16 source selections',()=>{
   const oldRules=[...families,...corpusRules,'N-01','M-01'],allSources=[selection,corpusSelection,gsc,elmo];

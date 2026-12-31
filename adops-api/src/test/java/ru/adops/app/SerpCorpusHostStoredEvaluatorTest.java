@@ -138,6 +138,6 @@ class SerpCorpusHostStoredEvaluatorTest {
         assertFalse(hostSelectionsAllowed(List.of(RULE,COLLECTION_RULE),List.of(c,q)));
         assertFalse(SUPPORTED_V30.contains(HOST_RULE));assertTrue(SUPPORTED_V31.contains(HOST_RULE));
         assertFalse(hostRule(REVISION_V30,HOST_RULE));assertTrue(hostRule(REVISION_V31,HOST_RULE));
-        assertTrue(overlapRule(REVISION_V31,RULE));assertTrue(hostRule(REVISION_V32,HOST_RULE));assertTrue(hostRule(REVISION_V33,HOST_RULE));assertTrue(hostRule(REVISION_V34,HOST_RULE));assertTrue(hostRule("stored-import-evaluator-v35",HOST_RULE));assertFalse(hostRule("stored-import-evaluator-v36",HOST_RULE));
+        assertTrue(overlapRule(REVISION_V31,RULE));assertTrue(hostRule(REVISION_V32,HOST_RULE));assertTrue(hostRule(REVISION_V33,HOST_RULE));assertTrue(hostRule(REVISION_V34,HOST_RULE));assertTrue(hostRule("stored-import-evaluator-v35",HOST_RULE));assertFalse(hostRule("stored-import-evaluator-v37",HOST_RULE));
     }
 }

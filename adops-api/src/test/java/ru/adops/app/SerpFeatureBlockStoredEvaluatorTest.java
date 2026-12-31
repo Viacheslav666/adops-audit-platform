@@ -103,7 +103,7 @@ class SerpFeatureBlockStoredEvaluatorTest {
         assertEquals(mixed.subList(1,mixed.size()),historical.subList(1,historical.size()));
         assertFalse(StoredImportRepository.SUPPORTED_V32.contains("N-04"));assertTrue(StoredImportRepository.SUPPORTED_V33.contains("N-04"));
         for(int rev=1;rev<=32;rev++)assertFalse(StoredImportEvaluator.featureRule("stored-import-evaluator-v"+rev,"N-04"));
-        assertTrue(StoredImportEvaluator.featureRule(StoredImportEvaluator.REVISION_V33,"N-04"));assertTrue(StoredImportEvaluator.featureRule(StoredImportEvaluator.REVISION_V34,"N-04"));assertTrue(StoredImportEvaluator.featureRule("stored-import-evaluator-v35","N-04"));assertFalse(StoredImportEvaluator.featureRule("stored-import-evaluator-v36","N-04"));
+        assertTrue(StoredImportEvaluator.featureRule(StoredImportEvaluator.REVISION_V33,"N-04"));assertTrue(StoredImportEvaluator.featureRule(StoredImportEvaluator.REVISION_V34,"N-04"));assertTrue(StoredImportEvaluator.featureRule("stored-import-evaluator-v35","N-04"));assertFalse(StoredImportEvaluator.featureRule("stored-import-evaluator-v37","N-04"));
     }
     @Test void actualHundredBlocksAndSinglePositiveEvenWithoutLegacyChildOrUsableUrl()throws Exception{
         var raw=fixture();var a=item(raw,1).deepCopy();a.set("url",unavailable());var b=item(raw,2).deepCopy();var details=(ObjectNode)b.get("details");

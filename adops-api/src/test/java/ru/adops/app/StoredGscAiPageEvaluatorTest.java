@@ -143,7 +143,7 @@ class StoredGscAiPageEvaluatorTest {
         assertFalse(aiPageSelectionsAllowed(List.of("N-04",RULE),List.of(corpus,page)));assertTrue(aiPageSelectionsAllowed(List.of("N-04","N-15",RULE),List.of(corpus,feature,page)));
         assertTrue(aiPageSelectionsAllowed(List.of("N-15",RULE),List.of(corpus,page)));assertFalse(aiPageSelectionsAllowed(List.of("N-15",RULE),List.of(page)));
         assertFalse(aiPageSelectionsAllowed(List.of("N-15",RULE),List.of(page,new SourceSelection("SERP_ADVANCED_CORPUS_OWNER",page.importId()))));
-        for(int rev=1;rev<=33;rev++)assertFalse(aiPageRule("stored-import-evaluator-v"+rev,RULE));assertTrue(aiPageRule(REVISION_V34,RULE));assertTrue(aiPageRule("stored-import-evaluator-v35",RULE));assertFalse(aiPageRule("stored-import-evaluator-v36",RULE));
+        for(int rev=1;rev<=33;rev++)assertFalse(aiPageRule("stored-import-evaluator-v"+rev,RULE));assertTrue(aiPageRule(REVISION_V34,RULE));assertTrue(aiPageRule("stored-import-evaluator-v35",RULE));assertFalse(aiPageRule("stored-import-evaluator-v37",RULE));
         assertFalse(SUPPORTED_V33.contains(RULE));assertTrue(SUPPORTED_V34.contains(RULE));
     }
 }

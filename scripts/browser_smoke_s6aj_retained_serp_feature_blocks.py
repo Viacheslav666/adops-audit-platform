@@ -363,7 +363,7 @@ with sync_playwright() as pw:
         expect(chooser).to_have_count(0);expect(prepare).to_have_count(0)
         stored.get_by_role("button",name=re.compile(re.escape(rid)+"$")).click();visible_result()
         assert not blocked and not leaks and len(ui_posts)==6 and not member_reads and len(serp_details)==detail_count
-        assert read("/api/v1/catalog/versions/current/evaluation-paths/v2")["supportedEvaluationPathCount"]==108
+        assert read("/api/v1/catalog/versions/current/evaluation-paths/v2")["supportedEvaluationPathCount"]==109
         assert read("/api/v1/catalog/versions/current/evaluation-paths")["supportedEvaluationPathCount"]==62
         print("Browser S6aj actual local native V045/V071 feature blocks, explicit N04/legacy F/corpus plans one launch each, exact sparse ords 2,4,5,7, independently masked legacy types/refs and corpus counts, absent GSC/corpus, stale/corrected/empty, F5 no auto launch/detail, old history/replay/config and mocked viewer PASS; no provider or target navigation.")
     finally:browser.close()
