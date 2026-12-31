@@ -1,6 +1,6 @@
 import {expectedVersion,expectedRuleCount,modes,parseCatalog,type Catalog,type Mode} from './model';
 import {parseEvaluationPathsV2,type EvaluationPathsV2} from './evaluationPathsV2';
-import {evaluatorForPlan,supportedForPlan,isElmoLeaderRule,storedSources,type SourceSelection,type EvaluatorRevision,type PlanRequest} from './storedImport';
+import {evaluatorForPlan,supportedForPlan,isElmoLeaderRule,storedSourcesV39 as storedSources,type SourceSelection,type EvaluatorRevision,type PlanRequest} from './storedImport';
 import {isCanonryFindingRule} from './storedCanonryFindings';
 
 /** Current capability state is carried from the authenticated catalog loader. The caller

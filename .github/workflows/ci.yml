@@ -55,6 +55,10 @@ jobs:
         run: node --experimental-vm-modules scripts/check_pinned_devtools_har_http_comparison_writer.mjs
       - name: Verify offline masked owner-held HAR HTTP comparison adapter and exact native fixtures
         run: python -m unittest discover -s scripts -p "test_normalize_saved_har_http_comparison.py"
+      - name: Verify pinned DevTools synthetic dense HTTP comparison producer (offline shims)
+        run: node --experimental-vm-modules scripts/check_pinned_devtools_har_http_comparison_dense_writer.mjs
+      - name: Verify exact synthetic HTTP comparison relative-clock fixture (no network)
+        run: python3 scripts/test_synthetic_har_http_comparison_freshness_fixture.py
       - name: Verify pinned Canonry synthetic traffic-events producer (offline SQLite and shims)
         run: node scripts/check_pinned_canonry_traffic_fixture.mjs
       - name: Validate pinned actual synthetic Canonry agent-journey detail producer (fixture only)
@@ -648,6 +652,10 @@ jobs:
         env:
           ADOPS_HAR_HTTP_COMPARISON_IMPORT_UI_SMOKE: fixture
         run: python scripts/browser_smoke_s6ap_har_http_comparison.py
+      - name: S6aq retained HAR HTTP comparison pairs through local API (synthetic fixture only)
+        env:
+          ADOPS_HAR_HTTP_COMPARISON_PAIRS_UI_SMOKE: fixture
+        run: python scripts/browser_smoke_s6aq_retained_har_http_comparison_pairs.py
       - name: S6f local stored GEO sample browser fixture (no provider traffic)
         env:
           ADOPS_GEO_SAMPLE_UI_MOCK: fixture

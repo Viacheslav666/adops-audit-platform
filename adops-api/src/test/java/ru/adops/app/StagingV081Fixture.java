@@ -185,9 +185,9 @@ final class StagingV081Fixture {
         }
         assertNotNull(preview(s,principal,r));
         var guard=new StagingDatabaseRoleGuard(runtime);guard.verify();
-        assertEquals(80,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
-        assertEquals(746,runtime.queryForObject("SELECT count(DISTINCT p.proname)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname<>'s5_staging_workspace_lock_only'",Integer.class));
-        assertEquals(747,runtime.queryForObject("SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname<>'s5_staging_workspace_lock_only'",Integer.class));
+        assertEquals(81,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
+        assertEquals(754,runtime.queryForObject("SELECT count(DISTINCT p.proname)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname<>'s5_staging_workspace_lock_only'",Integer.class));
+        assertEquals(755,runtime.queryForObject("SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname<>'s5_staging_workspace_lock_only'",Integer.class));
         assertEquals(135,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r'",Integer.class));
         var signatures=List.of("token(text)","scalar(jsonb)","nested_tokens(jsonb,text)","binding_digest(jsonb)","declaration_digest(jsonb,boolean,boolean,boolean,boolean)","normalized_digest(jsonb)",
             "preview_digest("+PRE+")","request_digest("+IMP+")","origin_sha(uuid,uuid,uuid)","int(jsonb,text,bigint,bigint)","time(jsonb,text)","native_time(jsonb,text)","canonical(jsonb,text)",

@@ -211,10 +211,10 @@ with sync_playwright() as pw:
         assert read(commit_path) == {"items": [], "total": 0}
         assert read(project_path + "/har-image-response-imports") == {"items": [], "total": 0}
         assert read(project_path + "/har-video-response-imports") == {"items": [], "total": 0}
-        # Existing capabilities unchanged (not actual audit coverage).
+        # V082 current capability adds two retained evaluations; source-only V081 workflow unchanged.
         paths_v2 = read("/api/v1/catalog/versions/current/evaluation-paths/v2")
         paths_v1 = read("/api/v1/catalog/versions/current/evaluation-paths")
-        assert paths_v2["supportedEvaluationPathCount"] == 111 and paths_v1["supportedEvaluationPathCount"] == 62
+        assert paths_v2["supportedEvaluationPathCount"] == 113 and paths_v1["supportedEvaluationPathCount"] == 62
         panel = page.get_by_role("region", name="Существующий маскированный отчёт HAR HTTP Comparison", exact=True)
         opener = panel.get_by_role("button", name="Открыть импорт HAR HTTP Comparison", exact=True)
         opener.click()
@@ -418,7 +418,7 @@ with sync_playwright() as pw:
         assert all_items["total"] == 3 and len(all_items["items"]) == 3
         assert all(len(entry["receipt"]) == 28 and "pairs" not in entry["receipt"] for entry in all_items["items"])
         assert [entry["importId"] for entry in all_items["items"]] == [i3,i2,iid]
-        # No new source admitted in existing stored mode. An actual forged request with committed current import rejects.
+        # No H source admitted in old-only stored mode. An actual forged old-only request with committed current import rejects.
         stored = page.get_by_role("region", name="Локальная оценка сохранённых импортов", exact=True)
         stored.get_by_role("button", name="Открыть локальную оценку", exact=True).click()
         expect(stored).to_be_visible()
@@ -431,7 +431,7 @@ with sync_playwright() as pw:
                   "maxAgeDays":30,"importantUrlSha256":[]}
         mutation_headers=dict(headers,**{csrf["headerName"]:csrf["token"],"Content-Type":"application/json"})
         # The same exact request envelope and UUID under a recognized old type reaches scoped source proof (409),
-        # while the V081-only kind itself is rejected at the existing parser's source allowlist (400).
+        # while H with only an older rule is rejected by exact source-only selection (400).
         old_kind=dict(injected,sourceImports=[{"source":"GSC_QUERY_CSV","importId":i3}])
         unavailable=page.request.post(base+project_path+"/stored-import-plans",headers=mutation_headers,
                                      data=old_kind,max_redirects=0,timeout=20000)

@@ -99,6 +99,8 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
         @Bean GscQueryImportAdvice gscAdvice(){return new GscQueryImportAdvice();}
         @Bean GscJointImportController jointController(GscJointImportService service){return new GscJointImportController(service);}
         @Bean GscJointImportAdvice jointAdvice(){return new GscJointImportAdvice();}
+        @Bean HarHttpComparisonImportController harHttpComparisonController(HarHttpComparisonImportService service){return new HarHttpComparisonImportController(service);}
+        @Bean HarHttpComparisonImportAdvice harHttpComparisonAdvice(){return new HarHttpComparisonImportAdvice();}
     }
     private AnnotationConfigWebApplicationContext context(){
         var c=new AnnotationConfigWebApplicationContext();
@@ -113,10 +115,11 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
             f.registerSingleton("gscPageService",new GscPageImportService(new OwnershipAccess(db),new GscPageImportRepository(db,json,tm),db,tm));
             f.registerSingleton("gscQueryService",new GscQueryImportService(new OwnershipAccess(db),new GscQueryImportRepository(db,json,tm),db,tm));
             f.registerSingleton("gscJointService",new GscJointImportService(new OwnershipAccess(db),new GscJointImportRepository(db,json,tm),db,tm));
+            f.registerSingleton("harHttpComparisonService",new HarHttpComparisonImportService(new HarHttpComparisonImportRepository(db,json,tm)));
         });c.refresh();return c;
     }
     private MockMvc mvc(AnnotationConfigWebApplicationContext c){
-        return MockMvcBuilders.webAppContextSetup(c).addFilters(new SerpAdvancedUploadFilter(),new SerpCorpusRequestFilter(),new GscJointUploadFilter()).apply(springSecurity()).build();
+        return MockMvcBuilders.webAppContextSetup(c).addFilters(new SerpAdvancedUploadFilter(),new SerpCorpusRequestFilter(),new GscJointUploadFilter(),new HarHttpComparisonUploadFilter()).apply(springSecurity()).build();
     }
     private String path(UUID project,String endpoint){return "/api/v1/projects/"+project+"/"+endpoint;}
     private String upload(byte[] raw,UUID config)throws Exception{
@@ -2157,6 +2160,383 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
             assertFeatureRollingQuota(mvc,obs);
         }
     }
+    @Test void denseV082WithExactV080SharedCorpus567PhysicalRefsSixSecuredOperations()throws Exception{
+        try(var c=context()){
+            MockMvc mvc=mvc(c);Instant obs=previousPacificNoon();List<Selection> selected=new ArrayList<>();
+            var feature=n09Original(mvc,"dense","v080-shared-feature",obs);selected.add(feature.selection());
+            for(int i=0;i<9;i++)selected.add(hostOriginal(mvc,p,cfg,"joint","v080-dense-"+i,9,obs));
+            long bytes=selectedFeatureBytes(p,cfg,selected);
+            assertTrue(bytes>=(SerpCorpusReceipt.MAX_SOURCE_BYTES*95L+99)/100&&bytes<=SerpCorpusReceipt.MAX_SOURCE_BYTES);assertEquals(2039951,bytes);
+            var saved=corpus(mvc,p,cfg,selected);assertEquals(10,saved.path("receipt").path("eligibleDepth10Count").asInt());
+            var page=f09Page(mvc,p,cfg,F09NativeFixture.denseCsv(false));var open=f09Open(p,cfg,true,true,databaseObservation());
+            var query=queryDense(mvc,p,cfg);Choice q=new Choice("GSC_QUERY_CSV",uuid(query,"importId"));
+            var completed=databaseObservation().minusSeconds(1).truncatedTo(ChronoUnit.MICROS);
+            var crawl=CrawlSeoCompletionNativeFixture.create(db,tm,json,ws,p,cfg,OWNER,completed.minusSeconds(120).minusNanos(7_000),completed,777,500,500);
+            var lh=LighthouseReportInventoryNativeFixture.create(db,tm,json,ws,p,cfg,OWNER,completed,ru.adops.app.connector.lighthouse.LighthouseNativeReportParser.DeclaredOrigin.PSI_NATIVE_LHR_EXPORT,LighthouseReportInventoryNativeFixture.measuredAll(),500);
+            var queries=denseQueries("v080-shared-feature");var j=jointOriginal(mvc,pacific(obs),jointCsv(pacific(obs),queries));
+            assertEquals(1000,j.receipt().path("rows").size());for(int i=0;i<1000;i++)assertEquals(textSha(queries.get(i)),j.receipt().path("rows").get(i).path("querySha256").asText());
+            assertEquals(50,feature.receipt().path("counts").path("paaQuestions").asInt());assertEquals(100,feature.raw().path("items").size());assertEquals(90920,j.csvBytes());assertEquals(342019,j.receiptBytes());
+            var har=hOriginal(mvc,cfg,"dense",databaseObservation(),"all");
+            assertEquals(101,har.mask().file().path("nativeEntriesCount").asInt());assertEquals(210756,har.mask().file().path("nativeFileBytes").asInt());assertEquals(4020,har.mask().file().path("manifestFileBytes").asInt());assertEquals(46408,har.mask().bytes().length);assertEquals(50,har.mask().count("retainedPairCount"));
+            var body=request(cfg,List.of(F09,"S-06","N-01","N-03","N-04","N-14","N-15","S-17","S-07",N09,"M-24","M-X3"),aiChoice(page),openChoice(open),q,choice(saved),featureChoice(feature),new Choice("CRAWLSEO",crawl.id()),new Choice("LIGHTHOUSE_REPORT",lh.id()),jointChoice(j),har.choice());body.set("n09Policy",n09Policy(1));
+            var t=measuredH(mvc,body);
+            assertEquals(9,t.plan().path("sources").size());assertEquals(11,t.run().path("verdictCounts").path("PARTIAL").asInt());assertEquals(1,t.run().path("verdictCounts").path("NO_DATA").asInt());
+            assertF09Evidence(p,t,page,open,500);assertAiRule(t.rules(),"GSC_AI_PAGE_SCOPE_INCOMPATIBLE",0);
+            var n=rule(t.rules(),"N-01");assertEquals("PARTIAL",n.path("verdict").asText());assertEquals(100,n.path("matchedEvidenceCount").asInt());assertEquals(100,n.path("evidenceIds").size());
+            var source=assertCorpusSnapshot(t.plan(),saved,10,10,10,HarHttpComparisonFreshNativeFixture.REV,"N-14");
+            var h=assertHostRule(t.rules(),HOST_POS,71);var pair=assertRule(t.rules(),POS,45);var ranks=assertRankRule(t.rules(),RANK_POS,10);
+            assertHosts(t.evidence(),h,source,saved);assertPairs(t.evidence(),pair,source,saved,true);assertMemberRanks(t.evidence(),ranks,source,saved);
+            assertPhysicalKind(p,t.run(),h,71,HOST_KIND,"N-14");assertPhysical(p,t.run(),pair,45);assertPhysicalKind(p,t.run(),ranks,10,RANK_KIND,"N-15");
+            var f=assertFeatureRule(t.rules(),FEATURE_POS,90);assertFeatureEvidence(p,t.run(),t.evidence(),f,oneSource(t.plan(),FEATURE_SOURCE),feature,90,45,45);
+            var s17=assertS17Rule(t,"RETAINED_CRAWLSEO_COMPLETION",crawl);
+            var s07=assertS07Rule(t,LighthouseReportInventoryNativeFixture.POS,lh);
+            var union=new HashSet<String>();for(var row:List.of(h,pair,ranks,f,n,rule(t.rules(),F09),s17,s07))for(String id:strings(row.path("evidenceIds")))assertTrue(union.add(id));
+            assertEquals(418,union.size());var n09=assertN09Evidence(t,j,feature,50,1);for(String id:strings(n09.path("evidenceIds")))assertTrue(union.add(id));assertEquals(517,union.size());
+            assertHSnapshot(t,har,"FRESH");for(String name:List.of("M-24","M-X3"))for(String id:strings(assertHRule(t,name,har,"FRESH").path("evidenceIds")))assertTrue(union.add(id));assertEquals(567,union.size());assertEquals(union,new HashSet<>(java.util.stream.StreamSupport.stream(t.evidence().path("items").spliterator(),false).map(x->x.path("evidenceId").asText()).toList()));
+            assertEquals(10,count(ws,"s3o_serp_advanced_import"));assertEquals(1,count(ws,"s3x_serp_corpus_import"));assertEquals(1,count(ws,"s3_gsc_page_import"));assertEquals(1,count(ws,"s3_openseo_import"));
+            assertEquals(500,crawl.result().issues().size());assertEquals(1,crawl.dials());assertEquals(68982,crawl.rawBytes());assertEquals(152229,lh.rawBytes());
+            assertEquals(1,count(ws,"s3_crawlseo_import"));
+            var outer=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6aq_residual_sources(evaluator_revision,rule_ids,sources)::text FROM s6_stored_plan WHERE id=?",String.class,uuid(t.plan(),"planId"))));
+            assertEquals(8,outer.size());assertFalse(outer.toString().contains(har.id().toString()));assertTrue(outer.toString().contains(j.id().toString()));assertTrue(outer.toString().contains(feature.selection().importId().toString()));
+            assertEquals("stored-import-evaluator-v38",scoped(ws,()->db.queryForObject("SELECT s6aq_prior_revision(p) FROM s6_stored_plan p WHERE id=?",String.class,uuid(t.plan(),"planId"))));
+            var prior=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6ao_residual_sources('stored-import-evaluator-v38',s6aq_residual_rules(evaluator_revision,rule_ids),s6aq_residual_sources(evaluator_revision,rule_ids,sources))::text FROM s6_stored_plan WHERE id=?",String.class,uuid(t.plan(),"planId"))));
+            assertEquals(7,prior.size());assertFalse(prior.toString().contains(j.id().toString()));assertTrue(prior.toString().contains(feature.selection().importId().toString()));
+            assertEquals("stored-import-evaluator-v37",scoped(ws,()->db.queryForObject("SELECT s6ao_prior_revision(p) FROM s6_stored_plan p WHERE id=?",String.class,uuid(t.plan(),"planId"))));
+            var projected=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6an_residual_sources('stored-import-evaluator-v37',s6ao_residual_rules('stored-import-evaluator-v38',s6aq_residual_rules(evaluator_revision,rule_ids)),s6ao_residual_sources('stored-import-evaluator-v38',s6aq_residual_rules(evaluator_revision,rule_ids),s6aq_residual_sources(evaluator_revision,rule_ids,sources)))::text FROM s6_stored_plan WHERE id=?",String.class,uuid(t.plan(),"planId"))));
+            assertEquals(6,projected.size());assertTrue(projected.toString().contains(crawl.id().toString()));assertFalse(projected.toString().contains(lh.id().toString()));
+            var inner=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6am_residual_sources('stored-import-evaluator-v36',s6an_residual_rules('stored-import-evaluator-v37',s6ao_residual_rules('stored-import-evaluator-v38',s6aq_residual_rules(evaluator_revision,rule_ids))),s6an_residual_sources('stored-import-evaluator-v37',s6ao_residual_rules('stored-import-evaluator-v38',s6aq_residual_rules(evaluator_revision,rule_ids)),s6ao_residual_sources('stored-import-evaluator-v38',s6aq_residual_rules(evaluator_revision,rule_ids),s6aq_residual_sources(evaluator_revision,rule_ids,sources))))::text FROM s6_stored_plan WHERE id=?",String.class,uuid(t.plan(),"planId"))));assertEquals(5,inner.size());assertFalse(inner.toString().contains(crawl.id().toString()));
+            f09Timing("h-shared-v080",page,open,10,bytes,567,t);n09Timing("h-mixed",j,feature,t,50,567,bytes);assertEquals(1,count(ws,"s3_gsc_joint_import"));
+            assertEquals(1,count(ws,"s3_lighthouse_report_import"));
+            assertEquals(300,lh.receipt().audits().stream().mapToInt(x->x.retainedItemCount()).sum());
+            long lhReceiptBytes=scoped(ws,()->db.queryForObject("SELECT pg_column_size(receipt)::bigint FROM s3_lighthouse_report_preview WHERE id=?",Long.class,lh.previewId()));
+            System.out.printf(Locale.ROOT,"V082 mixed S07 native fixture physicalRefs=567 lighthouseReported=1500 lighthouseRetained=300 lighthouseRawBytes=%d lighthouseReceiptBytes=%d crawlRows=%d crawlRawBytes=%d crawlDials=%d createPlanMs=%d getPlanMs=%d launchCommitMs=%d getRunMs=%d rulesMs=%d evidenceMs=%d%n",lh.rawBytes(),lhReceiptBytes,crawl.result().issues().size(),crawl.rawBytes(),crawl.dials(),t.createMs(),t.getPlanMs(),t.launchMs(),t.getRunMs(),t.rulesMs(),t.evidenceMs());
+            hTiming(har,t,567,"C567");
+            assertEquals(t.plan().path("planHash").asText(),independentN09Digest(uuid(t.plan(),"planId"),n09Policy(1),false,true));
+            assertFeatureRollingQuota(mvc,obs);
+        }
+    }
+    // V082 synthetic source proof through the actual existing V081 owner preview + confirmation endpoints.
+    private record HOriginal(UUID id,UUID preview,JsonNode committed,HarHttpComparisonFreshNativeFixture.Mask mask){
+        Choice choice(){return new Choice(HarHttpComparisonFreshNativeFixture.H,id);}
+    }
+    private HOriginal hOriginal(MockMvc mvc,UUID config,String name,Instant anchor,String subset)throws Exception{
+        var mask=HarHttpComparisonFreshNativeFixture.make(name,anchor,subset);
+        String route=path(p,"har-http-comparison-import-previews");
+        var preview=success(mvc.perform(post(route).with(user(OWNER).roles("OWNER")).with(csrf().asHeader())
+            .header("X-Workspace-Id",ws.toString()).contentType("application/json").content(upload(mask.bytes(),config))).andReturn(),201);
+        var committed=success(writeStored(mvc,path(p,"har-http-comparison-imports"),ws,OWNER,
+            json.createObjectNode().put("previewId",preview.path("previewId").asText()).put("previewHash",preview.path("previewHash").asText()).put("confirmImport",true),key(),true),201);
+        assertEquals("COMMITTED",committed.path("status").asText());
+        var receipt=committed.path("receipt");assertEquals(mask.file().path("counts"),receipt.path("counts"));assertEquals(mask.file().path("pairs"),receipt.path("pairs"));
+        assertEquals(HarHttpComparisonFixture.sha(mask.bytes()),receipt.path("fileSha256").asText());assertEquals(mask.bytes().length,receipt.path("fileBytes").asInt());
+        assertTrue(scoped(ws,()->db.queryForObject("SELECT s6ap_har_http_comparison_import_proof(pr,i) FROM s3_har_http_comparison_import i JOIN s3_har_http_comparison_preview pr ON (i.workspace_id,i.project_id,i.preview_id)=(pr.workspace_id,pr.project_id,pr.id) WHERE i.id=?",Boolean.class,uuid(committed,"importId"))));
+        return new HOriginal(uuid(committed,"importId"),uuid(preview,"previewId"),committed,mask);
+    }
+    private MeasuredFeatureRun measuredH(MockMvc mvc,JsonNode body)throws Exception{
+        long start=System.nanoTime();JsonNode plan=plan(mvc,p,body);long createMs=elapsed(start);
+        start=System.nanoTime();JsonNode planRead=storedRead(mvc,planPath(p,plan));long getPlanMs=elapsed(start);
+        start=System.nanoTime();JsonNode run=run(mvc,p,plan,key());long launchMs=elapsed(start);
+        String detail=runPath(p,run);
+        start=System.nanoTime();JsonNode runRead=storedRead(mvc,detail);long getRunMs=elapsed(start);
+        start=System.nanoTime();JsonNode rules=storedRead(mvc,detail+"/rules");long rulesMs=elapsed(start);
+        start=System.nanoTime();JsonNode evidence=storedRead(mvc,detail+"/evidence");long evidenceMs=elapsed(start);
+        assertEquals(plan,planRead);assertEquals(run,runRead);assertEquals(HarHttpComparisonFreshNativeFixture.REV,run.path("evaluatorRevision").asText());
+        assertTrue(java.util.stream.LongStream.of(createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs).max().orElseThrow()<=15000,
+            "Every actual V082 secured operation including launch COMMIT must pass existing 15s budget: "+List.of(createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs));
+        return new MeasuredFeatureRun(plan,run,rules,evidence,createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs);
+    }
+    private JsonNode assertHSnapshot(MeasuredFeatureRun t,HOriginal h,String fresh){
+        var s=oneSource(t.plan(),HarHttpComparisonFreshNativeFixture.H);var receipt=h.committed().path("receipt");
+        fields(s,"source","importId","configVersionId","sourceVersion","normalizerRevision","bindingRevision","normalizedSha256","importedAt","observationAt","ageBasis","freshness","sourceTrust","populationCoverageKnown","authorizesMetricPass","receiptSummary");
+        for(String k:List.of("source","configVersionId","sourceVersion","normalizerRevision","bindingRevision","normalizedSha256","sourceTrust","populationCoverageKnown","authorizesMetricPass"))assertEquals(receipt.path(k),s.path(k));
+        assertEquals(h.id().toString(),s.path("importId").asText());assertEquals("OWNER_UPLOADED_UNVERIFIED",s.path("sourceTrust").asText());assertFalse(s.path("populationCoverageKnown").asBoolean());assertFalse(s.path("authorizesMetricPass").asBoolean());
+        assertEquals(h.committed().path("createdAt"),s.path("importedAt"));assertEquals(fresh,s.path("freshness").asText());
+        if(h.mask().anchor()==null){assertTrue(s.path("observationAt").isNull());assertEquals("UNKNOWN",s.path("ageBasis").asText());}
+        else {assertEquals(h.mask().anchor(),Instant.parse(s.path("observationAt").asText()));assertTrue(s.path("observationAt").asText().matches(".*\\.\\d{3}000Z"));assertEquals("OWNER_DECLARED_HAR_PAIR_START",s.path("ageBasis").asText());}
+        var summary=((ObjectNode)receipt.deepCopy());summary.remove("pairs");assertEquals(28,summary.size());assertEquals(summary,s.path("receiptSummary"));assertFalse(s.path("receiptSummary").has("pairs"));
+        var actual=hProjection(uuid(t.plan(),"configVersionId"),h.id(),Instant.parse(t.plan().path("createdAt").asText()),t.plan().path("maxAgeDays").asInt(),false);
+        fields(actual,"source","receipt","proof");fields(actual.path("proof"),"previewId","previewCreatedAt","previewExpiresAt","previewHash","importCreatedAt","requestSha256");
+        assertEquals(s,actual.path("source"));assertEquals(receipt,actual.path("receipt"));
+        return s;
+    }
+    private JsonNode assertHRule(MeasuredFeatureRun t,String rule,HOriginal h,String fresh){
+        var r=rule(t.rules(),rule);var positions=h==null?List.<Integer>of():HarHttpComparisonFreshNativeFixture.positions(h.mask().file(),rule);
+        boolean has=h!=null&&!positions.isEmpty(),positive=has&&fresh.equals("FRESH");
+        String reason=positive?HarHttpComparisonFreshNativeFixture.positive(rule):
+            h==null||has?HarHttpComparisonFreshNativeFixture.FRESH_REQUIRED:"NO_"+HarHttpComparisonFreshNativeFixture.noFamily(rule);
+        String extra=positive?null:h==null||has?"FRESH_COMPATIBLE_IMPORT":HarHttpComparisonFreshNativeFixture.noFamily(rule);
+        fields(r,"ruleId","status","verdict","complete","reasonCodes","missingSources","evidenceIds","matchedEvidenceCount","omittedEvidenceCount","authorizesMetricPass");
+        assertEquals("COMPLETED",r.path("status").asText());assertEquals(positive?"PARTIAL":"NO_DATA",r.path("verdict").asText());assertEquals(false,r.path("complete").booleanValue());assertTrue(r.path("authorizesMetricPass").isBoolean());assertFalse(r.path("authorizesMetricPass").booleanValue());
+        assertEquals(List.of(reason),strings(r.path("reasonCodes")));assertEquals(HarHttpComparisonFreshNativeFixture.missing(rule,extra),strings(r.path("missingSources")));
+        assertEquals(positive?positions.size():0,r.path("matchedEvidenceCount").asInt());assertEquals(0,r.path("omittedEvidenceCount").asInt());assertEquals(positive?positions.size():0,r.path("evidenceIds").size());
+        var byId=new HashMap<String,JsonNode>();t.evidence().path("items").forEach(e->assertNull(byId.put(e.path("evidenceId").asText(),e)));
+        var actual=strings(r.path("evidenceIds"));assertEquals(actual.size(),new HashSet<>(actual).size());
+        if(positive)for(int i=0;i<positions.size();i++){
+            int ordinal=positions.get(i);var ev=byId.get(actual.get(i));
+            fields(ev,"evidenceId","source","kind","importId","normalizedSha256","ordinal","sourceTrust","harHttpComparisonPair");
+            assertEquals(HarHttpComparisonFreshNativeFixture.H,ev.path("source").asText());assertEquals(HarHttpComparisonFreshNativeFixture.KIND,ev.path("kind").asText());assertEquals(h.id().toString(),ev.path("importId").asText());
+            assertEquals(h.committed().path("receipt").path("normalizedSha256"),ev.path("normalizedSha256"));assertEquals("OWNER_UPLOADED_UNVERIFIED",ev.path("sourceTrust").asText());assertEquals(ordinal,ev.path("ordinal").asInt());
+            var typed=ev.path("harHttpComparisonPair");assertEquals(HarHttpComparisonFreshNativeFixture.typed(h.mask().file(),ordinal),typed);
+            assertFalse(typed.toString().contains("Sha256"));assertFalse(typed.toString().contains("https://"));assertFalse(typed.toString().contains("example.com"));
+        }
+        // Verify the exact physical ordinal partition from persisted rows, not just endpoint payload.
+        var physical=scoped(ws,()->db.queryForList("""
+            SELECT e.ordinal FROM s6_stored_evidence e JOIN s6_stored_rule_result r
+            ON (e.workspace_id,e.project_id,e.run_id)=(r.workspace_id,r.project_id,r.run_id)
+            WHERE e.run_id=? AND r.rule_id=? AND jsonb_exists(r.evidence_ids,e.id::text) AND e.source='HAR_HTTP_COMPARISON_OWNER'
+            AND e.kind='HAR_HTTP_COMPARISON_PAIR' ORDER BY e.ordinal
+            """,Integer.class,uuid(t.run(),"runId"),rule));
+        assertEquals(positive?positions:List.of(),physical);
+        return r;
+    }
+    private void hTiming(HOriginal h,MeasuredFeatureRun t,int expected,String scenario){
+        assertEquals(expected,t.evidence().path("total").asInt());assertTrue(scoped(ws,()->db.queryForObject("SELECT s6m_run_proof(?,?,?)",Boolean.class,ws,p,uuid(t.run(),"runId"))));
+        System.out.printf(Locale.ROOT,"HAR HTTP comparison native fixture scenario=%s nativeEntries=%d rawBytes=%d manifestBytes=%d maskBytes=%d retained=%d conditional=%d lower=%d physicalRefs=%d createPlanMs=%d getPlanMs=%d launchCommitMs=%d getRunMs=%d rulesMs=%d evidenceMs=%d%n",
+            scenario,h.mask().file().path("nativeEntriesCount").asInt(),h.mask().file().path("nativeFileBytes").asInt(),h.mask().file().path("manifestFileBytes").asInt(),h.mask().bytes().length,h.mask().count("retainedPairCount"),h.mask().count("conditionalPairCount"),h.mask().count("lowercasePairCount"),expected,t.createMs(),t.getPlanMs(),t.launchMs(),t.getRunMs(),t.rulesMs(),t.evidenceMs());
+    }
+    @Test void v082NativeFreshStaleAndUnavailablePairsNoCoverageOrCrossFamilyInflation()throws Exception{
+        try(var c=context()){
+            var mvc=mvc(c);Instant obs=databaseObservation();var both=List.of("M-24","M-X3");
+            var primary=hOriginal(mvc,cfg,"primary",obs,"all");var one=measuredH(mvc,request(cfg,both,primary.choice()));
+            assertHSnapshot(one,primary,"FRESH");assertHRule(one,"M-24",primary,"FRESH");assertHRule(one,"M-X3",primary,"FRESH");hTiming(primary,one,2,"primary");
+            assertEquals(one.plan().path("planHash").asText(),independentN09Digest(uuid(one.plan(),"planId"),null,false,false));
+            assertNotEquals(one.plan().path("planHash").asText(),independentN09Digest(uuid(one.plan(),"planId"),null,false,true));
+            var ext=hOriginal(mvc,cfg,"extended",obs.plusSeconds(2),"all");var fresh=measuredH(mvc,request(cfg,both,ext.choice()));
+            assertHSnapshot(fresh,ext,"FRESH");assertHRule(fresh,"M-24",ext,"FRESH");assertHRule(fresh,"M-X3",ext,"FRESH");
+            assertEquals(List.of(1,3),HarHttpComparisonFreshNativeFixture.positions(ext.mask().file(),"M-24"));assertEquals(List.of(2,4),HarHttpComparisonFreshNativeFixture.positions(ext.mask().file(),"M-X3"));assertEquals(6,ext.mask().count("unavailablePairCount"));hTiming(ext,fresh,4,"extended");
+            var unavailable=hOriginal(mvc,cfg,"extended",obs.plusSeconds(3),"unavailable");var empty=measuredH(mvc,request(cfg,both,unavailable.choice()));
+            assertHSnapshot(empty,unavailable,"UNKNOWN");assertHRule(empty,"M-24",unavailable,"UNKNOWN");assertHRule(empty,"M-X3",unavailable,"UNKNOWN");hTiming(unavailable,empty,0,"all-unavailable");
+            var stale=hOriginal(mvc,cfg,"primary",obs.minus(31,ChronoUnit.DAYS),"all");var old=measuredH(mvc,request(cfg,both,stale.choice()));
+            assertHSnapshot(old,stale,"STALE");assertHRule(old,"M-24",stale,"STALE");assertHRule(old,"M-X3",stale,"STALE");hTiming(stale,old,0,"stale");
+            var conditional=hOriginal(mvc,cfg,"primary",obs.minus(31,ChronoUnit.DAYS).plusSeconds(5),"conditional");var opposite=measuredH(mvc,request(cfg,List.of("M-X3"),conditional.choice()));
+            assertHSnapshot(opposite,conditional,"STALE");assertHRule(opposite,"M-X3",conditional,"STALE");assertEquals(0,opposite.evidence().path("total").asInt());
+            var dense=hOriginal(mvc,cfg,"dense",obs.plusSeconds(5),"all");var d=measuredH(mvc,request(cfg,both,dense.choice()));
+            assertHSnapshot(d,dense,"FRESH");assertHRule(d,"M-24",dense,"FRESH");assertHRule(d,"M-X3",dense,"FRESH");hTiming(dense,d,50,"h50");
+            var single=measuredH(mvc,request(cfg,List.of("M-24"),dense.choice()));assertHRule(single,"M-24",dense,"FRESH");hTiming(dense,single,25,"h25");
+            // Opposite family never counted in omissions, and exact old cutoff is elapsed seconds (not local dates).
+            var cut=dense.mask().anchor().plusSeconds(30*86400L);
+            assertEquals("FRESH",hProjection(cfg,dense.id(),cut,90,true).path("source").path("freshness").asText());
+            assertEquals("STALE",hProjection(cfg,dense.id(),cut.plusNanos(1000),90,true).path("source").path("freshness").asText());
+            var lowerCut=dense.mask().anchor().plusSeconds(86400);
+            assertEquals("FRESH",hProjection(cfg,dense.id(),lowerCut,1,true).path("source").path("freshness").asText());
+            assertEquals("STALE",hProjection(cfg,dense.id(),lowerCut.plusNanos(1000),1,true).path("source").path("freshness").asText());
+            assertTrue(dense.mask().file().path("pairs").get(1).path("observation").path("firstStartedAt").asText().compareTo(dense.mask().file().path("pairs").get(0).path("observation").path("firstStartedAt").asText())>0);
+            assertEquals("STALE",hProjection(cfg,dense.id(),lowerCut.plusNanos(1000),1,true).path("source").path("freshness").asText(),"Opposite-family earliest anchor governs the full selected source");
+        }
+    }
+    private JsonNode hProjection(UUID config,UUID imported,Instant at,int age,boolean strict){
+        String raw=scoped(ws,()->db.queryForObject("SELECT s6aq_source_data(?,?,?,?,?,?::timestamptz,?,?)::text",String.class,ws,p,config,CATALOG,imported,at.toString(),age,strict));
+        try{return json.readTree(raw);}catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new AssertionError(e);}
+    }
+    @Test void v082ExactPriorSourcePolicyAndHistoricScopeReplay()throws Exception{
+        try(var c=context()){
+            var mvc=mvc(c);Instant obs=databaseObservation();var h=hOriginal(mvc,cfg,"extended",obs,"all");var both=List.of("M-24","M-X3");
+            var query=queryDense(mvc,p,cfg);Choice q=new Choice("GSC_QUERY_CSV",uuid(query,"importId"));
+            var old=measuredH(mvc,request(cfg,List.of("M-24","N-01"),q));
+            assertHRule(old,"M-24",null,"UNKNOWN");assertEquals("PARTIAL",rule(old.rules(),"N-01").path("verdict").asText());assertEquals(100,old.evidence().path("total").asInt());
+            var mixed=measuredH(mvc,request(cfg,List.of("M-24","N-01"),q,h.choice()));assertHRule(mixed,"M-24",h,"FRESH");assertEquals(102,mixed.evidence().path("total").asInt());
+            for(String field:List.of("verdict","complete","reasonCodes","missingSources","matchedEvidenceCount","omittedEvidenceCount"))
+                assertEquals(rule(old.rules(),"N-01").path(field),rule(mixed.rules(),"N-01").path(field));
+            for(var bad:List.of(request(cfg,both),request(cfg,both,h.choice(),q),request(cfg,List.of("N-01"),h.choice()),
+                request(cfg,List.of("M-24","N-01"),h.choice()),request(cfg,List.of("M-24","N-01"),q,new Choice(HarHttpComparisonFreshNativeFixture.H,uuid(query,"importId"))),
+                request(cfg,both,h.choice(),h.choice()),request(cfg,both,h.choice()).putNull("n09Policy")))
+                error(writeStored(mvc,path(p,"stored-import-plans"),ws,OWNER,bad,null,true),400,null);
+            var extra=request(cfg,both,h.choice());((ObjectNode)extra.path("sourceImports").get(0)).put("extra",true);
+            error(writeStored(mvc,path(p,"stored-import-plans"),ws,OWNER,extra,null,true),400,"INVALID_REQUEST");
+            error(writeStored(mvc,path(p,"stored-import-plans"),ws,OWNER,request(cfg,both,new Choice(HarHttpComparisonFreshNativeFixture.H,UUID.randomUUID())),null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            var pending=plan(mvc,p,request(cfg,both,h.choice()));String idem=key();var saved=run(mvc,p,pending,idem);
+            var priorRules=storedRead(mvc,runPath(p,saved)+"/rules");var priorEvidence=storedRead(mvc,runPath(p,saved)+"/evidence");
+            error(getStored(mvc,runPath(p,saved),ws2,OWNER),404,"STORED_RUN_NOT_FOUND");
+            // Source-only V081 preview remains owner-scoped; the frozen run is readable by workspace viewer.
+            assertEquals(saved,storedRead(mvc,runPath(p,saved)));
+            rotate(p);UUID next=scoped(ws,()->db.queryForObject("SELECT current_config_id FROM s1_project WHERE workspace_id=? AND id=?",UUID.class,ws,p));
+            error(writeStored(mvc,path(p,"stored-import-plans"),ws,OWNER,request(next,both,h.choice()),null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            assertEquals(saved,run(mvc,p,pending,idem));assertEquals(priorRules,storedRead(mvc,runPath(p,saved)+"/rules"));assertEquals(priorEvidence,storedRead(mvc,runPath(p,saved)+"/evidence"));
+            assertEquals(0,scoped(ws2,()->db.queryForObject("SELECT count(*)::int FROM s6_stored_run WHERE id=?",Integer.class,uuid(saved,"runId"))));
+            for(boolean strict:List.of(true,false)){
+                var e=assertThrows(org.springframework.dao.DataAccessException.class,()->hProjection(next,h.id(),Instant.now(),90,strict));
+                assertEquals(strict?"P0002":"XX000",sqlState(e));
+                var absent=assertThrows(org.springframework.dao.DataAccessException.class,()->hProjection(next,UUID.randomUUID(),Instant.now(),90,strict));assertEquals(strict?"P0002":"XX000",sqlState(absent));
+            }
+        }
+    }
+
+    @Test void v082RawWriterCannotForgeHPhysicalPartitionAndOriginalProofBoundaries()throws Exception{
+        try(var c=context()){
+            var mvc=mvc(c);Instant obs=databaseObservation();var h=hOriginal(mvc,cfg,"extended",obs,"all");
+            var valid=measuredH(mvc,request(cfg,List.of("M-24"),h.choice()));var good=assertHRule(valid,"M-24",h,"FRESH");
+            String digest=h.committed().path("receipt").path("normalizedSha256").asText();
+            for(String attack:List.of("WRONG_SOURCE","WRONG_IMPORT","WRONG_HASH","ZERO_ORDINAL","FIFTY_ONE","WRONG_KIND","OTHER_FAMILY","UNAVAILABLE","DUPLICATE","REVERSED","DROP","PASS","BAD_REASON","BAD_MISSING","BAD_COUNT","FOREIGN_REF","ORPHAN")){
+                var pending=plan(mvc,p,request(cfg,List.of("M-24"),h.choice()));UUID id=UUID.randomUUID();
+                var failure=assertThrows(RuntimeException.class,()->scoped(ws,()->{
+                    rawN09Run(pending,id);
+                    UUID a=rawN09Leaf(id,attack.equals("WRONG_SOURCE")?"GSC_QUERY_CSV":HarHttpComparisonFreshNativeFixture.H,
+                        attack.equals("WRONG_IMPORT")?UUID.randomUUID():h.id(),attack.equals("WRONG_HASH")?"a".repeat(64):digest,
+                        attack.equals("WRONG_KIND")?"SUMMARY":HarHttpComparisonFreshNativeFixture.KIND,
+                        switch(attack){case "ZERO_ORDINAL"->0;case "FIFTY_ONE"->51;case "OTHER_FAMILY"->2;case "UNAVAILABLE"->5;default->1;});
+                    UUID b=rawN09Leaf(id,HarHttpComparisonFreshNativeFixture.H,h.id(),digest,HarHttpComparisonFreshNativeFixture.KIND,3);
+                    if(attack.equals("DUPLICATE"))rawN09Leaf(id,HarHttpComparisonFreshNativeFixture.H,h.id(),digest,HarHttpComparisonFreshNativeFixture.KIND,1);
+                    if(attack.equals("ORPHAN"))return true; // deferred COMMIT must independently reject incomplete graph
+                    List<UUID> refs=switch(attack){case "REVERSED"->List.of(b,a);case "DROP"->List.of(a);
+                        case "FOREIGN_REF"->strings(good.path("evidenceIds")).stream().map(UUID::fromString).toList();default->List.of(a,b);};
+                    db.update("""
+                        INSERT INTO s6_stored_rule_result(workspace_id,project_id,run_id,rule_id,catalog_version,status,verdict,complete,reason_codes,missing_sources,evidence_ids,matched_evidence_count,omitted_evidence_count)
+                        VALUES(?,?,?,'M-24','2026-12-23-v1','COMPLETED',?,false,?::jsonb,?::jsonb,?::jsonb,?,0)
+                        """,ws,p,id,attack.equals("PASS")?"PASS":"PARTIAL",attack.equals("BAD_REASON")?"[\"RULE_UNSUPPORTED\"]":good.path("reasonCodes").toString(),
+                        attack.equals("BAD_MISSING")?"[]":good.path("missingSources").toString(),json.valueToTree(refs).toString(),attack.equals("BAD_COUNT")?3:2);
+                    return true;
+                }),attack);
+                if(attack.equals("ORPHAN"))assertEquals("XX000",sqlState(failure),attack);
+                else if(attack.equals("DUPLICATE"))assertTrue(Set.of("P0001","23505").contains(sqlState(failure)),attack);
+                else if(Set.of("WRONG_SOURCE","WRONG_KIND","ZERO_ORDINAL","FIFTY_ONE").contains(attack))assertTrue(Set.of("P0001","23514").contains(sqlState(failure)),attack);
+                else assertEquals("P0001",sqlState(failure),attack);
+                assertN09Rollback(id);
+            }
+            var stale=hOriginal(mvc,cfg,"primary",obs.minus(31,ChronoUnit.DAYS),"all");var stalePlan=plan(mvc,p,request(cfg,List.of("M-24"),stale.choice()));UUID staleId=UUID.randomUUID();
+            assertEquals("P0001",sqlState(assertThrows(RuntimeException.class,()->scoped(ws,()->{
+                rawN09Run(stalePlan,staleId);rawN09Leaf(staleId,HarHttpComparisonFreshNativeFixture.H,stale.id(),stale.committed().path("receipt").path("normalizedSha256").asText(),HarHttpComparisonFreshNativeFixture.KIND,1);return true;}))));
+            assertN09Rollback(staleId);
+            var priorQuery=queryDense(mvc,p,cfg);var priorPlan=plan(mvc,p,request(cfg,List.of("N-01"),new Choice("GSC_QUERY_CSV",uuid(priorQuery,"importId"))));UUID legacy=UUID.randomUUID();
+            assertEquals("P0001",sqlState(assertThrows(RuntimeException.class,()->scoped(ws,()->{
+                rawN09Run(priorPlan,legacy);rawN09Leaf(legacy,HarHttpComparisonFreshNativeFixture.H,h.id(),digest,HarHttpComparisonFreshNativeFixture.KIND,1);return true;}))));
+            assertN09Rollback(legacy);
+            Instant at=Instant.parse(valid.plan().path("createdAt").asText());
+            for(String relation:List.of("s3_har_http_comparison_import","s3_har_http_comparison_preview")){
+                try(Connection holding=migrator.getConnection()){
+                    holding.setAutoCommit(false);try(Statement st=holding.createStatement()){
+                        st.execute("SET LOCAL ROLE adops_owner");st.execute("LOCK TABLE "+relation+" IN ACCESS EXCLUSIVE MODE");
+                        try{
+                            for(String timeout:List.of("lock_timeout","statement_timeout")){
+                                var blocked=assertThrows(org.springframework.dao.DataAccessException.class,()->scoped(ws,()->{
+                                    db.queryForObject("SELECT set_config(?, '50ms', true)",String.class,timeout);
+                                    return hProjection(cfg,h.id(),at,30,false);
+                                }));
+                                assertEquals(timeout.equals("lock_timeout")?"55P03":"57014",sqlState(blocked));
+                                var pg=assertInstanceOf(org.postgresql.util.PSQLException.class,blocked.getMostSpecificCause());
+                                assertNotNull(pg.getServerErrorMessage());assertNotNull(pg.getServerErrorMessage().getWhere());
+                                assertTrue(pg.getServerErrorMessage().getWhere().contains("s6aq_source_data"),"Lock/cancel must originate in actual source loader");
+                            }
+                        }finally{holding.rollback();}
+                    }
+                }
+            }
+            // A selected source with zero retained observations is still fully re-proved, not silently NO_DATA.
+            var unavailable=hOriginal(mvc,cfg,"extended",obs.plusSeconds(7),"unavailable");
+            var noEvidence=measuredH(mvc,request(cfg,List.of("M-24","M-X3"),unavailable.choice()));
+            assertHSnapshot(noEvidence,unavailable,"UNKNOWN");assertHRule(noEvidence,"M-24",unavailable,"UNKNOWN");assertHRule(noEvidence,"M-X3",unavailable,"UNKNOWN");
+            assertEquals(0,noEvidence.evidence().path("total").asInt());
+            String zeroReplay=scoped(ws,()->db.queryForObject("SELECT idem_key FROM s6_stored_run WHERE id=?",String.class,uuid(noEvidence.run(),"runId")));
+            String zeroOriginal=scoped(ws,()->db.queryForObject("SELECT request_sha256 FROM s3_har_http_comparison_import WHERE id=?",String.class,unavailable.id()));
+            String zeroDetail=runPath(p,noEvidence.run());
+            replaceDisposableHRequest(unavailable.id(),(zeroOriginal.startsWith("0")?"1":"0")+zeroOriginal.substring(1));
+            try{
+                int nr=count(ws,"s6_stored_run"),np=count(ws,"s6_stored_plan"),ne=count(ws,"s6_stored_evidence");
+                for(String url:List.of(planPath(p,noEvidence.plan()),zeroDetail,zeroDetail+"/rules",zeroDetail+"/evidence"))error(getStored(mvc,url,ws,VIEWER),500,"INVALID_STORED_SOURCE");
+                error(writeStored(mvc,path(p,"stored-import-runs"),ws,OWNER,launch(noEvidence.plan()),zeroReplay,true),500,"INVALID_STORED_SOURCE");
+                assertEquals(nr,count(ws,"s6_stored_run"));assertEquals(np,count(ws,"s6_stored_plan"));assertEquals(ne,count(ws,"s6_stored_evidence"));
+            }finally{replaceDisposableHRequest(unavailable.id(),zeroOriginal);}
+            assertEquals(noEvidence.plan(),storedRead(mvc,planPath(p,noEvidence.plan())));assertEquals(noEvidence.rules(),storedRead(mvc,zeroDetail+"/rules"));
+            assertEquals(noEvidence.evidence(),storedRead(mvc,zeroDetail+"/evidence"));assertEquals(noEvidence.run(),run(mvc,p,noEvidence.plan(),zeroReplay));
+            // Corrupt either selected positive family, including the opposite family, and fail closed.
+            var pending=plan(mvc,p,request(cfg,List.of("M-X3"),h.choice()));
+            String replay=scoped(ws,()->db.queryForObject("SELECT idem_key FROM s6_stored_run WHERE id=?",String.class,uuid(valid.run(),"runId")));
+            String orig=scoped(ws,()->db.queryForObject("SELECT request_sha256 FROM s3_har_http_comparison_import WHERE id=?",String.class,h.id()));
+            String table="s3_har_http_comparison_import",plans=path(p,"stored-import-plans"),runs=path(p,"stored-import-runs"),detail=runPath(p,valid.run());
+            // Disposable privileged corruption is restored byte-exact in finally; runtime must fail closed, no semantic NO_DATA.
+            replaceDisposableHRequest(h.id(),(orig.startsWith("0")?"1":"0")+orig.substring(1));
+            try{
+                for(boolean strict:List.of(true,false)){
+                    var corrupt=assertThrows(org.springframework.dao.DataAccessException.class,()->hProjection(cfg,h.id(),at,30,strict));
+                    assertEquals("XX000",sqlState(corrupt));
+                }
+                int nr=count(ws,"s6_stored_run"),np=count(ws,"s6_stored_plan"),ne=count(ws,"s6_stored_evidence");
+                error(writeStored(mvc,plans,ws,OWNER,request(cfg,List.of("M-X3"),h.choice()),null,true),500,"INVALID_STORED_SOURCE");
+                for(String url:List.of(planPath(p,valid.plan()),detail,detail+"/rules",detail+"/evidence"))error(getStored(mvc,url,ws,VIEWER),500,"INVALID_STORED_SOURCE");
+                error(writeStored(mvc,runs,ws,OWNER,launch(valid.plan()),replay,true),500,"INVALID_STORED_SOURCE");
+                error(writeStored(mvc,runs,ws,OWNER,launch(pending),key(),true),500,"INVALID_STORED_SOURCE");
+                assertEquals(nr,count(ws,"s6_stored_run"));assertEquals(np,count(ws,"s6_stored_plan"));assertEquals(ne,count(ws,"s6_stored_evidence"));
+                rotate(p);UUID next=scoped(ws,()->db.queryForObject("SELECT current_config_id FROM s1_project WHERE workspace_id=? AND id=?",UUID.class,ws,p));
+                // Proof of an actually admitted row precedes legitimate old-config absence classification.
+                var corruptOld=assertThrows(org.springframework.dao.DataAccessException.class,()->hProjection(next,h.id(),Instant.now(),90,true));
+                assertEquals("XX000",sqlState(corruptOld));
+                error(writeStored(mvc,plans,ws,OWNER,request(next,List.of("M-X3"),h.choice()),null,true),500,"INVALID_STORED_SOURCE");
+            }finally{replaceDisposableHRequest(h.id(),orig);}
+            assertEquals(valid.evidence(),storedRead(mvc,detail+"/evidence"));assertEquals(valid.run(),run(mvc,p,valid.plan(),replay));
+        }
+    }
+
+    /** Seed a separate historical graph exactly once: do not age/rewrite any committed row or
+     * replace a production function. All table/RLS/child/deferred commit proofs stay active.
+     * Only the four insert-time clock guards are suspended during the initial synthetic archive seed. */
+    @Test void v082ExpiredSameKeyReplayPreservesExactFrozenNoEvidenceGraph()throws Exception{
+        try(var c=context()){
+            var mvc=mvc(c);Instant previewAt=databaseObservation().minusSeconds(3600);
+            var stamp=java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSSSSS'Z'",Locale.ROOT).withZone(ZoneOffset.UTC);
+            String parsed=stamp.format(previewAt.minusSeconds(1)),created=stamp.format(previewAt),previewExpiry=stamp.format(previewAt.plusSeconds(900));
+            String imported=stamp.format(previewAt.plusSeconds(1)),planAt=stamp.format(previewAt.plusSeconds(2)),planExpiry=stamp.format(previewAt.plusSeconds(902)),runAt=stamp.format(previewAt.plusSeconds(3));
+            UUID preview=UUID.randomUUID(),source=UUID.randomUUID(),planId=UUID.randomUUID(),runId=UUID.randomUUID();String importKey=key(),idem=key();
+            var mask=HarHttpComparisonFreshNativeFixture.make("extended",previewAt.minusSeconds(3600),"unavailable");
+            var receipt=HarHttpComparisonFixture.receipt((ObjectNode)mask.file(),ws,p,cfg,preview,parsed);
+            receipt.put("fileSha256",HarHttpComparisonFixture.sha(mask.bytes())).put("fileBytes",mask.bytes().length);HarHttpComparisonFixture.rehash(receipt,false,false);
+            String previewHash=HarHttpComparisonFixture.previewHash(receipt,OWNER,created,previewExpiry),sourceHash=HarHttpComparisonFixture.requestHash(ws,p,OWNER,importKey,preview,previewHash);
+            Map<String,String> clocks=new LinkedHashMap<>();clocks.put("s3_har_http_comparison_preview","s6ap_har_http_comparison_preview_insert");clocks.put("s3_har_http_comparison_import","s6ap_har_http_comparison_import_insert");clocks.put("s6_stored_plan","s6_plan_insert");clocks.put("s6_stored_run","s6_run_insert");
+            try(Connection conn=migrator.getConnection()){
+                conn.setAutoCommit(false);var ownerDb=new JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(conn,true));
+                try{
+                    ownerDb.execute("SET LOCAL ROLE adops_owner");ownerDb.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws.toString());
+                    for(var e:clocks.entrySet())ownerDb.execute("ALTER TABLE "+e.getKey()+" DISABLE TRIGGER "+e.getValue());
+                    assertEquals(1,ownerDb.update("""
+                        INSERT INTO s3_har_http_comparison_preview(workspace_id,project_id,id,config_version_id,catalog_version,file_sha256,native_file_sha256,binding_sha256,declaration_sha256,created_by,receipt,created_at,expires_at,preview_hash,already_held_native_report,authorized_project_scope,no_personal_secrets_or_restricted_data,acknowledge_unverified_and_no_coverage)
+                        VALUES(?,?,?,?,'2026-12-23-v1',?,?,?,?,?,?::jsonb,?::timestamptz,?::timestamptz,?,true,true,true,true)
+                        """,ws,p,preview,cfg,receipt.path("fileSha256").asText(),receipt.path("nativeFileSha256").asText(),receipt.path("bindingSha256").asText(),receipt.path("declarationSha256").asText(),OWNER,receipt.toString(),created,previewExpiry,previewHash));
+                    assertEquals(1,ownerDb.update("""
+                        INSERT INTO s3_har_http_comparison_import(workspace_id,project_id,id,preview_id,config_version_id,catalog_version,file_sha256,native_file_sha256,binding_sha256,declaration_sha256,preview_hash,created_by,created_at,confirm_import,idem_key,request_sha256)
+                        VALUES(?,?,?,?,?,'2026-12-23-v1',?,?,?,?,?,?,?::timestamptz,true,?,?)
+                        """,ws,p,source,preview,cfg,receipt.path("fileSha256").asText(),receipt.path("nativeFileSha256").asText(),receipt.path("bindingSha256").asText(),receipt.path("declarationSha256").asText(),previewHash,OWNER,imported,importKey,sourceHash));
+                    assertTrue(ownerDb.queryForObject("SELECT s6ap_har_http_comparison_import_proof(pr,i) FROM s3_har_http_comparison_import i JOIN s3_har_http_comparison_preview pr ON (i.workspace_id,i.project_id,i.preview_id)=(pr.workspace_id,pr.project_id,pr.id) WHERE i.id=?",Boolean.class,source));
+                    String sources=ownerDb.queryForObject("SELECT jsonb_build_array(s6aq_source_data(?,?,?,?,?,?::timestamptz,30,false)->'source')::text",String.class,ws,p,cfg,CATALOG,source,planAt);
+                    // Independently encode the pure V39 plan digest, with no projected n09Policy key.
+                    String hash=ownerDb.queryForObject("""
+                        SELECT encode(sha256(convert_to(jsonb_build_object('mode','STORED_IMPORT_ONLY','evaluatorRevision','stored-import-evaluator-v39',
+                          'workspaceId',?::uuid,'projectId',?::uuid,'planId',?::uuid,'createdBy',?::text,'configVersionId',?::uuid,'catalogVersionId','2026-12-23-v1',
+                          'createdEpoch',extract(epoch FROM ?::timestamptz),'expiresEpoch',extract(epoch FROM ?::timestamptz),'ruleIds','["M-24","M-X3"]'::jsonb,
+                          'sources',?::jsonb,'maxAgeDays',30,'importantUrlSha256','[]'::jsonb)::text,'UTF8')),'hex')
+                        """,String.class,ws,p,planId,OWNER,cfg,planAt,planExpiry,sources);
+                    assertEquals(1,ownerDb.update("""
+                        INSERT INTO s6_stored_plan(workspace_id,project_id,id,config_version_id,catalog_version,created_by,evaluator_revision,rule_ids,sources,max_age_days,important_url_sha256,created_at,expires_at,plan_hash,graph_policies,joint_policies,elmo_leader_policy,n09_policy)
+                        VALUES(?,?,?,?,'2026-12-23-v1',?,'stored-import-evaluator-v39','["M-24","M-X3"]',?::jsonb,30,'[]',?::timestamptz,?::timestamptz,?,'[]',NULL,NULL,NULL)
+                        """,ws,p,planId,cfg,OWNER,sources,planAt,planExpiry,hash));
+                    assertTrue(ownerDb.queryForObject("SELECT s6m_plan_proof(p) FROM s6_stored_plan p WHERE id=?",Boolean.class,planId));
+                    assertEquals(1,ownerDb.update("""
+                        INSERT INTO s6_stored_run(workspace_id,project_id,id,plan_id,created_by,plan_hash,idem_key,request_sha256,created_at,finished_at)
+                        VALUES(?,?,?,?,?,?,?,encode(sha256(convert_to(jsonb_build_object('planId',?::uuid,'planHash',?::text)::text,'UTF8')),'hex'),?::timestamptz,?::timestamptz)
+                        """,ws,p,runId,planId,OWNER,hash,idem,planId,hash,runAt,runAt));
+                    for(String rule:List.of("M-24","M-X3"))assertEquals(1,ownerDb.update("""
+                        INSERT INTO s6_stored_rule_result(workspace_id,project_id,run_id,rule_id,catalog_version,status,verdict,complete,reason_codes,missing_sources,evidence_ids,matched_evidence_count,omitted_evidence_count)
+                        VALUES(?,?,?,?,'2026-12-23-v1','COMPLETED','NO_DATA',false,?::jsonb,?::jsonb,'[]',0,0)
+                        """,ws,p,runId,rule,json.valueToTree(List.of("NO_"+HarHttpComparisonFreshNativeFixture.noFamily(rule))).toString(),json.valueToTree(HarHttpComparisonFreshNativeFixture.missing(rule,HarHttpComparisonFreshNativeFixture.noFamily(rule))).toString()));
+                    // PostgreSQL forbids ALTER TABLE while deferred trigger events are pending (55006).
+                    // Flush the actual untouched atomic constraint against the complete graph, then restore
+                    // all four clock guards and the default deferral before committing the seed.
+                    ownerDb.execute("SET CONSTRAINTS s6_run_atomic IMMEDIATE");
+                    for(var e:clocks.entrySet())ownerDb.execute("ALTER TABLE "+e.getKey()+" ENABLE TRIGGER "+e.getValue());
+                    ownerDb.execute("SET CONSTRAINTS s6_run_atomic DEFERRED");
+                    assertTrue(ownerDb.queryForObject("SELECT s6m_run_proof(?,?,?)",Boolean.class,ws,p,runId));
+                    conn.commit();
+                }catch(Throwable failure){conn.rollback();throw failure;}
+            }
+            assertTrue(scoped(ws,()->db.queryForObject("SELECT clock_timestamp()>expires_at FROM s6_stored_plan WHERE id=?",Boolean.class,planId)));
+            var before=scoped(ws,()->db.queryForList("SELECT to_jsonb(p)::text FROM s6_stored_plan p WHERE id=? UNION ALL SELECT to_jsonb(r)::text FROM s6_stored_run r WHERE id=? UNION ALL SELECT to_jsonb(r)::text FROM s6_stored_rule_result r WHERE run_id=? ORDER BY 1",String.class,planId,runId,runId));
+            var plan=storedRead(mvc,path(p,"stored-import-plans")+"/"+planId);assertEquals(HarHttpComparisonFreshNativeFixture.REV,plan.path("evaluatorRevision").asText());assertEquals(plan.path("planHash").asText(),independentN09Digest(planId,null,false,false));
+            String detail=path(p,"stored-import-runs")+"/"+runId;var saved=storedRead(mvc,detail);var rules=storedRead(mvc,detail+"/rules");var evidence=storedRead(mvc,detail+"/evidence");
+            for(String rule:List.of("M-24","M-X3")){var row=rule(rules,rule);assertEquals("NO_DATA",row.path("verdict").asText());assertEquals(List.of("NO_"+HarHttpComparisonFreshNativeFixture.noFamily(rule)),strings(row.path("reasonCodes")));assertTrue(row.path("evidenceIds").isEmpty());}
+            assertEquals(0,evidence.path("total").asInt());assertEquals(saved,run(mvc,p,plan,idem));
+            error(writeStored(mvc,path(p,"stored-import-runs"),ws,OWNER,launch(plan),key(),true),409,"STORED_PLAN_STALE");
+            assertEquals(plan,storedRead(mvc,planPath(p,plan)));assertEquals(rules,storedRead(mvc,detail+"/rules"));assertEquals(evidence,storedRead(mvc,detail+"/evidence"));
+            assertEquals(before,scoped(ws,()->db.queryForList("SELECT to_jsonb(p)::text FROM s6_stored_plan p WHERE id=? UNION ALL SELECT to_jsonb(r)::text FROM s6_stored_run r WHERE id=? UNION ALL SELECT to_jsonb(r)::text FROM s6_stored_rule_result r WHERE run_id=? ORDER BY 1",String.class,planId,runId,runId)));
+        }
+    }
+
     private String independentN09Digest(UUID id,JsonNode policy,boolean includeJoint,boolean includeN09){
         return scoped(ws,()->db.queryForObject("""
             SELECT encode(sha256(convert_to((jsonb_build_object('mode','STORED_IMPORT_ONLY','evaluatorRevision',evaluator_revision,
@@ -2262,6 +2642,18 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
             }catch(Throwable failure){conn.rollback();throw failure;}
         }
     }
+    private void replaceDisposableHRequest(UUID id,String hash)throws SQLException{
+        String table="s3_har_http_comparison_import";
+        try(Connection conn=migrator.getConnection()){
+            conn.setAutoCommit(false);try(Statement st=conn.createStatement()){
+                st.execute("SET LOCAL ROLE adops_owner");try(PreparedStatement p=conn.prepareStatement("SELECT set_config('adops.workspace_id',?,true)")){p.setString(1,ws.toString());p.execute();}
+                st.execute("ALTER TABLE "+table+" DISABLE TRIGGER USER");
+                try(PreparedStatement p=conn.prepareStatement("UPDATE "+table+" SET request_sha256=? WHERE id=?")){p.setString(1,hash);p.setObject(2,id);assertEquals(1,p.executeUpdate());}
+                st.execute("ALTER TABLE "+table+" ENABLE TRIGGER USER");conn.commit();
+            }catch(Throwable failure){conn.rollback();throw failure;}
+        }
+    }
+
     private void replaceDisposableN09Request(String table,UUID id,String hash)throws SQLException{
         assertTrue(Set.of("s3_gsc_joint_import","s3o_serp_advanced_import").contains(table));
         try(Connection conn=migrator.getConnection()){
