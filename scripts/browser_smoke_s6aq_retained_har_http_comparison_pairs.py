@@ -204,8 +204,12 @@ with sync_playwright() as pw:
             selector.select_option(value=p)
             expect(page.get_by_role("heading",name=name,exact=True)).to_be_visible(timeout=20000)
         def visible():
-            expect(stored.get_by_text("Сохранённые пары условных GET (HAR)",exact=True).first).to_be_visible(timeout=20000)
-            expect(stored.get_by_text("Сохранённые пары регистра пути (HAR)",exact=True).first).to_be_visible(timeout=20000)
+            result=stored.get_by_role("region",name="Результаты локальной оценки",exact=True)
+            expect(result).to_be_visible(timeout=20000)
+            for title in ("Сохранённые пары условных GET (HAR)","Сохранённые пары регистра пути (HAR)"):
+                heading=result.get_by_text(title,exact=True).filter(visible=True)
+                expect(heading).to_have_count(1,timeout=20000)
+                expect(heading).to_be_visible(timeout=20000)
             txt=stored.inner_text()
             assert all(h not in txt for h in hidden) and positive["receipt"]["normalizedSha256"] not in txt
         reselect();open_stored()
