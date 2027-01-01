@@ -22,7 +22,7 @@ final class RetainedF09PagePairStoredEvaluator {
     record OpenSeoF09PageRow(int pageOrdinal,int gscPageOrdinal,int statusCode,String fetchClass,boolean sameDomain,boolean providerReportedIndexable,@JsonFormat(shape=JsonFormat.Shape.STRING) Instant auditCompletedAt){}
     record Pair(GscF09PageRow gscF09PageRow,OpenSeoF09PageRow openSeoF09PageRow){}
     record Projection(int matched,List<Pair> rows){Projection{rows=List.copyOf(rows);}}
-    private record OpenRow(int ordinal,boolean eligible){}
+    record OpenRow(int ordinal,boolean eligible){}
     private RetainedF09PagePairStoredEvaluator(){}
     static boolean isKind(String k){return GSC_KIND.equals(k)||OPEN_KIND.equals(k);}
     static boolean validRef(EvidenceRef r){return r.ordinal()!=null&&r.ordinal()>0&&(GSC_KIND.equals(r.kind())&&PAGE_SOURCE.equals(r.source())&&r.ordinal()<=1000||OPEN_KIND.equals(r.kind())&&OPEN_SOURCE.equals(r.source())&&r.ordinal()<=500);}
@@ -130,7 +130,7 @@ final class RetainedF09PagePairStoredEvaluator {
     }
     /** Exact typed original receipt validation. V015 digest and persisted wire/row bindings are
      * verified by the SQL source-data proof; Java never invents JSONB canonical byte encoding. */
-    private static Map<String,List<OpenRow>> verifyOpen(Plan p,SourceData data){
+    static Map<String,List<OpenRow>> verifyOpen(Plan p,SourceData data){
         var s=data.source();var q=data.receipt();
         if(data.workspaceId()==null||!OPEN_SOURCE.equals(s.source())||s.importId()==null||!p.configVersionId().equals(s.configVersionId())||
             !"v0.1.37".equals(s.sourceVersion())||!"openseo-stored-audit-v1".equals(s.normalizerRevision())||

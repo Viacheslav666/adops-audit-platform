@@ -2731,4 +2731,434 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
         rawN09Run(pending,id);return rawN09Leaf(id,attack.equals("WRONG_SOURCE")?FEATURE_SOURCE:JOINT_SRC,attack.equals("WRONG_IMPORT")?UUID.randomUUID():j.id(),attack.equals("WRONG_HASH")?"a".repeat(64):j.receipt().path("normalizedSha256").asText(),attack.equals("OLD_KIND")?"QUERY_PAGE_DAY":SEED_KIND,attack.equals("WRONG_ORDINAL")?2:1);
     }
 
+    // V083 native import differs only in the independently declared PAGE time window. Old aiPageImport/f09Page callers are unchanged.
+    private AiPageOriginal n12Page(MockMvc mvc,String rawCsv,String scope,String type,boolean declaredFinal,LocalDate end,int days,String country,String device,String pageEquals)throws Exception{
+        byte[] raw=rawCsv.getBytes(StandardCharsets.UTF_8);var body=aiPageBody(cfg,raw,scope,type,declaredFinal,end);
+        body.put("startDate",end.minusDays(days-1L).toString());if(country!=null)body.put("country",country);if(device!=null)body.put("device",device);if(pageEquals!=null)body.put("pageEquals",pageEquals);
+        var preview=success(writeStored(mvc,path(p,"gsc-page-import-previews"),ws,OWNER,body,null,true),201);
+        var confirm=json.createObjectNode().put("previewId",preview.path("previewId").asText()).put("previewHash",preview.path("previewHash").asText()).put("confirmOwnerUpload",true);
+        var imported=success(writeStored(mvc,path(p,"gsc-page-imports"),ws,OWNER,confirm,key(),true),201);
+        var view=imported.path("result");assertEquals(preview.path("result"),view);assertEquals(raw.length,view.path("rawFileBytes").asInt());
+        assertEquals(FixtureRegistry.sha(raw),view.path("rawFileSha256").asText());assertFalse(view.toString().contains("https://example.com/"));
+        assertEquals(preview.path("previewId"),imported.path("previewId"));assertNotEquals(imported.path("previewId"),imported.path("importId"));
+        UUID id=uuid(imported,"importId");
+        var persisted=scoped(ws,()->db.queryForMap("""
+            SELECT pr.receipt::text AS receipt,octet_length(pr.receipt::text)::bigint AS bytes FROM s3_gsc_page_import i JOIN s3_gsc_page_preview pr ON
+            (i.workspace_id,i.project_id,i.preview_id,i.preview_hash,i.created_by)=(pr.workspace_id,pr.project_id,pr.id,pr.preview_hash,pr.created_by)
+            WHERE i.workspace_id=? AND i.project_id=? AND i.id=? AND pr.config_version_id=? AND i.status='COMPLETED'
+            """,ws,p,id,cfg));
+        var receipt=json.readTree((String)persisted.get("receipt"));
+        assertEquals(preview.path("previewId"),receipt.path("importId"));assertEquals(view.path("rows"),receipt.path("rows"));
+        assertEquals(view.path("rowCount"),receipt.path("returnedRows"));assertTrue(receipt.path("normalizedSha256").asText().matches("[0-9a-f]{64}"));
+        assertEquals(days-1,java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(receipt.path("declared").path("startDate").asText()),LocalDate.parse(receipt.path("declared").path("endDate").asText())));
+        Arrays.fill(raw,(byte)0);return new AiPageOriginal(receipt,id,view.path("rawFileBytes").asInt(),((Number)persisted.get("bytes")).longValue());
+    }
+    private LocalDate n12Today(){return db.queryForObject("SELECT (clock_timestamp() AT TIME ZONE 'America/Los_Angeles')::date",LocalDate.class);}
+    private AiPageOriginal n12Page(MockMvc mvc,String raw)throws Exception{return n12Page(mvc,raw,"OVERALL","WEB",true,n12Today().minusDays(2),90,null,null,null);}
+    private MeasuredFeatureRun measuredN12(MockMvc mvc,JsonNode body)throws Exception{
+        long start=System.nanoTime();JsonNode plan=plan(mvc,p,body);long createMs=elapsed(start);
+        start=System.nanoTime();JsonNode planRead=storedRead(mvc,planPath(p,plan));long getPlanMs=elapsed(start);
+        start=System.nanoTime();JsonNode run=run(mvc,p,plan,key());long launchMs=elapsed(start);
+        String detail=runPath(p,run);
+        start=System.nanoTime();JsonNode runRead=storedRead(mvc,detail);long getRunMs=elapsed(start);
+        start=System.nanoTime();JsonNode rules=storedRead(mvc,detail+"/rules");long rulesMs=elapsed(start);
+        start=System.nanoTime();JsonNode evidence=storedRead(mvc,detail+"/evidence");long evidenceMs=elapsed(start);
+        assertEquals(plan,planRead);assertEquals(run,runRead);assertEquals(N12NativeFixture.REV,run.path("evaluatorRevision").asText());
+        assertTrue(java.util.stream.LongStream.of(createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs).max().orElseThrow()<=15000,
+            "Every actual V083 secured operation including launch COMMIT must pass existing 15s budget: "+List.of(createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs));
+        return new MeasuredFeatureRun(plan,run,rules,evidence,createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs);
+    }
+    private JsonNode assertN12Rule(MeasuredFeatureRun t,String reason,int matches,String...extra){
+        var r=rule(t.rules(),N12NativeFixture.RULE);fields(r,"ruleId","status","verdict","complete","reasonCodes","missingSources","evidenceIds","matchedEvidenceCount","omittedEvidenceCount");
+        assertEquals("COMPLETED",r.path("status").asText());assertEquals(matches==0?"NO_DATA":"PARTIAL",r.path("verdict").asText());assertFalse(r.path("complete").asBoolean());
+        assertEquals(List.of(reason),strings(r.path("reasonCodes")));assertEquals(N12NativeFixture.missing(extra),strings(r.path("missingSources")));
+        assertEquals(matches*2,r.path("matchedEvidenceCount").asInt());assertEquals(Math.max(0,2*(matches-50)),r.path("omittedEvidenceCount").asInt());
+        assertEquals(2*Math.min(matches,50),r.path("evidenceIds").size());assertEquals(r.path("evidenceIds").size(),new HashSet<>(strings(r.path("evidenceIds"))).size());
+        assertEquals(2*Math.min(matches,50),scoped(ws,()->db.queryForObject("SELECT count(*)::int FROM s6_stored_evidence WHERE workspace_id=? AND project_id=? AND run_id=? AND kind IN (?,?)",Integer.class,ws,p,uuid(t.run(),"runId"),N12NativeFixture.PK,N12NativeFixture.OK)));
+        return r;
+    }
+    private JsonNode assertN12Evidence(MeasuredFeatureRun t,AiPageOriginal page,F09NativeFixture.Original open,int matches){
+        var expected=N12NativeFixture.pairs(page.receipt(),open.receipt());assertEquals(matches,expected.size());
+        var r=assertN12Rule(t,N12NativeFixture.POS,matches);var actual=f09Evidence(t,r);var gsrc=oneSource(t.plan(),AI_SOURCE);var osrc=oneSource(t.plan(),"OPENSEO");
+        var declared=page.receipt().path("declared");Instant reportEnd=LocalDate.parse(declared.path("endDate").asText()).plusDays(1).atStartOfDay(ZoneId.of("America/Los_Angeles")).toInstant();
+        Instant completed=Instant.parse(open.receipt().path("metadata").path("completedAt").asText());
+        assertEquals(page.id().toString(),gsrc.path("importId").asText());assertEquals(open.id().toString(),osrc.path("importId").asText());
+        assertEquals("FRESH",gsrc.path("freshness").asText());assertEquals("FRESH",osrc.path("freshness").asText());
+        assertEquals(reportEnd,Instant.parse(gsrc.path("observationAt").asText()));assertEquals(completed,Instant.parse(osrc.path("observationAt").asText()));
+        for(int i=0;i<Math.min(50,matches);i++){
+            int gi=expected.get(i).get(0),oi=expected.get(i).get(1);var g=actual.get(i*2);var o=actual.get(i*2+1);var row=page.receipt().path("rows").get(gi-1);var originalOpen=open.receipt().path("pages").get(oi-1);
+            fields(g,"evidenceId","source","importId","normalizedSha256","kind","ordinal","sourceTrust","gscN12PageRow");
+            fields(o,"evidenceId","source","importId","normalizedSha256","kind","ordinal","openSeoN12PageRow");
+            assertEquals(N12NativeFixture.PK,g.path("kind").asText());assertEquals(N12NativeFixture.OK,o.path("kind").asText());
+            assertEquals(AI_SOURCE,g.path("source").asText());assertEquals("OPENSEO",o.path("source").asText());
+            assertEquals("OWNER_UPLOADED_UNVERIFIED",g.path("sourceTrust").asText());assertEquals(gsrc.path("importId"),g.path("importId"));assertEquals(osrc.path("importId"),o.path("importId"));
+            assertEquals(gsrc.path("normalizedSha256"),g.path("normalizedSha256"));assertEquals(osrc.path("normalizedSha256"),o.path("normalizedSha256"));
+            assertEquals(gi,g.path("ordinal").asInt());assertEquals(oi,o.path("ordinal").asInt());
+            var gt=g.path("gscN12PageRow");var ot=o.path("openSeoN12PageRow");
+            fields(gt,"pageOrdinal","openSeoPageOrdinal","clicks","clicksZeroEncoded","impressions","impressionsZeroEncoded","startDate","endDate","reportEndAt","ownerDeclaredFilterFree");
+            fields(ot,"pageOrdinal","gscPageOrdinal","statusCode","fetchClass","sameDomain","providerReportedIndexable","auditCompletedAt");
+            assertEquals(gi,gt.path("pageOrdinal").asInt());assertEquals(oi,gt.path("openSeoPageOrdinal").asInt());assertEquals(oi,ot.path("pageOrdinal").asInt());assertEquals(gi,ot.path("gscPageOrdinal").asInt());
+            assertTrue(row.path("clicks").isNull());assertTrue(gt.path("clicks").isNull());assertTrue(gt.path("clicksZeroEncoded").booleanValue());assertTrue(strings(row.path("zeroEncoded")).contains("CLICKS"));
+            assertEquals(row.path("impressions"),gt.path("impressions"));assertEquals(strings(row.path("zeroEncoded")).contains("IMPRESSIONS"),gt.path("impressionsZeroEncoded").booleanValue());
+            assertEquals(declared.path("startDate"),gt.path("startDate"));assertEquals(declared.path("endDate"),gt.path("endDate"));
+            assertEquals(reportEnd,Instant.parse(gt.path("reportEndAt").asText()));assertTrue(gt.path("ownerDeclaredFilterFree").booleanValue());assertEquals(completed,Instant.parse(ot.path("auditCompletedAt").asText()));
+            assertEquals(200,ot.path("statusCode").asInt());assertEquals("OK",ot.path("fetchClass").asText());assertTrue(ot.path("sameDomain").booleanValue());assertTrue(ot.path("providerReportedIndexable").booleanValue());
+            assertFalse(gt.toString().contains(row.path("urlSha256").asText()));assertFalse(ot.toString().contains(originalOpen.path("urlSha256").asText()));assertFalse(ot.toString().contains(originalOpen.path("idSha256").asText()));assertFalse(gt.toString().contains("https://"));
+        }
+        assertTrue(scoped(ws,()->db.queryForObject("SELECT s6m_run_proof(?,?,?)",Boolean.class,ws,p,uuid(t.run(),"runId"))));return r;
+    }
+    @Test void v083SparseNativeEncodedZeroDistinctKindsAndExactPriorSelection()throws Exception{
+        try(var c=context()){
+            var mvc=mvc(c);var page=n12Page(mvc,N12NativeFixture.SMALL);var open=N12NativeFixture.importOpen(db,json,tm,ws,p,cfg,OWNER,f09Tls,databaseObservation());
+            assertEquals(11,page.receipt().path("rows").size());assertEquals(11,open.receipt().path("pages").size());assertEquals(4,open.calls());
+            assertEquals(List.of(List.of(1,4),List.of(4,1),List.of(5,9)),N12NativeFixture.pairs(page.receipt(),open.receipt()));
+            var pure=measuredN12(mvc,request(cfg,List.of(N12NativeFixture.RULE),aiChoice(page),openChoice(open)));assertN12Evidence(pure,page,open,3);
+            var prior=measuredF09(mvc,p,request(cfg,List.of(F09),aiChoice(page),openChoice(open)));
+            assertF09Evidence(p,prior,page,open,4); // 1,2,7,11, including unavailable clicks
+            var mixed=measuredN12(mvc,request(cfg,List.of(F09,N12NativeFixture.RULE),aiChoice(page),openChoice(open)));
+            assertF09Evidence(p,mixed,page,open,4);assertN12Evidence(mixed,page,open,3);
+            assertEquals(14,mixed.evidence().path("total").asInt());
+            var a=f09Evidence(prior,rule(prior.rules(),F09)).stream().map(x->{var n=(ObjectNode)x.deepCopy();n.remove("evidenceId");return n;}).toList();
+            var b=f09Evidence(mixed,rule(mixed.rules(),F09)).stream().map(x->{var n=(ObjectNode)x.deepCopy();n.remove("evidenceId");return n;}).toList();assertEquals(a,b);
+            var q=new Choice("GSC_QUERY_CSV",uuid(queryDense(mvc,p,cfg),"importId"));
+            for(var choices:List.of(List.of(q),List.of(q,aiChoice(page)),List.of(q,openChoice(open)))){
+                var no=measuredN12(mvc,request(cfg,List.of(N12NativeFixture.RULE,"N-01"),choices.toArray(Choice[]::new)));
+                var missing=new ArrayList<String>();if(!choices.contains(aiChoice(page)))missing.add("OWNER_SELECTED_GSC_PAGE_REPORT");if(!choices.contains(openChoice(open)))missing.add("OWNER_SELECTED_OPENSEO_AUDIT");
+                assertN12Rule(no,"OWNER_SELECTED_N12_SOURCES_REQUIRED",0,missing.toArray(String[]::new));assertEquals(100,no.evidence().path("total").asInt());
+            }
+            var h=hOriginal(mvc,cfg,"extended",databaseObservation(),"all");
+            var historicalPrior=measuredH(mvc,request(cfg,List.of("M-24"),h.choice()));
+            var hMix=measuredN12(mvc,request(cfg,List.of(N12NativeFixture.RULE,"M-24"),aiChoice(page),h.choice(),openChoice(open)));
+            assertHRule(hMix,"M-24",h,"FRESH");assertN12Evidence(hMix,page,open,3);
+            assertEquals(historicalPrior.evidence().path("total").asInt()+6,hMix.evidence().path("total").asInt());
+            assertEquals("stored-import-evaluator-v39",scoped(ws,()->db.queryForObject("SELECT s6ar_prior_revision(p) FROM s6_stored_plan p WHERE id=?",String.class,uuid(hMix.plan(),"planId"))));
+            for(var bad:List.of(request(cfg,List.of(N12NativeFixture.RULE),aiChoice(page)),request(cfg,List.of(N12NativeFixture.RULE),openChoice(open)),request(cfg,List.of(N12NativeFixture.RULE),aiChoice(page),openChoice(open),q),request(cfg,List.of(N12NativeFixture.RULE),aiChoice(page),new Choice("OPENSEO",page.id()))))
+                error(writeStored(mvc,path(p,"stored-import-plans"),ws,OWNER,bad,null,true),400,null);
+        }
+    }
+    @Test void denseV083WithExactV082SharedCorpus667PhysicalRefsSixSecuredOperations()throws Exception{
+        try(var c=context()){
+            MockMvc mvc=mvc(c);Instant obs=previousPacificNoon();List<Selection> selected=new ArrayList<>();
+            var feature=n09Original(mvc,"dense","v080-shared-feature",obs);selected.add(feature.selection());
+            for(int i=0;i<9;i++)selected.add(hostOriginal(mvc,p,cfg,"joint","v080-dense-"+i,9,obs));
+            long bytes=selectedFeatureBytes(p,cfg,selected);
+            assertTrue(bytes>=(SerpCorpusReceipt.MAX_SOURCE_BYTES*95L+99)/100&&bytes<=SerpCorpusReceipt.MAX_SOURCE_BYTES);assertEquals(2039951,bytes);
+            var saved=corpus(mvc,p,cfg,selected);assertEquals(10,saved.path("receipt").path("eligibleDepth10Count").asInt());
+            var page=n12Page(mvc,F09NativeFixture.denseCsv(false));var open=f09Open(p,cfg,true,true,databaseObservation());
+            var query=queryDense(mvc,p,cfg);Choice q=new Choice("GSC_QUERY_CSV",uuid(query,"importId"));
+            var completed=databaseObservation().minusSeconds(1).truncatedTo(ChronoUnit.MICROS);
+            var crawl=CrawlSeoCompletionNativeFixture.create(db,tm,json,ws,p,cfg,OWNER,completed.minusSeconds(120).minusNanos(7_000),completed,777,500,500);
+            var lh=LighthouseReportInventoryNativeFixture.create(db,tm,json,ws,p,cfg,OWNER,completed,ru.adops.app.connector.lighthouse.LighthouseNativeReportParser.DeclaredOrigin.PSI_NATIVE_LHR_EXPORT,LighthouseReportInventoryNativeFixture.measuredAll(),500);
+            var queries=denseQueries("v080-shared-feature");var j=jointOriginal(mvc,pacific(obs),jointCsv(pacific(obs),queries));
+            assertEquals(1000,j.receipt().path("rows").size());for(int i=0;i<1000;i++)assertEquals(textSha(queries.get(i)),j.receipt().path("rows").get(i).path("querySha256").asText());
+            assertEquals(50,feature.receipt().path("counts").path("paaQuestions").asInt());assertEquals(100,feature.raw().path("items").size());assertEquals(90920,j.csvBytes());assertEquals(342019,j.receiptBytes());
+            var har=hOriginal(mvc,cfg,"dense",databaseObservation(),"all");
+            assertEquals(101,har.mask().file().path("nativeEntriesCount").asInt());assertEquals(210756,har.mask().file().path("nativeFileBytes").asInt());assertEquals(4020,har.mask().file().path("manifestFileBytes").asInt());assertEquals(46408,har.mask().bytes().length);assertEquals(50,har.mask().count("retainedPairCount"));
+            var body=request(cfg,List.of(F09,"S-06","N-01","N-03","N-04","N-14","N-15","S-17","S-07",N09,"M-24","M-X3",N12NativeFixture.RULE),aiChoice(page),openChoice(open),q,choice(saved),featureChoice(feature),new Choice("CRAWLSEO",crawl.id()),new Choice("LIGHTHOUSE_REPORT",lh.id()),jointChoice(j),har.choice());body.set("n09Policy",n09Policy(1));
+            var t=measuredN12(mvc,body);
+            assertEquals(9,t.plan().path("sources").size());assertEquals(12,t.run().path("verdictCounts").path("PARTIAL").asInt());assertEquals(1,t.run().path("verdictCounts").path("NO_DATA").asInt());
+            assertF09Evidence(p,t,page,open,500);assertAiRule(t.rules(),"GSC_AI_PAGE_SCOPE_INCOMPATIBLE",0);
+            var n=rule(t.rules(),"N-01");assertEquals("PARTIAL",n.path("verdict").asText());assertEquals(100,n.path("matchedEvidenceCount").asInt());assertEquals(100,n.path("evidenceIds").size());
+            var source=assertCorpusSnapshot(t.plan(),saved,10,10,10,N12NativeFixture.REV,"N-14");
+            var h=assertHostRule(t.rules(),HOST_POS,71);var pair=assertRule(t.rules(),POS,45);var ranks=assertRankRule(t.rules(),RANK_POS,10);
+            assertHosts(t.evidence(),h,source,saved);assertPairs(t.evidence(),pair,source,saved,true);assertMemberRanks(t.evidence(),ranks,source,saved);
+            assertPhysicalKind(p,t.run(),h,71,HOST_KIND,"N-14");assertPhysical(p,t.run(),pair,45);assertPhysicalKind(p,t.run(),ranks,10,RANK_KIND,"N-15");
+            var f=assertFeatureRule(t.rules(),FEATURE_POS,90);assertFeatureEvidence(p,t.run(),t.evidence(),f,oneSource(t.plan(),FEATURE_SOURCE),feature,90,45,45);
+            var s17=assertS17Rule(t,"RETAINED_CRAWLSEO_COMPLETION",crawl);
+            var s07=assertS07Rule(t,LighthouseReportInventoryNativeFixture.POS,lh);
+            var union=new HashSet<String>();for(var row:List.of(h,pair,ranks,f,n,rule(t.rules(),F09),s17,s07))for(String id:strings(row.path("evidenceIds")))assertTrue(union.add(id));
+            assertEquals(418,union.size());var n09=assertN09Evidence(t,j,feature,50,1);for(String id:strings(n09.path("evidenceIds")))assertTrue(union.add(id));assertEquals(517,union.size());
+            assertHSnapshot(t,har,"FRESH");for(String name:List.of("M-24","M-X3"))for(String id:strings(assertHRule(t,name,har,"FRESH").path("evidenceIds")))assertTrue(union.add(id));assertEquals(567,union.size());for(String id:strings(assertN12Evidence(t,page,open,166).path("evidenceIds")))assertTrue(union.add(id));assertEquals(667,union.size());assertEquals(union,new HashSet<>(java.util.stream.StreamSupport.stream(t.evidence().path("items").spliterator(),false).map(x->x.path("evidenceId").asText()).toList()));
+            assertEquals(10,count(ws,"s3o_serp_advanced_import"));assertEquals(1,count(ws,"s3x_serp_corpus_import"));assertEquals(1,count(ws,"s3_gsc_page_import"));assertEquals(1,count(ws,"s3_openseo_import"));
+            assertEquals(500,crawl.result().issues().size());assertEquals(1,crawl.dials());assertEquals(68982,crawl.rawBytes());assertEquals(152229,lh.rawBytes());
+            assertEquals(1,count(ws,"s3_crawlseo_import"));
+            UUID pid=uuid(t.plan(),"planId");
+            var v40=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6ar_residual_sources(evaluator_revision,rule_ids,sources)::text FROM s6_stored_plan WHERE id=?",String.class,pid)));
+            assertEquals(json.readTree(scoped(ws,()->db.queryForObject("SELECT sources::text FROM s6_stored_plan WHERE id=?",String.class,pid))),v40);assertEquals(9,v40.size());
+            assertEquals("stored-import-evaluator-v39",scoped(ws,()->db.queryForObject("SELECT s6ar_prior_revision(p) FROM s6_stored_plan p WHERE id=?",String.class,pid)));
+            var priorRules=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6ar_residual_rules(evaluator_revision,rule_ids)::text FROM s6_stored_plan WHERE id=?",String.class,pid)));
+            var outer=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6aq_residual_sources('stored-import-evaluator-v39',?::jsonb,?::jsonb)::text",String.class,priorRules.toString(),v40.toString())));
+            assertEquals(8,outer.size());assertFalse(outer.toString().contains(har.id().toString()));assertTrue(outer.toString().contains(j.id().toString()));assertTrue(outer.toString().contains(feature.selection().importId().toString()));
+            var rules38=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6aq_residual_rules('stored-import-evaluator-v39',?::jsonb)::text",String.class,priorRules.toString())));
+            var prior=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6ao_residual_sources('stored-import-evaluator-v38',?::jsonb,?::jsonb)::text",String.class,rules38.toString(),outer.toString())));
+            assertEquals(7,prior.size());assertFalse(prior.toString().contains(j.id().toString()));assertTrue(prior.toString().contains(feature.selection().importId().toString()));
+            var rules37=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6ao_residual_rules('stored-import-evaluator-v38',?::jsonb)::text",String.class,rules38.toString())));
+            var projected=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6an_residual_sources('stored-import-evaluator-v37',?::jsonb,?::jsonb)::text",String.class,rules37.toString(),prior.toString())));
+            assertEquals(6,projected.size());assertTrue(projected.toString().contains(crawl.id().toString()));assertFalse(projected.toString().contains(lh.id().toString()));
+            var rules36=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6an_residual_rules('stored-import-evaluator-v37',?::jsonb)::text",String.class,rules37.toString())));
+            var inner=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6am_residual_sources('stored-import-evaluator-v36',?::jsonb,?::jsonb)::text",String.class,rules36.toString(),projected.toString())));
+            assertEquals(5,inner.size());assertFalse(inner.toString().contains(crawl.id().toString()));
+            f09Timing("n12-shared-v082",page,open,10,bytes,667,t);n09Timing("n12-mixed",j,feature,t,50,667,bytes);assertEquals(1,count(ws,"s3_gsc_joint_import"));
+            assertEquals(1,count(ws,"s3_lighthouse_report_import"));
+            assertEquals(300,lh.receipt().audits().stream().mapToInt(x->x.retainedItemCount()).sum());
+            long lhReceiptBytes=scoped(ws,()->db.queryForObject("SELECT pg_column_size(receipt)::bigint FROM s3_lighthouse_report_preview WHERE id=?",Long.class,lh.previewId()));
+            System.out.printf(Locale.ROOT,"V083 mixed S07 native fixture physicalRefs=667 lighthouseReported=1500 lighthouseRetained=300 lighthouseRawBytes=%d lighthouseReceiptBytes=%d crawlRows=%d crawlRawBytes=%d crawlDials=%d createPlanMs=%d getPlanMs=%d launchCommitMs=%d getRunMs=%d rulesMs=%d evidenceMs=%d%n",lh.rawBytes(),lhReceiptBytes,crawl.result().issues().size(),crawl.rawBytes(),crawl.dials(),t.createMs(),t.getPlanMs(),t.launchMs(),t.getRunMs(),t.rulesMs(),t.evidenceMs());
+            hTiming(har,t,667,"C667");
+            System.out.printf(Locale.ROOT,"N12 native fixture scenario=C667 pairs=166 matched=332 omitted=232 retained=100 physicalRefs=667 createPlanMs=%d getPlanMs=%d launchCommitMs=%d getRunMs=%d rulesMs=%d evidenceMs=%d%n",t.createMs(),t.getPlanMs(),t.launchMs(),t.getRunMs(),t.rulesMs(),t.evidenceMs());
+            assertEquals(t.plan().path("planHash").asText(),independentN09Digest(uuid(t.plan(),"planId"),n09Policy(1),false,true));
+            assertFeatureRollingQuota(mvc,obs);
+        }
+    }
+    @Test void v083AllFiniteReasonsFreshnessAndExactOriginalScope()throws Exception{
+        try(var c=context()){
+            var mvc=mvc(c);LocalDate today=n12Today(),end=today.minusDays(2);
+            var open=N12NativeFixture.importOpen(db,json,tm,ws,p,cfg,OWNER,f09Tls,databaseObservation());
+            String one=N12NativeFixture.HEAD+"https://example.com/n12/one,0,1,0%,4\n";
+            var normal=n12Page(mvc,one,"OVERALL","WEB",true,today.minusDays(1),90,null,null,null);assertN12Evidence(measuredN12(mvc,request(cfg,List.of(N12NativeFixture.RULE),aiChoice(normal),openChoice(open))),normal,open,1);
+            // 9 additional legitimate imports; total ten per scope, no quota changes.
+            for(String scenario:List.of("scope","short","not-final","current","stale","country","device","page","empty")){
+                boolean scope=scenario.equals("scope");String raw=scope?"URL,Clicks,Impressions,CTR\nhttps://example.com/n12/one,0,1,0%\n":scenario.equals("empty")?N12NativeFixture.HEAD:one;
+                var source=n12Page(mvc,raw,scope?"GENERATIVE_AI":"OVERALL","WEB",!scenario.equals("not-final"),scenario.equals("current")?today:scenario.equals("stale")?end.minusDays(31):end,scenario.equals("short")?89:90,scenario.equals("country")?"USA":null,scenario.equals("device")?"DESKTOP":null,scenario.equals("page")?"https://example.com/n12/one":null);
+                var no=measuredN12(mvc,request(cfg,List.of(N12NativeFixture.RULE),aiChoice(source),openChoice(open)));
+                String reason=switch(scenario){case "scope"->"N12_GSC_SCOPE_INCOMPATIBLE";case "short","not-final","current"->"N12_GSC_PERIOD_NOT_DECLARED_COMPLETE";case "stale"->"N12_FRESH_SOURCES_REQUIRED";case "country","device","page"->"N12_GSC_DECLARED_FILTERS_PRESENT";default->"NO_RETAINED_N12_ENCODED_ZERO_PAGE_PAIR";};
+                String missing=switch(scenario){case "scope"->"GSC_WEB_OVERALL_PAGE_SCOPE";case "short","not-final","current"->"COMPLETE_90_DAY_OWNER_DECLARED_GSC_PERIOD";case "stale"->"FRESH_GSC_PAGE_REPORT";case "country","device","page"->"GSC_FILTER_FREE_OWNER_DECLARATION";default->"RETAINED_N12_ENCODED_ZERO_PAGE_PAIRS";};
+                assertN12Rule(no,reason,0,missing);assertEquals(0,no.evidence().path("total").asInt());
+            }
+            // Original report end is a Pacific midnight; exact elapsed-second freshness with microsecond cutoff.
+            Instant anchor=LocalDate.parse(normal.receipt().path("declared").path("endDate").asText()).plusDays(1).atStartOfDay(ZoneId.of("America/Los_Angeles")).toInstant();
+            Instant oAnchor=Instant.parse(open.receipt().path("metadata").path("completedAt").asText());
+            for(int age:List.of(1,30,90)){
+                for(boolean late:List.of(false,true)){
+                    var pageProjection=json.readTree(n12Projection(AI_SOURCE,normal.id(),anchor.plusSeconds(age*86400L).plusNanos(late?1000:0),age,false));
+                    var openProjection=json.readTree(n12Projection("OPENSEO",open.id(),oAnchor.plusSeconds(age*86400L).plusNanos(late?1000:0),age,false));
+                    assertEquals(late?"STALE":"FRESH",pageProjection.path("source").path("freshness").asText());
+                    assertEquals(late?"STALE":"FRESH",openProjection.path("source").path("freshness").asText());
+                }
+            }
+        }
+    }
+    private String n12Projection(String source,UUID imported,Instant at,int maxAge,boolean strict){
+        assertTrue(Set.of(AI_SOURCE,"OPENSEO").contains(source));
+        String fn=source.equals(AI_SOURCE)?"s6ak_gsc_ai_source_data":"s6al_openseo_source_data";
+        return scoped(ws,()->db.queryForObject("SELECT "+fn+"(?,?,?,?,?::timestamptz,?,?)::text",String.class,ws,p,cfg,imported,at.toString(),maxAge,strict));
+    }
+    @Test void v083StrictOriginalProofProjectedAwayCorruptionAndHistoricalReplay()throws Exception{
+        try(var c=context()){
+            var mvc=mvc(c);var page=n12Page(mvc,N12NativeFixture.SMALL);var open=N12NativeFixture.importOpen(db,json,tm,ws,p,cfg,OWNER,f09Tls,databaseObservation());
+            var q=new Choice("GSC_QUERY_CSV",uuid(queryDense(mvc,p,cfg),"importId"));
+            var full=request(cfg,List.of("N-01",N12NativeFixture.RULE),q,aiChoice(page),openChoice(open));
+            var mixed=measuredN12(mvc,full);assertN12Evidence(mixed,page,open,3);
+            var pending=plan(mvc,p,full);
+            String replay=scoped(ws,()->db.queryForObject("SELECT idem_key FROM s6_stored_run WHERE id=?",String.class,uuid(mixed.run(),"runId")));
+            String plans=path(p,"stored-import-plans"),runs=path(p,"stored-import-runs"),detail=runPath(p,mixed.run());
+            error(writeStored(mvc,plans,ws,VIEWER,full,null,true),403,null);
+            error(getStored(mvc,detail,ws2,OWNER),404,"STORED_RUN_NOT_FOUND");
+            for(var bad:List.of(request(cfg,List.of("N-01",N12NativeFixture.RULE),q,new Choice(AI_SOURCE,UUID.randomUUID()),openChoice(open)),request(cfg,List.of("N-01",N12NativeFixture.RULE),q,aiChoice(page),new Choice("OPENSEO",UUID.randomUUID()))))
+                error(writeStored(mvc,plans,ws,OWNER,bad,null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            for(String source:List.of(AI_SOURCE,"OPENSEO")){
+                boolean isPage=AI_SOURCE.equals(source);var one=request(cfg,List.of("N-01",N12NativeFixture.RULE),q,isPage?aiChoice(page):openChoice(open));var absent=measuredN12(mvc,one);
+                assertN12Rule(absent,"OWNER_SELECTED_N12_SOURCES_REQUIRED",0,isPage?"OWNER_SELECTED_OPENSEO_AUDIT":"OWNER_SELECTED_GSC_PAGE_REPORT");
+                var corrupt=(ObjectNode)(isPage?page.receipt():open.receipt()).deepCopy();
+                if(isPage){((ObjectNode)corrupt.path("rows").get(0)).putArray("zeroEncoded").add("CTR").add("CLICKS");replaceDisposableAiPage(p,page.id(),corrupt.toString());}
+                else {((ObjectNode)corrupt.path("sources").get(0)).put("rawResponseSha256","0".repeat(64));replaceDisposableF09Open(p,open.id(),corrupt.toString(),null);}
+                try{
+                    int np=count(ws,"s6_stored_plan"),nr=count(ws,"s6_stored_run"),ne=count(ws,"s6_stored_evidence");
+                    for(var body:List.of(one,full))error(writeStored(mvc,plans,ws,OWNER,body,null,true),500,"INVALID_STORED_SOURCE");
+                    for(String url:List.of(planPath(p,mixed.plan()),detail,detail+"/rules",detail+"/evidence",planPath(p,absent.plan()),runPath(p,absent.run())))error(getStored(mvc,url,ws,VIEWER),500,"INVALID_STORED_SOURCE");
+                    error(writeStored(mvc,runs,ws,OWNER,launch(mixed.plan()),replay,true),500,"INVALID_STORED_SOURCE");
+                    error(writeStored(mvc,runs,ws,OWNER,launch(pending),key(),true),500,"INVALID_STORED_SOURCE");
+                    assertEquals(np,count(ws,"s6_stored_plan"));assertEquals(nr,count(ws,"s6_stored_run"));assertEquals(ne,count(ws,"s6_stored_evidence"));
+                }finally{if(isPage)replaceDisposableAiPage(p,page.id(),page.receipt().toString());else replaceDisposableF09Open(p,open.id(),open.receipt().toString(),open.digest());}
+                assertEquals(absent.evidence(),storedRead(mvc,runPath(p,absent.run())+"/evidence"));assertEquals(mixed.evidence(),storedRead(mvc,detail+"/evidence"));assertEquals(mixed.run(),run(mvc,p,mixed.plan(),replay));
+            }
+            // Physically absent selected PAGE import is legitimate current unavailability but historical integrity loss.
+            String absentPage=removeDisposableN12Row("s3_gsc_page_import",page.id());
+            try{
+                error(writeStored(mvc,plans,ws,OWNER,full,null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+                error(writeStored(mvc,runs,ws,OWNER,launch(pending),key(),true),409,"SOURCE_IMPORT_UNAVAILABLE");
+                for(String url:List.of(planPath(p,mixed.plan()),detail,detail+"/rules",detail+"/evidence"))error(getStored(mvc,url,ws,VIEWER),500,"INVALID_STORED_SOURCE");
+                error(writeStored(mvc,runs,ws,OWNER,launch(mixed.plan()),replay,true),500,"INVALID_STORED_SOURCE");
+            }finally{restoreDisposableN12Row("s3_gsc_page_import",absentPage);}
+            // Claimed completed OpenSEO original with missing result/event/response is admitted-but-corrupt, not 409.
+            for(String table:List.of("s3_openseo_result","s3_openseo_event","s3_openseo_response")){
+                String original=removeDisposableN12Row(table,open.id());
+                try{
+                    int np=count(ws,"s6_stored_plan"),nr=count(ws,"s6_stored_run"),ne=count(ws,"s6_stored_evidence");
+                    error(writeStored(mvc,plans,ws,OWNER,full,null,true),500,"INVALID_STORED_SOURCE");
+                    error(writeStored(mvc,runs,ws,OWNER,launch(pending),key(),true),500,"INVALID_STORED_SOURCE");
+                    for(String url:List.of(planPath(p,mixed.plan()),detail,detail+"/rules",detail+"/evidence"))error(getStored(mvc,url,ws,VIEWER),500,"INVALID_STORED_SOURCE");
+                    error(writeStored(mvc,runs,ws,OWNER,launch(mixed.plan()),replay,true),500,"INVALID_STORED_SOURCE");
+                    assertEquals(np,count(ws,"s6_stored_plan"));assertEquals(nr,count(ws,"s6_stored_run"));assertEquals(ne,count(ws,"s6_stored_evidence"));
+                }finally{restoreDisposableN12Row(table,original);}
+                assertEquals(mixed.evidence(),storedRead(mvc,detail+"/evidence"));
+            }
+            Instant at=Instant.parse(mixed.plan().path("createdAt").asText());
+            for(String relation:List.of("s3_gsc_page_preview","s3_openseo_result")){
+                try(Connection holding=migrator.getConnection()){
+                    holding.setAutoCommit(false);try(Statement st=holding.createStatement()){
+                        st.execute("SET LOCAL ROLE adops_owner");st.execute("LOCK TABLE "+relation+" IN ACCESS EXCLUSIVE MODE");
+                        try{
+                            for(String timeout:List.of("lock_timeout","statement_timeout"))for(boolean strict:List.of(false,true)){
+                                var blocked=assertThrows(org.springframework.dao.DataAccessException.class,()->scoped(ws,()->{
+                                    db.queryForObject("SELECT set_config(?, '50ms', true)",String.class,timeout);
+                                    return n12Projection(relation.startsWith("s3_gsc")?AI_SOURCE:"OPENSEO",relation.startsWith("s3_gsc")?page.id():open.id(),at,30,strict);
+                                }));
+                                assertEquals(timeout.equals("lock_timeout")?"55P03":"57014",sqlState(blocked));
+                                UUID blockedRun=UUID.randomUUID();
+                                var entireBoundary=assertThrows(org.springframework.dao.DataAccessException.class,()->scoped(ws,()->{
+                                    db.queryForObject("SELECT set_config(?, '50ms', true)",String.class,timeout);
+                                    if(strict){rawN09Run(pending,blockedRun);return true;}
+                                    return db.queryForObject("SELECT s6m_plan_proof(p) FROM s6_stored_plan p WHERE id=?",Boolean.class,uuid(mixed.plan(),"planId"));
+                                }));
+                                assertEquals(timeout.equals("lock_timeout")?"55P03":"57014",sqlState(entireBoundary));
+                            }
+                        }finally{holding.rollback();}
+                    }
+                }
+            }
+            rotate(p);UUID next=scoped(ws,()->db.queryForObject("SELECT current_config_id FROM s1_project WHERE workspace_id=? AND id=?",UUID.class,ws,p));
+            error(writeStored(mvc,plans,ws,OWNER,request(next,List.of(N12NativeFixture.RULE),aiChoice(page),openChoice(open)),null,true),409,"SOURCE_IMPORT_UNAVAILABLE");
+            assertEquals(mixed.run(),run(mvc,p,mixed.plan(),replay));assertEquals(mixed.evidence(),storedRead(mvc,detail+"/evidence"));
+        }
+    }
+
+    // Disposable committed original rows only; no FK or RLS disabled. Exact original row restored before subsequent tests.
+    private String removeDisposableN12Row(String table,UUID id)throws SQLException{
+        String selector=switch(table){case "s3_gsc_page_import"->"id=?";case "s3_openseo_result"->"import_id=?";
+            case "s3_openseo_event"->"import_id=? AND event='COMPLETED'";
+            case "s3_openseo_response"->"import_id=? AND intent_id=(SELECT id FROM s3_openseo_intent i WHERE i.workspace_id=t.workspace_id AND i.project_id=t.project_id AND i.import_id=t.import_id AND i.sequence=1)";
+            default->throw new AssertionError("Unexpected disposable source table");};
+        try(Connection conn=migrator.getConnection()){
+            conn.setAutoCommit(false);var ownerDb=new JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(conn,true));
+            try{ownerDb.execute("SET LOCAL ROLE adops_owner");ownerDb.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws.toString());
+                ownerDb.execute("ALTER TABLE "+table+" DISABLE TRIGGER USER");
+                String original=ownerDb.queryForObject("DELETE FROM "+table+" t WHERE workspace_id=? AND project_id=? AND "+selector+" RETURNING to_jsonb(t)::text",String.class,ws,p,id);
+                ownerDb.execute("ALTER TABLE "+table+" ENABLE TRIGGER USER");conn.commit();return original;
+            }catch(RuntimeException|SQLException|Error e){conn.rollback();throw e;}
+        }
+    }
+    private void restoreDisposableN12Row(String table,String original)throws SQLException{
+        assertTrue(Set.of("s3_gsc_page_import","s3_openseo_result","s3_openseo_event","s3_openseo_response").contains(table));
+        try(Connection conn=migrator.getConnection()){
+            conn.setAutoCommit(false);var ownerDb=new JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(conn,true));
+            try{ownerDb.execute("SET LOCAL ROLE adops_owner");ownerDb.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws.toString());
+                ownerDb.execute("ALTER TABLE "+table+" DISABLE TRIGGER USER");
+                assertEquals(1,ownerDb.update("INSERT INTO "+table+" SELECT (jsonb_populate_record(NULL::"+table+",?::jsonb)).*",original));
+                ownerDb.execute("ALTER TABLE "+table+" ENABLE TRIGGER USER");conn.commit();
+            }catch(RuntimeException|SQLException|Error e){conn.rollback();throw e;}
+        }
+    }
+    @Test void v083RawWriterCannotForgePairedOrdinalPartitionAndAtomicCommit()throws Exception{
+        try(var c=context()){
+            var mvc=mvc(c);var page=n12Page(mvc,N12NativeFixture.SMALL);var open=N12NativeFixture.importOpen(db,json,tm,ws,p,cfg,OWNER,f09Tls,databaseObservation());
+            var body=request(cfg,List.of(N12NativeFixture.RULE),aiChoice(page),openChoice(open));var valid=measuredN12(mvc,body);var good=assertN12Evidence(valid,page,open,3);
+            String ph=page.receipt().path("normalizedSha256").asText(),oh=open.digest();
+            for(String attack:List.of("WRONG_SOURCE","WRONG_IMPORT","WRONG_HASH","WRONG_KIND","ZERO","TOO_LARGE","AMBIGUOUS","UNAVAILABLE","DUPLICATE","REVERSED","DROP","PASS","BAD_REASON","BAD_MISSING","BAD_COUNT","FOREIGN_REF","ORPHAN")){
+                var pending=plan(mvc,p,body);UUID id=UUID.randomUUID();
+                var failure=assertThrows(RuntimeException.class,()->scoped(ws,()->{
+                    rawN09Run(pending,id);
+                    UUID a=rawN09Leaf(id,attack.equals("WRONG_SOURCE")?"OPENSEO":AI_SOURCE,attack.equals("WRONG_IMPORT")?UUID.randomUUID():page.id(),attack.equals("WRONG_HASH")?"0".repeat(64):ph,
+                        attack.equals("WRONG_KIND")?F09_PAGE:N12NativeFixture.PK,switch(attack){case "ZERO"->0;case "TOO_LARGE"->1001;case "AMBIGUOUS"->6;case "UNAVAILABLE"->2;default->1;});
+                    UUID b=rawN09Leaf(id,"OPENSEO",open.id(),oh,N12NativeFixture.OK,4);
+                    UUID c1=rawN09Leaf(id,AI_SOURCE,page.id(),ph,N12NativeFixture.PK,4),d=rawN09Leaf(id,"OPENSEO",open.id(),oh,N12NativeFixture.OK,1);
+                    UUID e=rawN09Leaf(id,AI_SOURCE,page.id(),ph,N12NativeFixture.PK,5),f=rawN09Leaf(id,"OPENSEO",open.id(),oh,N12NativeFixture.OK,9);
+                    if(attack.equals("DUPLICATE"))rawN09Leaf(id,AI_SOURCE,page.id(),ph,N12NativeFixture.PK,1);
+                    if(attack.equals("ORPHAN"))return true;
+                    List<UUID> refs=switch(attack){case "REVERSED"->List.of(b,a,c1,d,e,f);case "DROP"->List.of(a,b,c1,d,e);
+                        case "FOREIGN_REF"->strings(good.path("evidenceIds")).stream().map(UUID::fromString).toList();default->List.of(a,b,c1,d,e,f);};
+                    db.update("""
+                        INSERT INTO s6_stored_rule_result(workspace_id,project_id,run_id,rule_id,catalog_version,status,verdict,complete,reason_codes,missing_sources,evidence_ids,matched_evidence_count,omitted_evidence_count)
+                        VALUES(?,?,?,'N-12','2026-12-23-v1','COMPLETED',?,false,?::jsonb,?::jsonb,?::jsonb,?,0)
+                        """,ws,p,id,attack.equals("PASS")?"PASS":"PARTIAL",attack.equals("BAD_REASON")?"[\"RULE_UNSUPPORTED\"]":good.path("reasonCodes").toString(),
+                        attack.equals("BAD_MISSING")?"[]":good.path("missingSources").toString(),json.valueToTree(refs).toString(),attack.equals("BAD_COUNT")?7:6);return true;
+                }),attack);
+                if(attack.equals("ORPHAN"))assertEquals("XX000",sqlState(failure),attack);
+                else if(attack.equals("DUPLICATE"))assertTrue(Set.of("P0001","23505").contains(sqlState(failure)),attack);
+                else if(Set.of("WRONG_SOURCE","WRONG_KIND","ZERO","TOO_LARGE").contains(attack))assertTrue(Set.of("P0001","23514").contains(sqlState(failure)),attack);
+                else assertEquals("P0001",sqlState(failure),attack);assertN09Rollback(id);
+            }
+            var legacy=plan(mvc,p,request(cfg,List.of(F09),aiChoice(page),openChoice(open)));UUID id=UUID.randomUUID();
+            assertEquals("P0001",sqlState(assertThrows(RuntimeException.class,()->scoped(ws,()->{rawN09Run(legacy,id);rawN09Leaf(id,AI_SOURCE,page.id(),ph,N12NativeFixture.PK,1);return true;}))));assertN09Rollback(id);
+            // The 51st qualifying pair is valid in the source yet outside the exact persisted prefix.
+            var dense=n12Page(mvc,F09NativeFixture.denseCsv(false));
+            var denseOpen=F09NativeFixture.importOpen(db,json,tm,ws,p,cfg,OWNER,true,Files.createDirectory(f09Tls.resolve("n12-dense-rejection")),databaseObservation());
+            var pairs=N12NativeFixture.pairs(dense.receipt(),denseOpen.receipt());assertEquals(166,pairs.size());assertEquals(List.of(153,348),pairs.get(50));
+            var crowded=plan(mvc,p,request(cfg,List.of(N12NativeFixture.RULE),aiChoice(dense),openChoice(denseOpen)));
+            for(boolean gsc:List.of(true,false)){
+                UUID late=UUID.randomUUID();
+                var err=assertThrows(RuntimeException.class,()->scoped(ws,()->{
+                    rawN09Run(crowded,late);
+                    rawN09Leaf(late,gsc?AI_SOURCE:"OPENSEO",gsc?dense.id():denseOpen.id(),gsc?dense.receipt().path("normalizedSha256").asText():denseOpen.digest(),gsc?N12NativeFixture.PK:N12NativeFixture.OK,gsc?153:348);
+                    return true;
+                }));assertEquals("P0001",sqlState(err));assertN09Rollback(late);
+            }
+        }
+    }
+    /** Seed a separate historical graph exactly once: do not age/rewrite any committed row or
+     * replace a production function. All table/RLS/child/deferred commit proofs stay active.
+     * Only the four insert-time clock guards are suspended during the initial synthetic archive seed. */
+    @Test void v083ExpiredSameKeyReplayPreservesExactFrozenNoEvidenceGraph()throws Exception{
+        try(var c=context()){
+            var mvc=mvc(c);Instant previewAt=databaseObservation().minusSeconds(3600);
+            var stamp=java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSSSSS'Z'",Locale.ROOT).withZone(ZoneOffset.UTC);
+            String parsed=stamp.format(previewAt.minusSeconds(1)),created=stamp.format(previewAt),previewExpiry=stamp.format(previewAt.plusSeconds(900));
+            String imported=stamp.format(previewAt.plusSeconds(1)),planAt=stamp.format(previewAt.plusSeconds(2)),planExpiry=stamp.format(previewAt.plusSeconds(902)),runAt=stamp.format(previewAt.plusSeconds(3));
+            UUID preview=UUID.randomUUID(),source=UUID.randomUUID(),planId=UUID.randomUUID(),runId=UUID.randomUUID();String importKey=key(),idem=key();
+            var mask=HarHttpComparisonFreshNativeFixture.make("extended",previewAt.minusSeconds(3600),"unavailable");
+            var receipt=HarHttpComparisonFixture.receipt((ObjectNode)mask.file(),ws,p,cfg,preview,parsed);
+            receipt.put("fileSha256",HarHttpComparisonFixture.sha(mask.bytes())).put("fileBytes",mask.bytes().length);HarHttpComparisonFixture.rehash(receipt,false,false);
+            String previewHash=HarHttpComparisonFixture.previewHash(receipt,OWNER,created,previewExpiry),sourceHash=HarHttpComparisonFixture.requestHash(ws,p,OWNER,importKey,preview,previewHash);
+            Map<String,String> clocks=new LinkedHashMap<>();clocks.put("s3_har_http_comparison_preview","s6ap_har_http_comparison_preview_insert");clocks.put("s3_har_http_comparison_import","s6ap_har_http_comparison_import_insert");clocks.put("s6_stored_plan","s6_plan_insert");clocks.put("s6_stored_run","s6_run_insert");
+            try(Connection conn=migrator.getConnection()){
+                conn.setAutoCommit(false);var ownerDb=new JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(conn,true));
+                try{
+                    ownerDb.execute("SET LOCAL ROLE adops_owner");ownerDb.queryForObject("SELECT set_config('adops.workspace_id',?,true)",String.class,ws.toString());
+                    for(var e:clocks.entrySet())ownerDb.execute("ALTER TABLE "+e.getKey()+" DISABLE TRIGGER "+e.getValue());
+                    assertEquals(1,ownerDb.update("""
+                        INSERT INTO s3_har_http_comparison_preview(workspace_id,project_id,id,config_version_id,catalog_version,file_sha256,native_file_sha256,binding_sha256,declaration_sha256,created_by,receipt,created_at,expires_at,preview_hash,already_held_native_report,authorized_project_scope,no_personal_secrets_or_restricted_data,acknowledge_unverified_and_no_coverage)
+                        VALUES(?,?,?,?,'2026-12-23-v1',?,?,?,?,?,?::jsonb,?::timestamptz,?::timestamptz,?,true,true,true,true)
+                        """,ws,p,preview,cfg,receipt.path("fileSha256").asText(),receipt.path("nativeFileSha256").asText(),receipt.path("bindingSha256").asText(),receipt.path("declarationSha256").asText(),OWNER,receipt.toString(),created,previewExpiry,previewHash));
+                    assertEquals(1,ownerDb.update("""
+                        INSERT INTO s3_har_http_comparison_import(workspace_id,project_id,id,preview_id,config_version_id,catalog_version,file_sha256,native_file_sha256,binding_sha256,declaration_sha256,preview_hash,created_by,created_at,confirm_import,idem_key,request_sha256)
+                        VALUES(?,?,?,?,?,'2026-12-23-v1',?,?,?,?,?,?,?::timestamptz,true,?,?)
+                        """,ws,p,source,preview,cfg,receipt.path("fileSha256").asText(),receipt.path("nativeFileSha256").asText(),receipt.path("bindingSha256").asText(),receipt.path("declarationSha256").asText(),previewHash,OWNER,imported,importKey,sourceHash));
+                    assertTrue(ownerDb.queryForObject("SELECT s6ap_har_http_comparison_import_proof(pr,i) FROM s3_har_http_comparison_import i JOIN s3_har_http_comparison_preview pr ON (i.workspace_id,i.project_id,i.preview_id)=(pr.workspace_id,pr.project_id,pr.id) WHERE i.id=?",Boolean.class,source));
+                    String sources=ownerDb.queryForObject("SELECT jsonb_build_array(s6aq_source_data(?,?,?,?,?,?::timestamptz,30,false)->'source')::text",String.class,ws,p,cfg,CATALOG,source,planAt);
+                    // Independently encode the mixed V40 plan digest with lawful absent N12 sources, with no projected n09Policy key.
+                    String hash=ownerDb.queryForObject("""
+                        SELECT encode(sha256(convert_to(jsonb_build_object('mode','STORED_IMPORT_ONLY','evaluatorRevision','stored-import-evaluator-v40',
+                          'workspaceId',?::uuid,'projectId',?::uuid,'planId',?::uuid,'createdBy',?::text,'configVersionId',?::uuid,'catalogVersionId','2026-12-23-v1',
+                          'createdEpoch',extract(epoch FROM ?::timestamptz),'expiresEpoch',extract(epoch FROM ?::timestamptz),'ruleIds','["M-24","M-X3","N-12"]'::jsonb,
+                          'sources',?::jsonb,'maxAgeDays',30,'importantUrlSha256','[]'::jsonb)::text,'UTF8')),'hex')
+                        """,String.class,ws,p,planId,OWNER,cfg,planAt,planExpiry,sources);
+                    assertEquals(1,ownerDb.update("""
+                        INSERT INTO s6_stored_plan(workspace_id,project_id,id,config_version_id,catalog_version,created_by,evaluator_revision,rule_ids,sources,max_age_days,important_url_sha256,created_at,expires_at,plan_hash,graph_policies,joint_policies,elmo_leader_policy,n09_policy)
+                        VALUES(?,?,?,?,'2026-12-23-v1',?,'stored-import-evaluator-v40','["M-24","M-X3","N-12"]',?::jsonb,30,'[]',?::timestamptz,?::timestamptz,?,'[]',NULL,NULL,NULL)
+                        """,ws,p,planId,cfg,OWNER,sources,planAt,planExpiry,hash));
+                    assertTrue(ownerDb.queryForObject("SELECT s6m_plan_proof(p) FROM s6_stored_plan p WHERE id=?",Boolean.class,planId));
+                    assertEquals(1,ownerDb.update("""
+                        INSERT INTO s6_stored_run(workspace_id,project_id,id,plan_id,created_by,plan_hash,idem_key,request_sha256,created_at,finished_at)
+                        VALUES(?,?,?,?,?,?,?,encode(sha256(convert_to(jsonb_build_object('planId',?::uuid,'planHash',?::text)::text,'UTF8')),'hex'),?::timestamptz,?::timestamptz)
+                        """,ws,p,runId,planId,OWNER,hash,idem,planId,hash,runAt,runAt));
+                    for(String rule:List.of("M-24","M-X3"))assertEquals(1,ownerDb.update("""
+                        INSERT INTO s6_stored_rule_result(workspace_id,project_id,run_id,rule_id,catalog_version,status,verdict,complete,reason_codes,missing_sources,evidence_ids,matched_evidence_count,omitted_evidence_count)
+                        VALUES(?,?,?,?,'2026-12-23-v1','COMPLETED','NO_DATA',false,?::jsonb,?::jsonb,'[]',0,0)
+                        """,ws,p,runId,rule,json.valueToTree(List.of("NO_"+HarHttpComparisonFreshNativeFixture.noFamily(rule))).toString(),json.valueToTree(HarHttpComparisonFreshNativeFixture.missing(rule,HarHttpComparisonFreshNativeFixture.noFamily(rule))).toString()));
+                    assertEquals(1,ownerDb.update("""
+                        INSERT INTO s6_stored_rule_result(workspace_id,project_id,run_id,rule_id,catalog_version,status,verdict,complete,reason_codes,missing_sources,evidence_ids,matched_evidence_count,omitted_evidence_count)
+                        VALUES(?,?,?,'N-12','2026-12-23-v1','COMPLETED','NO_DATA',false,'["OWNER_SELECTED_N12_SOURCES_REQUIRED"]',?::jsonb,'[]',0,0)
+                        """,ws,p,runId,json.valueToTree(N12NativeFixture.missing("OWNER_SELECTED_GSC_PAGE_REPORT","OWNER_SELECTED_OPENSEO_AUDIT")).toString()));
+                    // PostgreSQL forbids ALTER TABLE while deferred trigger events are pending (55006).
+                    // Flush the actual untouched atomic constraint against the complete graph, then restore
+                    // all four clock guards and the default deferral before committing the seed.
+                    ownerDb.execute("SET CONSTRAINTS s6_run_atomic IMMEDIATE");
+                    for(var e:clocks.entrySet())ownerDb.execute("ALTER TABLE "+e.getKey()+" ENABLE TRIGGER "+e.getValue());
+                    ownerDb.execute("SET CONSTRAINTS s6_run_atomic DEFERRED");
+                    assertTrue(ownerDb.queryForObject("SELECT s6m_run_proof(?,?,?)",Boolean.class,ws,p,runId));
+                    conn.commit();
+                }catch(Throwable failure){conn.rollback();throw failure;}
+            }
+            assertTrue(scoped(ws,()->db.queryForObject("SELECT clock_timestamp()>expires_at FROM s6_stored_plan WHERE id=?",Boolean.class,planId)));
+            var before=scoped(ws,()->db.queryForList("SELECT to_jsonb(p)::text FROM s6_stored_plan p WHERE id=? UNION ALL SELECT to_jsonb(r)::text FROM s6_stored_run r WHERE id=? UNION ALL SELECT to_jsonb(r)::text FROM s6_stored_rule_result r WHERE run_id=? ORDER BY 1",String.class,planId,runId,runId));
+            var plan=storedRead(mvc,path(p,"stored-import-plans")+"/"+planId);assertEquals(N12NativeFixture.REV,plan.path("evaluatorRevision").asText());assertEquals(plan.path("planHash").asText(),independentN09Digest(planId,null,false,false));
+            String detail=path(p,"stored-import-runs")+"/"+runId;var saved=storedRead(mvc,detail);var rules=storedRead(mvc,detail+"/rules");var evidence=storedRead(mvc,detail+"/evidence");
+            for(String rule:List.of("M-24","M-X3")){var row=rule(rules,rule);assertEquals("NO_DATA",row.path("verdict").asText());assertEquals(List.of("NO_"+HarHttpComparisonFreshNativeFixture.noFamily(rule)),strings(row.path("reasonCodes")));assertTrue(row.path("evidenceIds").isEmpty());}
+            var n12=rule(rules,N12NativeFixture.RULE);assertEquals("NO_DATA",n12.path("verdict").asText());assertEquals(List.of("OWNER_SELECTED_N12_SOURCES_REQUIRED"),strings(n12.path("reasonCodes")));assertEquals(N12NativeFixture.missing("OWNER_SELECTED_GSC_PAGE_REPORT","OWNER_SELECTED_OPENSEO_AUDIT"),strings(n12.path("missingSources")));assertTrue(n12.path("evidenceIds").isEmpty());
+            assertEquals(0,evidence.path("total").asInt());assertEquals(saved,run(mvc,p,plan,idem));
+            error(writeStored(mvc,path(p,"stored-import-runs"),ws,OWNER,launch(plan),key(),true),409,"STORED_PLAN_STALE");
+            assertEquals(plan,storedRead(mvc,planPath(p,plan)));assertEquals(rules,storedRead(mvc,detail+"/rules"));assertEquals(evidence,storedRead(mvc,detail+"/evidence"));
+            assertEquals(before,scoped(ws,()->db.queryForList("SELECT to_jsonb(p)::text FROM s6_stored_plan p WHERE id=? UNION ALL SELECT to_jsonb(r)::text FROM s6_stored_run r WHERE id=? UNION ALL SELECT to_jsonb(r)::text FROM s6_stored_rule_result r WHERE run_id=? ORDER BY 1",String.class,planId,runId,runId)));
+        }
+    }
+
 }

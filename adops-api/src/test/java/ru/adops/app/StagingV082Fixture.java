@@ -110,9 +110,9 @@ final class StagingV082Fixture {
             AND NOT EXISTS(SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 OR a.is_grantable AND a.grantee=(SELECT oid FROM pg_roles WHERE rolname='adops_runtime'))
             FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner WHERE p.oid=to_regprocedure(?)
             """,Boolean.class,"s6aq_"+sig),sig);
-        assertEquals(81,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
-        assertEquals(754,runtime.queryForObject("SELECT count(DISTINCT p.proname)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname<>'s5_staging_workspace_lock_only'",Integer.class));
-        assertEquals(755,runtime.queryForObject("SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname<>'s5_staging_workspace_lock_only'",Integer.class));
+        assertEquals(82,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
+        assertEquals(763,runtime.queryForObject("SELECT count(DISTINCT p.proname)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname<>'s5_staging_workspace_lock_only'",Integer.class));
+        assertEquals(764,runtime.queryForObject("SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname<>'s5_staging_workspace_lock_only'",Integer.class));
         assertEquals(135,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r'",Integer.class));
         String fn="s6aq_source_data(uuid,uuid,uuid,text,uuid,timestamptz,integer,boolean)";
         for(var change:List.of(List.of("GRANT EXECUTE ON FUNCTION "+fn+" TO PUBLIC","REVOKE EXECUTE ON FUNCTION "+fn+" FROM PUBLIC"),List.of("GRANT EXECUTE ON FUNCTION "+fn+" TO adops_gsc_fixture_worker","REVOKE EXECUTE ON FUNCTION "+fn+" FROM adops_gsc_fixture_worker"),List.of("GRANT EXECUTE ON FUNCTION "+fn+" TO adops_runtime WITH GRANT OPTION","REVOKE GRANT OPTION FOR EXECUTE ON FUNCTION "+fn+" FROM adops_runtime"),List.of("REVOKE EXECUTE ON FUNCTION "+fn+" FROM adops_runtime","GRANT EXECUTE ON FUNCTION "+fn+" TO adops_runtime"),List.of("ALTER FUNCTION "+fn+" SECURITY DEFINER","ALTER FUNCTION "+fn+" SECURITY INVOKER"))){owner.execute(change.getFirst());try{assertEquals("Unsafe staging database role/schema",assertThrows(IllegalStateException.class,guard::verify).getMessage());}finally{owner.execute(change.getLast());}}
@@ -120,7 +120,7 @@ final class StagingV082Fixture {
         owner.update("UPDATE flyway_schema_history SET version='999' WHERE version='082'");try{assertThrows(IllegalStateException.class,guard::verify);}finally{owner.update("UPDATE flyway_schema_history SET version='082' WHERE version='999'");}guard.verify();
         ddl(NEW,"[\"M-24\"]",null,null);ddl(NEW,"[\"M-X3\"]",null,null);ddl(NEW,"[\"M-24\",\"N-09\"]",POLICY,null);ddl(NEW,"[\"M-24\",\"N-09\"]",null,null);
         ddl(NEW,"[\"N-09\"]",null,"s6aq_v39_required_rule");ddl(NEW,"[\"M-24\"]",POLICY,"s6ao_n09_policy_revision");ddl(NEW,"[\"M-24\",\"N-09\"]","null","s6ao_n09_policy_shape");
-        ddl(OLD,"[\"M-24\",\"M-X3\",\"N-09\"]",null,null);ddl("stored-import-evaluator-v40","[\"M-24\"]",null,"s6_stored_plan_evaluator_revision_check");
+        ddl(OLD,"[\"M-24\",\"M-X3\",\"N-09\"]",null,null);ddl("stored-import-evaluator-v41","[\"M-24\"]",null,"s6_stored_plan_evaluator_revision_check");
     }
     private static boolean priorAllowed(List<String> r,List<StoredImportRepository.SourceSelection> selected){
         if(r.isEmpty()||selected.isEmpty())return false;

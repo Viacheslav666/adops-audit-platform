@@ -244,7 +244,7 @@ final class StagingV076Fixture {
         var ownerTx=new TransactionTemplate(new DataSourceTransactionManager(Objects.requireNonNull(owner.getDataSource())));
         record Check(String revision,String rules,String failure){}
         for(var test:List.of(new Check(REV,"[\"S-06\"]",null),new Check(REV,"[\"N-04\"]","s6ak_v34_required_rule"),
-            new Check("stored-import-evaluator-v33","[\"N-04\",\"S-06\"]",null),new Check("stored-import-evaluator-v40","[\"S-06\"]","s6_stored_plan_evaluator_revision_check"))){
+            new Check("stored-import-evaluator-v33","[\"N-04\",\"S-06\"]",null),new Check("stored-import-evaluator-v41","[\"S-06\"]","s6_stored_plan_evaluator_revision_check"))){
             Runnable probe=()->ownerTx.executeWithoutResult(status->{
                 owner.execute("CREATE TEMP TABLE v076_plan_check_probe(evaluator_revision text NOT NULL,rule_ids jsonb NOT NULL,graph_policies jsonb NOT NULL,joint_policies jsonb,elmo_leader_policy jsonb) ON COMMIT DROP");
                 var definitions=owner.queryForList("""

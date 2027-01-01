@@ -84,7 +84,7 @@ class StoredImportAnalyticsWorkflowPostgresTest {
         UUID id=UUID.fromString(project.path("id").asText()),cfg=UUID.fromString(project.path("configVersionId").asText());String route="/api/v1/projects/"+id;
         var q=upload(b,route,"gsc-query",query(cfg),csrf);var current=upload(b,route,"ga4-landing",ga4(cfg,true),csrf);var baseline=upload(b,route,"ga4-landing",ga4(cfg,false),csrf);
         var request=J.createObjectNode().put("configVersionId",cfg.toString()).put("catalogVersionId","2026-12-23-v1").put("maxAgeDays",14);
-        request.putArray("ruleIds").add("N-07").add("N-11").add("A-16").add("M-X7").add("N-12");
+        request.putArray("ruleIds").add("N-07").add("N-11").add("A-16").add("M-X7").add("N-13");
         request.putArray("sourceImports").addObject().put("source","GSC_QUERY_CSV").put("importId",q.path("importId").asText());
         request.withArray("sourceImports").addObject().put("source","GA4_LANDING_CURRENT_CSV").put("importId",current.path("importId").asText());
         request.withArray("sourceImports").addObject().put("source","GA4_LANDING_BASELINE_CSV").put("importId",baseline.path("importId").asText());
@@ -111,7 +111,7 @@ class StoredImportAnalyticsWorkflowPostgresTest {
         assertEquals("OWNER_DECLARED_QUERY_OPPORTUNITY",rules.get("N-07").path("reasonCodes").get(0).asText());
         assertEquals("OWNER_DECLARED_GA4_LOWER_RETAINED_SESSIONS",rules.get("N-11").path("reasonCodes").get(0).asText());assertEquals(2,rules.get("N-11").path("evidenceIds").size());
         assertTrue(rules.get("A-16").path("reasonCodes").toString().contains("OWNER_DECLARED_BASELINE_PERIOD"));assertFalse(rules.get("A-16").path("reasonCodes").toString().contains("OWNER_DECLARED_REPORT_STALE"));
-        assertEquals("NO_DATA",rules.get("M-X7").path("verdict").asText());assertEquals("SKIPPED",rules.get("N-12").path("status").asText());
+        assertEquals("NO_DATA",rules.get("M-X7").path("verdict").asText());assertEquals("SKIPPED",rules.get("N-13").path("status").asText());
         assertEquals(run,body(get(b,detail),200));assertEquals(run,body(post(b,route+"/stored-import-runs",launch,csrf,key),201));
         assertEquals(plan,body(get(b,route+"/stored-import-plans/"+plan.path("planId").asText()),200));
     }

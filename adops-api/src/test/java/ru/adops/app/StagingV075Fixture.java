@@ -300,7 +300,7 @@ final class StagingV075Fixture {
         record Check(String revision,String rules,String failure){}
         for(var test:List.of(new Check(REV,"[\"N-04\"]",null),new Check(REV,"[\"N-15\"]","s6aj_v33_required_rule"),
             new Check("stored-import-evaluator-v32","[\"N-04\",\"N-15\"]",null),
-            new Check("stored-import-evaluator-v40","[\"N-04\"]","s6_stored_plan_evaluator_revision_check"))){
+            new Check("stored-import-evaluator-v41","[\"N-04\"]","s6_stored_plan_evaluator_revision_check"))){
             Runnable probe=()->ownerTx.executeWithoutResult(status->{
                 owner.execute("CREATE TEMP TABLE v075_plan_check_probe(evaluator_revision text NOT NULL,rule_ids jsonb NOT NULL,graph_policies jsonb NOT NULL,joint_policies jsonb,elmo_leader_policy jsonb) ON COMMIT DROP");
                 var definitions=owner.queryForList("""
