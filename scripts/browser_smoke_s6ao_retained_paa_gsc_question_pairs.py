@@ -246,6 +246,6 @@ with sync_playwright() as pw:
         for endpoint in (jc+'/'+j['importId'],sc+'/'+s['importId'],run_path+'/'+rid,run_path+'/'+rid+'/rules',run_path+'/'+rid+'/evidence'):
             foreign=page.request.get(base+endpoint,headers=wrong,max_redirects=0,timeout=20000);assert foreign.status in (403,404)
         assert not blocked and not leaks and len(ui_posts)==2 and details==expected_details
-        assert read('/api/v1/catalog/versions/current/evaluation-paths/v2')['supportedEvaluationPathCount']==113 and read('/api/v1/catalog/versions/current/evaluation-paths')['supportedEvaluationPathCount']==62
+        assert read('/api/v1/catalog/versions/current/evaluation-paths/v2')['supportedEvaluationPathCount']==114 and read('/api/v1/catalog/versions/current/evaluation-paths')['supportedEvaluationPathCount']==62
         print('Browser S6ao native V034 + V045 actual explicit N09 seed and policy, three deduplicated literal pairs, absent/corrected/empty/mixed N04/N05/F08, strict400/409/500 restored, F5/replay/masked dashboard+export/mock viewer PASS; no provider/target navigation.')
     finally:browser.close()

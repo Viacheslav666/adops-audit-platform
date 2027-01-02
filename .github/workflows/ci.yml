@@ -656,6 +656,10 @@ jobs:
         env:
           ADOPS_HAR_HTTP_COMPARISON_PAIRS_UI_SMOKE: fixture
         run: python scripts/browser_smoke_s6aq_retained_har_http_comparison_pairs.py
+      - name: S6ar retained GSC encoded-zero page pairs through local API (synthetic fixture only)
+        env:
+          ADOPS_N12_PAGE_PAIRS_UI_SMOKE: fixture
+        run: python scripts/browser_smoke_s6ar_retained_gsc_encoded_zero_page_pairs.py
       - name: S6f local stored GEO sample browser fixture (no provider traffic)
         env:
           ADOPS_GEO_SAMPLE_UI_MOCK: fixture

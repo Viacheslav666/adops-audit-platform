@@ -97,7 +97,7 @@ with sync_playwright() as pw:
         expect(panel.get_by_role("button",name="Выбрать 13 поддерживаемых правил",exact=True)).to_be_visible()
         panel.get_by_label("Максимальный возраст источника (дней)",exact=True).fill("7")
         panel.get_by_text("Выбор правил каталога",exact=True).click()
-        legacy=["N-07","N-11","A-16","N-12"]
+        legacy=["N-07","N-11","A-16","N-13"]
         candidates=["M-12","M-16","M-X2","F-03","M-V3","M-V4","N-36","N-40","N-42","A-10","S-09"]
         selected=legacy+candidates
         for rule in legacy:panel.get_by_role("checkbox",name=re.compile(r"^"+re.escape(rule)+r" ·")).check()
@@ -117,6 +117,7 @@ with sync_playwright() as pw:
         pid=plan_panel.locator("dt").filter(has_text=re.compile(r"^ID плана$")).locator("xpath=following-sibling::dd[1]").inner_text()
         plan=read(plan_path+"/"+pid)
         assert plan["evaluatorRevision"]=="stored-import-evaluator-v4" and plan["importantUrlSha256"]==[] and set(plan["supportedRuleIds"])==set(legacy[:3]+candidates)
+        assert plan["unsupportedRuleIds"]==["N-13"]
         sources={s["source"]:s for s in plan["sources"]}
         assert set(sources)=={"GSC_QUERY_CSV","GA4_LANDING_CURRENT_CSV","GA4_LANDING_BASELINE_CSV"}
         assert sources["GSC_QUERY_CSV"]["importId"]==qid and sources["GSC_QUERY_CSV"]["bindingRevision"]==preview["previewHash"] and sources["GSC_QUERY_CSV"]["ownerDeclaredFinal"] is True
@@ -132,7 +133,7 @@ with sync_playwright() as pw:
         expect(result.get_by_text("Завершено частично (COMPLETED_PARTIAL)",exact=True)).to_be_visible(timeout=20000)
         expect(result.locator("dt").filter(has_text=re.compile(r"^Охват выбранных правил$")).locator("xpath=following-sibling::dd[1]")).to_have_text("0/15 · 0%")
         expect(result.locator("dt").filter(has_text=re.compile(r"^Качество среди информативных$")).locator("xpath=following-sibling::dd[1]")).to_have_text("Нет данных")
-        for rule,label in (("N-07","Неполные данные"),("N-11","Неполные данные"),("A-16","Неполные данные"),("N-12","Нет данных")):
+        for rule,label in (("N-07","Неполные данные"),("N-11","Неполные данные"),("A-16","Неполные данные"),("N-13","Нет данных")):
             expect(result.locator("ul.run-rules > li > strong").filter(has_text=re.compile(r"^"+re.escape(rule)+r" · [\s\S]+ · "+re.escape(label)+r"$"))).to_be_visible()
         history=read(run_path);assert history["total"]==len(history["items"])==1
         run=history["items"][0];rid=run["runId"]

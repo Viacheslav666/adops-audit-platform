@@ -278,7 +278,7 @@ with sync_playwright() as pw:
         for endpoint in (hi+"/"+positive["importId"],plans+"/"+frozen["planId"],runs+"/"+rid,runs+"/"+rid+"/rules",runs+"/"+rid+"/evidence"):
             foreign=page.request.get(base+endpoint,headers=wrong,max_redirects=0,timeout=20000);assert foreign.status in (403,404)
         cap=fetch("/api/v1/catalog/versions/current/evaluation-paths/v2")
-        assert cap["supportedEvaluationPathCount"]==113 and set(B)<=set(cap["storedImport"]["ruleIds"]) and fetch("/api/v1/catalog/versions/current/evaluation-paths")["supportedEvaluationPathCount"]==62
+        assert cap["supportedEvaluationPathCount"]==114 and set(B)<=set(cap["storedImport"]["ruleIds"]) and fetch("/api/v1/catalog/versions/current/evaluation-paths")["supportedEvaluationPathCount"]==62
         assert not blocked and not leaks and not details and len(ui_posts)==2
         print("Browser S6aq actual V081 synthetic native imports, explicit H-only M24/MX3, dense50, stale/empty/absent, prior N01 equality, strict400/409/500 restored, F5/replay/masked export/foreign/mock viewer PASS; no provider/target navigation.")
     finally:browser.close()
