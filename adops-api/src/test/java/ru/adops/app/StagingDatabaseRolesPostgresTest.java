@@ -232,6 +232,10 @@ class StagingDatabaseRolesPostgresTest {
         owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','N-12',159,'AUTO','UNIMPLEMENTED',jsonb_build_object('id','N-12','mode','AUTO','readiness','UNIMPLEMENTED'))");
         StagingV083Fixture.seed(ownerSource);
         Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("83").load().migrate();
+        assertThrows(SQLException.class,()->execute(migratorSource,read("grants.sql")));
+        owner.update("INSERT INTO catalog_rule(version,rule_id,ordinal,mode,readiness,payload) VALUES('2026-12-23-v1','N-08',160,'PARTIAL','UNIMPLEMENTED',jsonb_build_object('id','N-08','mode','PARTIAL','readiness','UNIMPLEMENTED'))");
+        StagingV084Fixture.seed(ownerSource);
+        Flyway.configure().dataSource(ownerSource).locations("classpath:db/migration").target("84").load().migrate();
         // Run exact grant script twice to confirm repeatable privilege reconciliation.
         execute(migratorSource,read("grants.sql"));execute(migratorSource,read("grants.sql"));runtime=new JdbcTemplate(runtimeSource);tx=new TransactionTemplate(new DataSourceTransactionManager(runtimeSource));
         principal=principal(ISSUER,SUB);provision(ws1,principal,"OWNER","Lab One");provision(ws2,principal,"VIEWER","Lab Two",true); // explicit owner creates second workspace, then viewer separately
@@ -1109,7 +1113,7 @@ class StagingDatabaseRolesPostgresTest {
         assertTrue(runtime.queryForObject("SELECT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication FROM pg_roles WHERE rolname=current_user",Boolean.class));
         assertFalse(runtime.queryForObject("SELECT pg_has_role(current_user,'adops_owner','MEMBER')",Boolean.class));assertFalse(runtime.queryForObject("SELECT has_schema_privilege(current_user,'public','CREATE') OR has_database_privilege(current_user,current_database(),'CREATE,TEMP')",Boolean.class));
         assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles r ON r.oid=c.relowner WHERE n.nspname='public' AND c.relkind='r' AND r.rolname<>'adops_owner'",Integer.class));
-        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(82,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
+        assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(83,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
         assertEquals(java.util.stream.IntStream.rangeClosed(1,83).filter(v->v!=14).boxed().toList(),runtime.queryForList("SELECT CAST(version AS int) FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY CAST(version AS int)",Integer.class));
         for(String sql:List.of("CREATE TABLE public.forbidden(id int)","CREATE TEMP TABLE forbidden(id int)","CREATE SCHEMA forbidden","CREATE ROLE forbidden","SET ROLE adops_owner","ALTER TABLE s1_workspace DISABLE ROW LEVEL SECURITY","TRUNCATE s1_workspace","DELETE FROM catalog_rule","INSERT INTO catalog_version(version,source_sha256,rule_count) VALUES('bad','"+HASH+"',184)"))assertThrows(DataAccessException.class,()->runtime.execute(sql),sql);
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("INSERT INTO s1_member(workspace_id,principal,role) VALUES(?,?,'OWNER')",ws1,"oidc:"+HASH)));
@@ -5538,7 +5542,7 @@ class StagingDatabaseRolesPostgresTest {
         v066DdlCase(25,"[\"N-10\",\"F-08\"]",0,true,false,null);
         v066DdlCase(25,"[\"M-70\"]",0,false,false,"s6ab_v25_required_rule");
         v066DdlCase(24,"[\"N-10\"]",0,false,false,"s6aa_v24_required_rule");
-        v066DdlCase(41,"[\"N-10\"]",0,false,false,"s6_stored_plan_evaluator_revision_check");
+        v066DdlCase(42,"[\"N-10\"]",0,false,false,"s6_stored_plan_evaluator_revision_check");
         v066DdlCase(25,"[\"N-10\"]",6,false,false,"s6_stored_plan_graph_policies_check");
         v066DdlCase(5,"[\"N-10\"]",4,false,false,"s6_stored_plan_graph_policies_check");
         v066DdlCase(4,"[\"N-10\"]",1,false,false,"s6_stored_plan_evaluator_revision_check");
@@ -5848,7 +5852,7 @@ class StagingDatabaseRolesPostgresTest {
         v068DdlCase(27,"[\"M-63\"]",5,false,false,null);
         v068DdlCase(27,"[\"M-63\",\"N-05\",\"F-17\"]",5,true,true,null);
         v068DdlCase(27,"[\"M-63\",\"F-08\"]",0,true,false,null);
-        v068DdlCase(41,"[\"M-63\"]",0,false,false,"s6_stored_plan_evaluator_revision_check");
+        v068DdlCase(42,"[\"M-63\"]",0,false,false,"s6_stored_plan_evaluator_revision_check");
         v068DdlCase(27,"[\"M-63\"]",6,false,false,"s6_stored_plan_graph_policies_check");
         v068DdlCase(27,"[\"M-63\",\"N-05\"]",0,false,false,"s6_stored_plan_joint_revision_check");
         v068DdlCase(27,"[\"M-63\",\"F-08\"]",0,false,false,"s6_stored_plan_joint_revision_check");
@@ -6386,7 +6390,7 @@ class StagingDatabaseRolesPostgresTest {
         v069DdlCase(26,"[\"N-26\"]",0,false,false,"s6ac_v26_required_rule");
         v069DdlCase(25,"[\"N-26\"]",0,false,false,"s6ab_v25_required_rule");
         v069DdlCase(24,"[\"N-26\"]",0,false,false,"s6aa_v24_required_rule");
-        v069DdlCase(41,"[\"N-26\"]",0,false,false,"s6_stored_plan_evaluator_revision_check");
+        v069DdlCase(42,"[\"N-26\"]",0,false,false,"s6_stored_plan_evaluator_revision_check");
         v069DdlCase(28,"[\"N-26\"]",6,false,false,"s6_stored_plan_graph_policies_check");
         v069DdlCase(28,"[\"N-26\",\"N-05\"]",0,false,false,"s6_stored_plan_joint_revision_check");
         v069DdlCase(28,"[\"N-26\",\"F-08\"]",0,false,false,"s6_stored_plan_joint_revision_check");
@@ -6783,7 +6787,7 @@ class StagingDatabaseRolesPostgresTest {
         }
         cases.addAll(List.of(new Case(29,"[\"N-01\"]",5,false,false,null),new Case(29,"[\"N-01\",\"N-05\",\"F-17\"]",5,true,true,null),
             new Case(29,"[\"N-01\",\"F-08\"]",0,true,false,null),new Case(29,"[\"N-26\"]",0,false,false,"s6af_v29_required_rule"),
-            new Case(41,"[\"N-01\"]",0,false,false,"s6_stored_plan_evaluator_revision_check"),new Case(29,"[\"N-01\"]",6,false,false,"s6_stored_plan_graph_policies_check"),
+            new Case(42,"[\"N-01\"]",0,false,false,"s6_stored_plan_evaluator_revision_check"),new Case(29,"[\"N-01\"]",6,false,false,"s6_stored_plan_graph_policies_check"),
             new Case(29,"[\"N-01\",\"N-05\"]",0,false,false,"s6_stored_plan_joint_revision_check"),new Case(29,"[\"N-01\"]",0,true,false,"s6_stored_plan_joint_revision_check"),
             new Case(29,"[\"N-01\",\"F-17\"]",0,false,false,"s6l_elmo_policy_revision"),new Case(29,"[\"N-01\"]",0,false,true,"s6l_elmo_policy_revision")));
         for(var c:cases){
@@ -8186,4 +8190,8 @@ class StagingDatabaseRolesPostgresTest {
     @Test void v083ExactV39ArchiveBeforeMigration(){StagingV083Fixture.archive();}
     @Test void v083ExactRoleInventoryAndRevisionGuards()throws Exception{StagingV083Fixture.acl();}
     @Test void v083PriorQAndRetainFirstOracle(){StagingV083Fixture.dispatch();}
+    @Test void v084ExactV40ArchiveBeforeMigration(){StagingV084Fixture.archive();}
+    @Test void v084ExactRoleInventoryAndRevisionGuards()throws Exception{StagingV084Fixture.acl();}
+    @Test void v084PriorQAndRetainFirstOracle(){StagingV084Fixture.dispatch();}
+    @Test void v084IndependentCandidateRowsAndJavaSqlOracle()throws Exception{StagingV084Fixture.candidateOracle();}
 }

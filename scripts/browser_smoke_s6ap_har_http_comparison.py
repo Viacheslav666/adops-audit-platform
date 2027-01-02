@@ -214,7 +214,7 @@ with sync_playwright() as pw:
         # V082 current capability adds two retained evaluations; source-only V081 workflow unchanged.
         paths_v2 = read("/api/v1/catalog/versions/current/evaluation-paths/v2")
         paths_v1 = read("/api/v1/catalog/versions/current/evaluation-paths")
-        assert paths_v2["supportedEvaluationPathCount"] == 114 and paths_v1["supportedEvaluationPathCount"] == 62
+        assert paths_v2["supportedEvaluationPathCount"] == 115 and paths_v1["supportedEvaluationPathCount"] == 62
         panel = page.get_by_role("region", name="Существующий маскированный отчёт HAR HTTP Comparison", exact=True)
         opener = panel.get_by_role("button", name="Открыть импорт HAR HTTP Comparison", exact=True)
         opener.click()

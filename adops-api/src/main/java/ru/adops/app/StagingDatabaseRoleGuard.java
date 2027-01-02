@@ -331,7 +331,7 @@ final class StagingDatabaseRoleGuard {
             """);
         require("""
             SELECT (SELECT count(*)=135 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p'))
-              AND (SELECT count(*)=764 AND count(DISTINCT p.proname)=763 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+              AND (SELECT count(*)=772 AND count(DISTINCT p.proname)=771 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
                 WHERE n.nspname='public' AND p.proname<>'s5_staging_workspace_lock_only')
               AND (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
                 WHERE n.nspname='public' AND p.proname LIKE 's6al_%')=9
@@ -389,6 +389,18 @@ final class StagingDatabaseRoleGuard {
                 AND NOT has_function_privilege(current_user,p.oid,'EXECUTE WITH GRANT OPTION')
                 AND NOT EXISTS(SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))=8
               AND (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                WHERE n.nspname='public' AND p.proname LIKE 's6as_%')=8
+              AND NOT EXISTS(SELECT 1 FROM unnest(ARRAY['public.s6as_residual_rules(text,jsonb)','public.s6as_prior_selections_allowed(jsonb,jsonb)','public.s6as_residual_sources(text,jsonb,jsonb)','public.s6as_prior_revision(s6_stored_plan)','public.s6as_bound_serp(s6_stored_plan)','public.s6as_candidate_rows(jsonb,text,jsonb)','public.s6as_expected(s6_stored_plan)','public.s6as_rule_proof(s6_stored_plan,s6_stored_rule_result)']) AS f(signature)
+                WHERE to_regprocedure(f.signature) IS NULL OR NOT has_function_privilege(current_user,to_regprocedure(f.signature)::oid,'EXECUTE')
+                OR has_function_privilege(current_user,to_regprocedure(f.signature)::oid,'EXECUTE WITH GRANT OPTION')
+                OR has_function_privilege('adops_gsc_fixture_worker',to_regprocedure(f.signature)::oid,'EXECUTE'))
+              AND (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN pg_roles r ON r.oid=p.proowner
+                WHERE n.nspname='public' AND r.rolname='adops_owner' AND p.proname IN ('s6as_residual_rules','s6as_prior_selections_allowed','s6as_residual_sources','s6as_prior_revision','s6as_bound_serp','s6as_candidate_rows','s6as_expected','s6as_rule_proof')
+                AND NOT p.prosecdef AND has_function_privilege(current_user,p.oid,'EXECUTE')
+                AND NOT has_function_privilege(current_user,p.oid,'EXECUTE WITH GRANT OPTION')
+                AND NOT EXISTS(SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))=8
+
+              AND (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
                 WHERE n.nspname='public' AND p.proname LIKE 's6ar_%')=9
               AND NOT EXISTS(SELECT 1 FROM unnest(ARRAY['public.s6ar_residual_rules(text,jsonb)','public.s6ar_prior_selections_allowed(jsonb,jsonb)','public.s6ar_residual_sources(text,jsonb,jsonb)','public.s6ar_prior_revision(s6_stored_plan)','public.s6ar_bound_page(s6_stored_plan)','public.s6ar_bound_openseo(s6_stored_plan)','public.s6ar_pair_rows(jsonb,jsonb,timestamptz,timestamptz,timestamptz,int,text,int)','public.s6ar_expected(s6_stored_plan)','public.s6ar_rule_proof(s6_stored_plan,s6_stored_rule_result)']) AS f(signature)
                 WHERE to_regprocedure(f.signature) IS NULL OR NOT has_function_privilege(current_user,to_regprocedure(f.signature)::oid,'EXECUTE')
@@ -422,7 +434,7 @@ final class StagingDatabaseRoleGuard {
                 AND privilege_type IN ('UPDATE','REFERENCES') AND NOT(table_name='s3_crawlseo_import' AND privilege_type='UPDATE' AND column_name IN ('status','reason')))
             """);
         require("""
-            SELECT (SELECT array_agg(CAST(version AS int) ORDER BY CAST(version AS int)) FROM flyway_schema_history WHERE success AND version IS NOT NULL) = ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83]
+            SELECT (SELECT array_agg(CAST(version AS int) ORDER BY CAST(version AS int)) FROM flyway_schema_history WHERE success AND version IS NOT NULL) = ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84]
                AND NOT EXISTS(SELECT 1 FROM flyway_schema_history WHERE NOT success)
             """);
     }

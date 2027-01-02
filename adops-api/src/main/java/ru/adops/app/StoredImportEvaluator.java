@@ -8,7 +8,7 @@ import static ru.adops.app.StoredImportRepository.*;
 /** Versioned, local-only evaluation of explicitly bound immutable provider receipts.
  * No acquisition, no provider clients, no arbitrary request JSON. Does not authorize PASS. */
 final class StoredImportEvaluator {
-    static final String REVISION="stored-import-evaluator-v1",REVISION_V2="stored-import-evaluator-v2",REVISION_V3="stored-import-evaluator-v3",REVISION_V4="stored-import-evaluator-v4",REVISION_V5="stored-import-evaluator-v5",REVISION_V6="stored-import-evaluator-v6",REVISION_V7="stored-import-evaluator-v7",REVISION_V8="stored-import-evaluator-v8",REVISION_V9="stored-import-evaluator-v9",REVISION_V10="stored-import-evaluator-v10",REVISION_V11="stored-import-evaluator-v11",REVISION_V12="stored-import-evaluator-v12",REVISION_V13="stored-import-evaluator-v13",REVISION_V14="stored-import-evaluator-v14",REVISION_V15="stored-import-evaluator-v15",REVISION_V16="stored-import-evaluator-v16",REVISION_V17="stored-import-evaluator-v17",REVISION_V18="stored-import-evaluator-v18",REVISION_V19="stored-import-evaluator-v19",REVISION_V20="stored-import-evaluator-v20",REVISION_V21="stored-import-evaluator-v21",REVISION_V22="stored-import-evaluator-v22",REVISION_V23="stored-import-evaluator-v23",REVISION_V24="stored-import-evaluator-v24",REVISION_V25="stored-import-evaluator-v25",REVISION_V26="stored-import-evaluator-v26",REVISION_V27="stored-import-evaluator-v27",REVISION_V28="stored-import-evaluator-v28",REVISION_V29="stored-import-evaluator-v29",REVISION_V30="stored-import-evaluator-v30",REVISION_V31="stored-import-evaluator-v31",REVISION_V32="stored-import-evaluator-v32",REVISION_V33="stored-import-evaluator-v33",REVISION_V34="stored-import-evaluator-v34",REVISION_V35="stored-import-evaluator-v35",REVISION_V36="stored-import-evaluator-v36",REVISION_V37="stored-import-evaluator-v37",REVISION_V38="stored-import-evaluator-v38",REVISION_V39="stored-import-evaluator-v39",REVISION_V40="stored-import-evaluator-v40";
+    static final String REVISION="stored-import-evaluator-v1",REVISION_V2="stored-import-evaluator-v2",REVISION_V3="stored-import-evaluator-v3",REVISION_V4="stored-import-evaluator-v4",REVISION_V5="stored-import-evaluator-v5",REVISION_V6="stored-import-evaluator-v6",REVISION_V7="stored-import-evaluator-v7",REVISION_V8="stored-import-evaluator-v8",REVISION_V9="stored-import-evaluator-v9",REVISION_V10="stored-import-evaluator-v10",REVISION_V11="stored-import-evaluator-v11",REVISION_V12="stored-import-evaluator-v12",REVISION_V13="stored-import-evaluator-v13",REVISION_V14="stored-import-evaluator-v14",REVISION_V15="stored-import-evaluator-v15",REVISION_V16="stored-import-evaluator-v16",REVISION_V17="stored-import-evaluator-v17",REVISION_V18="stored-import-evaluator-v18",REVISION_V19="stored-import-evaluator-v19",REVISION_V20="stored-import-evaluator-v20",REVISION_V21="stored-import-evaluator-v21",REVISION_V22="stored-import-evaluator-v22",REVISION_V23="stored-import-evaluator-v23",REVISION_V24="stored-import-evaluator-v24",REVISION_V25="stored-import-evaluator-v25",REVISION_V26="stored-import-evaluator-v26",REVISION_V27="stored-import-evaluator-v27",REVISION_V28="stored-import-evaluator-v28",REVISION_V29="stored-import-evaluator-v29",REVISION_V30="stored-import-evaluator-v30",REVISION_V31="stored-import-evaluator-v31",REVISION_V32="stored-import-evaluator-v32",REVISION_V33="stored-import-evaluator-v33",REVISION_V34="stored-import-evaluator-v34",REVISION_V35="stored-import-evaluator-v35",REVISION_V36="stored-import-evaluator-v36",REVISION_V37="stored-import-evaluator-v37",REVISION_V38="stored-import-evaluator-v38",REVISION_V39="stored-import-evaluator-v39",REVISION_V40="stored-import-evaluator-v40",REVISION_V41="stored-import-evaluator-v41";
     static final Set<String> SUPPORTED=Set.of("M-05","M-06","M-33","M-34","M-35","M-41","M-77","A-16","N-47","M-V2");
     private static final Set<Integer> REDIRECTS=Set.of(301,302,307,308);
     private static final Set<String> CRAWL=Set.of("CRAWLSEO","OPENSEO","CANONRY");
@@ -40,6 +40,7 @@ final class StoredImportEvaluator {
 
     List<Outcome> evaluate(Plan plan,List<SourceData> receipts){
         Objects.requireNonNull(plan);Objects.requireNonNull(receipts);
+        if(REVISION_V41.equals(plan.evaluatorRevision()))return evaluateN08(plan,receipts);
         if(REVISION_V40.equals(plan.evaluatorRevision()))return evaluateN12(plan,receipts);
         if(REVISION_V39.equals(plan.evaluatorRevision()))return evaluateHttpComparison(plan,receipts);
         if(plan.sources().stream().anyMatch(x->RetainedHarHttpComparisonStoredEvaluator.SOURCE.equals(x.source())||x.httpComparison()!=null)||
@@ -339,6 +340,7 @@ final class StoredImportEvaluator {
     }
     private static Set<String> planSupported(String revision,List<String> rules,List<SourceSnapshot> src){
         return switch(revision){
+            case REVISION_V41 -> n08PlanSupported(rules,src);
             case REVISION_V40 -> n12PlanSupported(rules,src);
             case REVISION_V39 -> httpComparisonPlanSupported(rules,src);
             case REVISION_V38 -> n09PlanSupported(rules,src);
@@ -403,6 +405,7 @@ final class StoredImportEvaluator {
         return names.size()<=cap;
     }
     static boolean lighthouseRevision(String outer,List<String> selected,List<SourceSnapshot> sources){
+        if(REVISION_V41.equals(outer))return n08LegacyRules(selected).isEmpty()?false:lighthouseRevision(n08PriorRevision(selected,sources),n08LegacyRules(selected),n08LegacySources(selected,sources));
         if(REVISION_V40.equals(outer))return n12LegacyRules(selected).isEmpty()?false:lighthouseRevision(n12PriorRevision(selected,sources),n12LegacyRules(selected),n12LegacySources(selected,sources));
         if(REVISION_V39.equals(outer))return httpComparisonLegacyRules(selected).isEmpty()?false:lighthouseRevision(httpComparisonPriorRevision(selected,sources),httpComparisonLegacyRules(selected),httpComparisonLegacySources(selected,sources));
         if(REVISION_V38.equals(outer))return n09LegacyRules(selected).isEmpty()?false:lighthouseRevision(n09PriorRevision(selected,sources),n09LegacyRules(selected),n09LegacySources(selected,sources));
@@ -435,6 +438,7 @@ final class StoredImportEvaluator {
         return REVISION_V8.equals(outer)||REVISION_V9.equals(outer)&&REVISION_V8.equals(v9LegacyRevision(selected,sources));
     }
     static boolean jointRevision(String outer,List<String> selected,List<SourceSnapshot> sources){
+        if(REVISION_V41.equals(outer))return n08LegacyRules(selected).isEmpty()?false:jointRevision(n08PriorRevision(selected,sources),n08LegacyRules(selected),n08LegacySources(selected,sources));
         if(REVISION_V40.equals(outer))return n12LegacyRules(selected).isEmpty()?false:jointRevision(n12PriorRevision(selected,sources),n12LegacyRules(selected),n12LegacySources(selected,sources));
         if(REVISION_V39.equals(outer))return httpComparisonLegacyRules(selected).isEmpty()?false:jointRevision(httpComparisonPriorRevision(selected,sources),httpComparisonLegacyRules(selected),httpComparisonLegacySources(selected,sources));
         if(REVISION_V38.equals(outer))return n09LegacyRules(selected).isEmpty()?false:jointRevision(n09PriorRevision(selected,sources),n09LegacyRules(selected),n09LegacySources(selected,sources));
@@ -468,6 +472,7 @@ final class StoredImportEvaluator {
         return REVISION_V7.equals(outer)||REVISION_V8.equals(outer)&&REVISION_V7.equals(v8LegacyRevision(selected,sources));
     }
     static String graphRevision(String outer,List<String> selected,List<SourceSnapshot> sources){
+        if(REVISION_V41.equals(outer))return n08LegacyRules(selected).isEmpty()?REVISION:graphRevision(n08PriorRevision(selected,sources),n08LegacyRules(selected),n08LegacySources(selected,sources));
         if(REVISION_V40.equals(outer))return n12LegacyRules(selected).isEmpty()?REVISION:graphRevision(n12PriorRevision(selected,sources),n12LegacyRules(selected),n12LegacySources(selected,sources));
         if(REVISION_V39.equals(outer))return httpComparisonLegacyRules(selected).isEmpty()?REVISION:graphRevision(httpComparisonPriorRevision(selected,sources),httpComparisonLegacyRules(selected),httpComparisonLegacySources(selected,sources));
         if(REVISION_V38.equals(outer))return n09LegacyRules(selected).isEmpty()?REVISION:graphRevision(n09PriorRevision(selected,sources),n09LegacyRules(selected),n09LegacySources(selected,sources));
@@ -540,6 +545,7 @@ final class StoredImportEvaluator {
         var out=new HashSet<>(planSupported(v10LegacyRevision(selected,sources),v10LegacyRules(selected),sources));out.add(ElmoLeaderStoredEvaluator.RULE);return Set.copyOf(out);
     }
     static boolean ga4Revision(String revision,List<String> rules,List<SourceSnapshot> sources){
+        if(REVISION_V41.equals(revision))return n08LegacyRules(rules).isEmpty()?false:ga4Revision(n08PriorRevision(rules,sources),n08LegacyRules(rules),n08LegacySources(rules,sources));
         if(REVISION_V40.equals(revision))return n12LegacyRules(rules).isEmpty()?false:ga4Revision(n12PriorRevision(rules,sources),n12LegacyRules(rules),n12LegacySources(rules,sources));
         if(REVISION_V39.equals(revision))return httpComparisonLegacyRules(rules).isEmpty()?false:ga4Revision(httpComparisonPriorRevision(rules,sources),httpComparisonLegacyRules(rules),httpComparisonLegacySources(rules,sources));
         if(REVISION_V38.equals(revision))return n09LegacyRules(rules).isEmpty()?false:ga4Revision(n09PriorRevision(rules,sources),n09LegacyRules(rules),n09LegacySources(rules,sources));
@@ -601,6 +607,7 @@ final class StoredImportEvaluator {
         return old.stream().anyMatch(CanonryWitnessEvaluator.SUPPORTED::contains)?REVISION_V6:effectiveLegacyRevision(old,legacy);
     }
     static boolean elmoLeaderRevision(String revision,List<String> rules,List<SourceSnapshot> sources){
+        if(REVISION_V41.equals(revision))return n08LegacyRules(rules).isEmpty()?false:elmoLeaderRevision(n08PriorRevision(rules,sources),n08LegacyRules(rules),n08LegacySources(rules,sources));
         if(REVISION_V40.equals(revision))return n12LegacyRules(rules).isEmpty()?false:elmoLeaderRevision(n12PriorRevision(rules,sources),n12LegacyRules(rules),n12LegacySources(rules,sources));
         if(REVISION_V39.equals(revision))return httpComparisonLegacyRules(rules).isEmpty()?false:elmoLeaderRevision(httpComparisonPriorRevision(rules,sources),httpComparisonLegacyRules(rules),httpComparisonLegacySources(rules,sources));
         if(REVISION_V38.equals(revision))return n09LegacyRules(rules).isEmpty()?false:elmoLeaderRevision(n09PriorRevision(rules,sources),n09LegacyRules(rules),n09LegacySources(rules,sources));
@@ -718,6 +725,8 @@ final class StoredImportEvaluator {
         return out;
     }
     static void validateV11Partition(Plan plan,List<Outcome> outcomes){
+        if(REVISION_V41.equals(plan.evaluatorRevision())){validateN08Partition(plan,outcomes);return;}
+        if(outcomes.stream().anyMatch(o->o.evidence().stream().anyMatch(r->RetainedN08OrganicCandidatesStoredEvaluator.isKind(r.kind()))))throw invalid();
         if(REVISION_V40.equals(plan.evaluatorRevision())){validateN12Partition(plan,outcomes);return;}
         if(outcomes.stream().anyMatch(o->o.evidence().stream().anyMatch(r->RetainedN12EncodedZeroPagePairStoredEvaluator.isKind(r.kind()))))throw invalid();
         if(REVISION_V39.equals(plan.evaluatorRevision())){validateHttpComparisonPartition(plan,outcomes);return;}
@@ -800,6 +809,60 @@ final class StoredImportEvaluator {
 
 
 
+    static boolean currentN08Family(List<String> r){return r!=null&&r.contains(RetainedN08OrganicCandidatesStoredEvaluator.RULE);}
+    static List<String> n08LegacyRules(List<String> r){return r.stream().filter(x->!RetainedN08OrganicCandidatesStoredEvaluator.RULE.equals(x)).toList();}
+    static boolean n08PriorSelectionsAllowed(List<String> r,List<SourceSelection> s){
+        return !currentN08Family(r)&&n12Shape(r,s)&&(currentN12Family(r)?n12SelectionsAllowed(r,s):n12PriorSelectionsAllowed(r,s));
+    }
+    static List<SourceSelection> n08ResidualSelections(List<String> r,List<SourceSelection> s){
+        if(!currentN08Family(r)||!n12Shape(r,s))return null;
+        var old=n08LegacyRules(r);
+        if(old.isEmpty())return s.size()==1&&RetainedN08OrganicCandidatesStoredEvaluator.SOURCE.equals(s.getFirst().source())?List.of():null;
+        if(n08PriorSelectionsAllowed(old,s))return List.copyOf(s);
+        var noF=s.stream().filter(x->!RetainedN08OrganicCandidatesStoredEvaluator.SOURCE.equals(x.source())).toList();
+        return noF.size()!=s.size()&&n08PriorSelectionsAllowed(old,noF)?List.copyOf(noF):null;
+    }
+    static boolean n08SelectionsAllowed(List<String> r,List<SourceSelection> s){return n08ResidualSelections(r,s)!=null;}
+    static List<SourceSnapshot> n08LegacySources(List<String> r,List<SourceSnapshot> s){
+        var t=n08ResidualSelections(r,s.stream().map(x->new SourceSelection(x.source(),x.importId())).toList());if(t==null)throw invalid();
+        return s.stream().filter(x->t.contains(new SourceSelection(x.source(),x.importId()))).toList();
+    }
+    static String n08OldRevision(List<String> r,List<SourceSnapshot> s){return r.isEmpty()?REVISION:currentN12Family(r)?REVISION_V40:n12OldRevision(r,s);}
+    static String n08PriorRevision(List<String> r,List<SourceSnapshot> s){return n08OldRevision(n08LegacyRules(r),n08LegacySources(r,s));}
+    static Set<String> n08PlanSupported(List<String> r,List<SourceSnapshot> s){
+        var old=n08LegacyRules(r);var prior=n08LegacySources(r,s);var a=new HashSet<String>(Set.of(RetainedN08OrganicCandidatesStoredEvaluator.RULE));
+        if(!old.isEmpty())a.addAll(planSupported(n08OldRevision(old,prior),old,prior));return Set.copyOf(a);
+    }
+    static Plan n08PriorView(Plan p){
+        if(!REVISION_V41.equals(p.evaluatorRevision()))return p;
+        var old=n08LegacyRules(p.ruleIds());var prior=n08LegacySources(p.ruleIds(),p.sources());var revision=n08OldRevision(old,prior);
+        var a=old.isEmpty()?Set.<String>of():planSupported(revision,old,prior);
+        return new Plan(p.planId(),p.projectId(),p.configVersionId(),p.catalogVersionId(),p.planHash(),p.createdAt(),p.expiresAt(),old,prior,p.maxAgeDays(),p.importantUrlSha256(),old.stream().filter(a::contains).toList(),old.stream().filter(x->!a.contains(x)).toList(),revision,p.graphPolicies(),p.witnessPolicies(),p.jointPolicies(),p.elmoLeaderPolicy(),p.n09Policy());
+    }
+    private List<Outcome> evaluateN08(Plan p,List<SourceData> receipts){
+        var prior=n08PriorView(p);if(p.sources().size()!=receipts.size()||!currentN08Family(p.ruleIds())||
+            !currentN09Family(prior.ruleIds())&&p.n09Policy()!=null)throw invalid();
+        if(prior.ruleIds().isEmpty()&&(!p.graphPolicies().isEmpty()||!p.witnessPolicies().isEmpty()||p.jointPolicies()!=null||p.elmoLeaderPolicy()!=null))throw invalid();
+        var seen=new HashSet<String>();var oldData=new ArrayList<SourceData>();SourceData serp=null;UUID ws=null;
+        for(var d:receipts){var x=d.source();if(!p.sources().contains(x)||!seen.add(x.source())||!p.configVersionId().equals(x.configVersionId())||d.workspaceId()==null)throw invalid();
+            if(ws==null)ws=d.workspaceId();else if(!ws.equals(d.workspaceId()))throw invalid();
+            if(RetainedN08OrganicCandidatesStoredEvaluator.SOURCE.equals(x.source()))serp=d;
+            if(prior.sources().contains(x))oldData.add(d);else if(!RetainedN08OrganicCandidatesStoredEvaluator.SOURCE.equals(x.source()))throw invalid();}
+        var retained=RetainedN08OrganicCandidatesStoredEvaluator.outcome(p,serp);
+        var original=new HashMap<String,Outcome>();if(!prior.ruleIds().isEmpty())evaluate(prior,List.copyOf(oldData)).forEach(o->original.put(o.ruleId(),o));
+        var result=p.ruleIds().stream().map(id->RetainedN08OrganicCandidatesStoredEvaluator.RULE.equals(id)?retained:Objects.requireNonNull(original.get(id))).toList();
+        validateN08Partition(p,result);return result;
+    }
+    private static void validateN08Partition(Plan p,List<Outcome> outcomes){
+        if(!outcomes.stream().map(Outcome::ruleId).toList().equals(p.ruleIds()))throw invalid();
+        var f=p.sources().stream().filter(x->RetainedN08OrganicCandidatesStoredEvaluator.SOURCE.equals(x.source())).findFirst().orElse(null);
+        var prior=new ArrayList<Outcome>();boolean seen=false;
+        for(var o:outcomes)if(RetainedN08OrganicCandidatesStoredEvaluator.RULE.equals(o.ruleId())){
+            if(seen)throw invalid();RetainedN08OrganicCandidatesStoredEvaluator.validateResult(p,o,f);seen=true;
+        }else{if(o.evidence().stream().anyMatch(r->RetainedN08OrganicCandidatesStoredEvaluator.isKind(r.kind())))throw invalid();prior.add(o);}
+        if(!seen||outcomes.stream().flatMap(o->o.evidence().stream()).distinct().count()>(prior.isEmpty()?0:5645)+(f!=null?6:0))throw invalid();
+        if(!prior.isEmpty())validateV11Partition(n08PriorView(p),List.copyOf(prior));
+    }
     static boolean currentN12Family(List<String> r){return r!=null&&r.contains(RetainedN12EncodedZeroPagePairStoredEvaluator.RULE);}
     static List<String> n12LegacyRules(List<String> r){return r.stream().filter(x->!RetainedN12EncodedZeroPagePairStoredEvaluator.RULE.equals(x)).toList();}
     private static boolean n12Shape(List<String> r,List<SourceSelection> s){
@@ -3325,11 +3388,12 @@ final class StoredImportEvaluator {
         var verified=serp;var result=plan.ruleIds().stream().map(id->serpRule(plan.evaluatorRevision(),id)?serpOutcome(plan.evaluatorRevision(),id,verified):Objects.requireNonNull(original.get(id))).toList();
         validateV11Partition(plan,result);return result;
     }
-    static boolean extendedRevision(String revision){return REVISION_V40.equals(revision)||REVISION_V39.equals(revision)||REVISION_V38.equals(revision)||REVISION_V37.equals(revision)||REVISION_V36.equals(revision)||((((((corpusRevision(revision)||REVISION_V29.equals(revision))||REVISION_V28.equals(revision))||REVISION_V27.equals(revision))||REVISION_V26.equals(revision))||REVISION_V25.equals(revision))||REVISION_V24.equals(revision))||REVISION_V23.equals(revision)||REVISION_V22.equals(revision)||REVISION_V21.equals(revision)||REVISION_V20.equals(revision)||REVISION_V19.equals(revision)||REVISION_V18.equals(revision)||REVISION_V17.equals(revision)||REVISION_V16.equals(revision)||serpRevision(revision)||REVISION_V13.equals(revision)||browserRevision(revision);}
+    static boolean extendedRevision(String revision){return REVISION_V41.equals(revision)||REVISION_V40.equals(revision)||REVISION_V39.equals(revision)||REVISION_V38.equals(revision)||REVISION_V37.equals(revision)||REVISION_V36.equals(revision)||((((((corpusRevision(revision)||REVISION_V29.equals(revision))||REVISION_V28.equals(revision))||REVISION_V27.equals(revision))||REVISION_V26.equals(revision))||REVISION_V25.equals(revision))||REVISION_V24.equals(revision))||REVISION_V23.equals(revision)||REVISION_V22.equals(revision)||REVISION_V21.equals(revision)||REVISION_V20.equals(revision)||REVISION_V19.equals(revision)||REVISION_V18.equals(revision)||REVISION_V17.equals(revision)||REVISION_V16.equals(revision)||serpRevision(revision)||REVISION_V13.equals(revision)||browserRevision(revision);}
     static boolean canonryRule(String revision,String rule){return (((((((corpusRevision(revision)||REVISION_V29.equals(revision))||REVISION_V28.equals(revision))||REVISION_V27.equals(revision))||REVISION_V26.equals(revision))||REVISION_V25.equals(revision))||REVISION_V24.equals(revision))||REVISION_V23.equals(revision)||REVISION_V22.equals(revision)||REVISION_V21.equals(revision)||REVISION_V20.equals(revision)||REVISION_V19.equals(revision)||REVISION_V18.equals(revision)||REVISION_V13.equals(revision)||REVISION_V17.equals(revision)||REVISION_V16.equals(revision)||serpRevision(revision))&&CanonryPageFindingStoredEvaluator.SUPPORTED.contains(rule);}
     static boolean currentCanonryFamily(List<String> rules){return rules!=null&&rules.stream().anyMatch(x->x!=null&&CanonryPageFindingStoredEvaluator.SUPPORTED.contains(x));}
     static List<String> canonryLegacyRules(List<String> rules){return rules.stream().filter(x->!CanonryPageFindingStoredEvaluator.SUPPORTED.contains(x)).toList();}
     static String effectiveBrowserRevision(String revision,List<String> rules){
+        if(REVISION_V41.equals(revision))return currentBrowserRevision(n08LegacyRules(rules));
         if(REVISION_V40.equals(revision))return currentBrowserRevision(n12LegacyRules(rules));
         if(REVISION_V39.equals(revision))return currentBrowserRevision(httpComparisonLegacyRules(rules));
         if(REVISION_V38.equals(revision))return currentBrowserRevision(n09LegacyRules(rules));

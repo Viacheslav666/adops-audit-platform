@@ -3161,4 +3161,362 @@ class StoredImportSerpCorpusOverlapWorkflowPostgresTest {
         }
     }
 
+    private FeatureOriginal n08Original(MockMvc mvc,UUID workspace,String variant,String id,Instant observation)throws Exception{
+        byte[] raw=N08NativeFixture.nativeMask(variant,id,observation);
+        try{
+            var mask=json.readTree(raw);assertEquals(observation.toString(),mask.path("observedAt").asText());assertEquals(textSha("synthetic-v075-query-"+id),mask.path("querySha256").asText());
+            var pr=success(writeStored(mvc,path(p,"serp-advanced-import-previews"),workspace,OWNER,json.readTree(upload(raw,cfg)),null,true),201);
+            var confirm=json.createObjectNode().put("previewId",pr.path("previewId").asText()).put("previewHash",pr.path("previewHash").asText()).put("confirmImport",true);
+            var im=success(writeStored(mvc,path(p,"serp-advanced-imports"),workspace,OWNER,confirm,key(),true),201);
+            assertEquals(pr.path("receipt"),im.path("receipt"));assertEquals(mask.path("nativeFileSha256"),im.path("receipt").path("nativeFileSha256"));
+            assertEquals(mask.path("nativeFileBytes"),im.path("receipt").path("nativeFileBytes"));assertEquals(mask.path("items"),im.path("receipt").path("items"));
+            return new FeatureOriginal(new Selection(uuid(im,"importId"),im.path("receipt").path("normalizedSha256").asText()),mask,im.path("receipt"));
+        }finally{Arrays.fill(raw,(byte)0);}
+    }
+    private FeatureOriginal n08Original(MockMvc mvc,String variant,String id,Instant observation)throws Exception{return n08Original(mvc,ws,variant,id,observation);}
+    private ObjectNode n08Request(UUID config,List<String> rules,List<String> important,Choice... choices){
+        var body=request(config,rules,choices);body.putArray("importantUrlSha256").addAll((com.fasterxml.jackson.databind.node.ArrayNode)json.valueToTree(important));return body;
+    }
+    private MeasuredFeatureRun measuredN08(MockMvc mvc,JsonNode body)throws Exception{
+        long start=System.nanoTime();JsonNode plan=plan(mvc,p,body);long createMs=elapsed(start);
+        start=System.nanoTime();JsonNode planRead=storedRead(mvc,planPath(p,plan));long getPlanMs=elapsed(start);
+        start=System.nanoTime();JsonNode run=run(mvc,p,plan,key());long launchMs=elapsed(start);
+        String detail=runPath(p,run);
+        start=System.nanoTime();JsonNode runRead=storedRead(mvc,detail);long getRunMs=elapsed(start);
+        start=System.nanoTime();JsonNode rules=storedRead(mvc,detail+"/rules");long rulesMs=elapsed(start);
+        start=System.nanoTime();JsonNode evidence=storedRead(mvc,detail+"/evidence");long evidenceMs=elapsed(start);
+        assertEquals(plan,planRead);assertEquals(run,runRead);assertEquals(N08NativeFixture.REV,run.path("evaluatorRevision").asText());
+        assertTrue(java.util.stream.LongStream.of(createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs).max().orElseThrow()<=15000,
+            "Every actual V084 secured operation including launch COMMIT must pass existing 15s budget: "+List.of(createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs));
+        return new MeasuredFeatureRun(plan,run,rules,evidence,createMs,getPlanMs,launchMs,getRunMs,rulesMs,evidenceMs);
+    }
+    private JsonNode assertN08Evidence(MeasuredFeatureRun t,FeatureOriginal source,N08NativeFixture.Oracle expected)throws Exception{
+        var rule=rule(t.rules(),N08NativeFixture.RULE);
+        fields(rule,"ruleId","status","verdict","complete","reasonCodes","missingSources","evidenceIds","matchedEvidenceCount","omittedEvidenceCount");
+        boolean positive=expected.matched()>0;
+        assertEquals("COMPLETED",rule.path("status").asText());assertEquals(positive?"PARTIAL":"NO_DATA",rule.path("verdict").asText());assertFalse(rule.path("complete").asBoolean());
+        assertEquals(List.of(expected.reason()),strings(rule.path("reasonCodes")));assertEquals(N08NativeFixture.missing(expected.reason()),strings(rule.path("missingSources")));
+        assertEquals(expected.matched(),rule.path("matchedEvidenceCount").asInt());assertEquals(expected.matched()-expected.ordinals().size(),rule.path("omittedEvidenceCount").asInt());
+        assertEquals(expected.ordinals().size(),rule.path("evidenceIds").size());assertEquals(rule.path("evidenceIds").size(),new HashSet<>(strings(rule.path("evidenceIds"))).size());
+        var actual=f09Evidence(t,rule);
+        assertEquals(expected.ordinals(),actual.stream().map(x->x.path("ordinal").asInt()).toList());
+        if(source!=null){
+            var ss=oneSource(t.plan(),FEATURE_SOURCE);var at=Instant.parse(t.plan().path("createdAt").asText());
+            boolean stale=Instant.parse(source.receipt().path("observedAt").asText()).isBefore(at.minusSeconds(Math.min(30,t.plan().path("maxAgeDays").asInt())*86400L));
+            assertEquals(expected,N08NativeFixture.oracle(source.receipt(),strings(t.plan().path("importantUrlSha256")),stale));
+            assertEquals(source.selection().importId().toString(),ss.path("importId").asText());assertEquals(source.selection().normalizedSha256(),ss.path("normalizedSha256").asText());
+            assertEquals(stale?"STALE":"FRESH",ss.path("freshness").asText());
+            var bound=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6as_bound_serp(p)::text FROM s6_stored_plan p WHERE id=?",String.class,uuid(t.plan(),"planId"))));
+            fields(bound,"source","receipt","proof");assertEquals(source.receipt(),bound.path("receipt"));
+            assertEquals(source.selection().importId().toString(),bound.path("source").path("importId").asText());
+            for(int i=0;i<actual.size();i++){
+                var ev=actual.get(i);fields(ev,"evidenceId","source","importId","normalizedSha256","kind","ordinal","sourceTrust","serpN08OrganicRow");
+                assertEquals(N08NativeFixture.KIND,ev.path("kind").asText());assertEquals(FEATURE_SOURCE,ev.path("source").asText());
+                assertEquals("OWNER_UPLOADED_UNVERIFIED",ev.path("sourceTrust").asText());assertEquals(ss.path("importId"),ev.path("importId"));assertEquals(ss.path("normalizedSha256"),ev.path("normalizedSha256"));
+                int ordinal=expected.ordinals().get(i);var typed=ev.path("serpN08OrganicRow");
+                fields(typed,"itemOrdinal","role","rankGroup","rankAbsolute","page","position","observedAt","locationCode","languageCode","device","os");
+                assertEquals(i==0?N08NativeFixture.OWN_ROLE:N08NativeFixture.PEER_ROLE,typed.path("role").asText());
+                var orig=java.util.stream.StreamSupport.stream(source.receipt().path("items").spliterator(),false).filter(x->x.path("itemOrdinal").asInt()==ordinal).findFirst().orElseThrow();
+                for(String k:List.of("itemOrdinal","rankGroup","rankAbsolute","page","position"))assertEquals(orig.path(k),typed.path(k));
+                for(String k:List.of("observedAt","locationCode","languageCode","device","os"))assertEquals(source.receipt().path(k),typed.path(k));
+                assertFalse(typed.toString().contains(orig.path("url").path("urlSha256").asText()));assertFalse(typed.toString().contains(orig.path("url").path("hostSha256").asText()));assertFalse(typed.toString().contains("https://"));
+            }
+        }else assertEquals(N08NativeFixture.ABSENT,expected.reason());
+        assertEquals(expected.ordinals().size(),scoped(ws,()->db.queryForObject("SELECT count(*)::int FROM s6_stored_evidence WHERE workspace_id=? AND project_id=? AND run_id=? AND kind=?",Integer.class,ws,p,uuid(t.run(),"runId"),N08NativeFixture.KIND)));
+        assertTrue(scoped(ws,()->db.queryForObject("SELECT s6m_run_proof(?,?,?)",Boolean.class,ws,p,uuid(t.run(),"runId"))));return rule;
+    }
+    private N08NativeFixture.Oracle n08No(String reason){return new N08NativeFixture.Oracle(reason,0,List.of());}
+    private JsonNode withoutEvidenceId(JsonNode ev){var n=(ObjectNode)ev.deepCopy();n.remove("evidenceId");return n;}
+    @Test void v084NativeSparseDedupFiniteReasonsAndPriorExactSelection()throws Exception{
+        try(var c=context()){
+            var mvc=mvc(c);Instant obs=previousPacificNoon();var own=textSha(N08NativeFixture.OWN);var target=List.of(own);
+            var sparse=n08Original(mvc,"sparse","v084-sparse",obs);var expected=new N08NativeFixture.Oracle(N08NativeFixture.POS,8,List.of(4,8,6,9,10,11));
+            var body=n08Request(cfg,List.of(N08NativeFixture.RULE),target,featureChoice(sparse));
+            var t=measuredN08(mvc,body);assertN08Evidence(t,sparse,expected);assertEquals(6,t.evidence().path("total").asInt());assertEquals(target,strings(t.plan().path("importantUrlSha256")));
+            assertEquals(t.plan().path("planHash").asText(),independentN09Digest(uuid(t.plan(),"planId"),null,false,false));
+            var prior=measuredFeature(mvc,p,request(cfg,List.of("N-04"),featureChoice(sparse)));
+            var both=measuredN08(mvc,n08Request(cfg,List.of("N-04",N08NativeFixture.RULE),target,featureChoice(sparse)));
+            assertN08Evidence(both,sparse,expected);
+            var oldResult=rule(prior.rules(),"N-04");var newResult=rule(both.rules(),"N-04");
+            assertEquals(f09Evidence(prior,oldResult).stream().map(this::withoutEvidenceId).toList(),f09Evidence(both,newResult).stream().map(this::withoutEvidenceId).toList());
+            var a=(ObjectNode)oldResult.deepCopy();var b=(ObjectNode)newResult.deepCopy();a.remove("evidenceIds");b.remove("evidenceIds");assertEquals(a,b);
+            var q=new Choice("GSC_QUERY_CSV",uuid(queryDense(mvc,p,cfg),"importId"));
+            var absent=measuredN08(mvc,n08Request(cfg,List.of("N-01",N08NativeFixture.RULE),target,q));assertN08Evidence(absent,null,n08No(N08NativeFixture.ABSENT));assertEquals(100,absent.evidence().path("total").asInt());
+            var projected=measuredN08(mvc,n08Request(cfg,List.of("N-01",N08NativeFixture.RULE),target,q,featureChoice(sparse)));assertN08Evidence(projected,sparse,expected);assertEquals(106,projected.evidence().path("total").asInt());
+            var before=rule(absent.rules(),"N-01");var after=rule(projected.rules(),"N-01");
+            assertEquals(f09Evidence(absent,before).stream().map(this::withoutEvidenceId).toList(),f09Evidence(projected,after).stream().map(this::withoutEvidenceId).toList());
+            assertEquals(List.of("GSC_QUERY_CSV"),json.readTree(scoped(ws,()->db.queryForObject("SELECT s6as_residual_sources(evaluator_revision,rule_ids,sources)::text FROM s6_stored_plan WHERE id=?",String.class,uuid(projected.plan(),"planId")))).findValuesAsText("source"));
+            var twoTargets=List.of(own,textSha(N08NativeFixture.OTHER));var wrongTarget=List.of(textSha("https://peer-b.example.com/fixture-item"));
+            for(var item:List.of(Map.entry(List.<String>of(),N08NativeFixture.UNDECLARED),Map.entry(twoTargets,N08NativeFixture.MULTIPLE),Map.entry(wrongTarget,N08NativeFixture.NO_OWN))){
+                var no=measuredN08(mvc,n08Request(cfg,List.of(N08NativeFixture.RULE),item.getKey(),featureChoice(sparse)));assertN08Evidence(no,sparse,n08No(item.getValue()));assertEquals(0,no.evidence().path("total").asInt());
+            }
+            for(String variant:List.of("three","four","two","noeligible","corrected","conflicting","stale")){
+                var f=n08Original(mvc,variant.equals("stale")?"sparse":variant,"v084-"+variant,variant.equals("stale")?obs.minusSeconds(31*86400L):obs);
+                var outcome=switch(variant){
+                    case "three"->new N08NativeFixture.Oracle(N08NativeFixture.POS,4,List.of(4,8,6,9));
+                    case "four"->new N08NativeFixture.Oracle(N08NativeFixture.POS,5,List.of(4,8,6,9,10));
+                    case "two"->n08No(N08NativeFixture.INSUFFICIENT);
+                    case "noeligible"->n08No(N08NativeFixture.EMPTY);
+                    case "corrected"->n08No(N08NativeFixture.CORRECTED);
+                    case "stale"->n08No(N08NativeFixture.STALE);
+                    default->n08No(N08NativeFixture.AMBIGUOUS);
+                };
+                var result=measuredN08(mvc,n08Request(cfg,List.of(N08NativeFixture.RULE),variant.equals("corrected")||variant.equals("conflicting")?List.of():target,featureChoice(f)));
+                assertN08Evidence(result,f,outcome);assertEquals(outcome.ordinals().size(),result.evidence().path("total").asInt());
+            }
+            for(var bad:List.of(n08Request(cfg,List.of(N08NativeFixture.RULE),target,q),n08Request(cfg,List.of(N08NativeFixture.RULE),target,q,featureChoice(sparse)),n08Request(cfg,List.of(N08NativeFixture.RULE,"N-12"),target,featureChoice(sparse)))){
+                error(writeStored(mvc,path(p,"stored-import-plans"),ws,OWNER,bad,null,true),400,null);
+            }
+            for(String policy:List.of("graphPolicies","jointPolicies","elmoLeaderPolicy","n09Policy")){
+                var bad=body.deepCopy();bad.putNull(policy);error(writeStored(mvc,path(p,"stored-import-plans"),ws,OWNER,bad,null,true),400,null);
+            }
+
+            // Preserve the actual old important-URL consumers with a second hash that
+            // identifies a retained OpenSEO 404, but does not match an own SERP row.
+            var open=f09Open(p,cfg,false,false,databaseObservation());
+            var commitments=java.util.stream.Stream.of(own,textSha("https://example.com/f09/three")).sorted().toList();
+            var oldNames=List.of("M-06","M-X2");
+            var oldPlan=plan(mvc,p,n08Request(cfg,oldNames,commitments,openChoice(open)));
+            var oldRun=run(mvc,p,oldPlan,key());String oldDetail=runPath(p,oldRun);
+            var oldTimed=new MeasuredFeatureRun(oldPlan,oldRun,storedRead(mvc,oldDetail+"/rules"),storedRead(mvc,oldDetail+"/evidence"),0,0,0,0,0,0);
+            var mixed=measuredN08(mvc,n08Request(cfg,List.of("M-06","M-X2",N08NativeFixture.RULE),commitments,openChoice(open),featureChoice(sparse)));
+            assertN08Evidence(mixed,sparse,expected);assertEquals(commitments,strings(mixed.plan().path("importantUrlSha256")));assertEquals(oldPlan.path("importantUrlSha256"),mixed.plan().path("importantUrlSha256"));
+            assertEquals("FAIL",rule(oldTimed.rules(),"M-06").path("verdict").asText());
+            assertTrue(strings(rule(oldTimed.rules(),"M-06").path("reasonCodes")).contains("IMPORTANT_URL_HTTP_ERROR"));
+            for(String name:oldNames){
+                var oldRule=rule(oldTimed.rules(),name);var newRule=rule(mixed.rules(),name);
+                assertEquals(f09Evidence(oldTimed,oldRule).stream().map(this::withoutEvidenceId).toList(),f09Evidence(mixed,newRule).stream().map(this::withoutEvidenceId).toList());
+                var oldCopy=(ObjectNode)oldRule.deepCopy();var newCopy=(ObjectNode)newRule.deepCopy();oldCopy.remove("evidenceIds");newCopy.remove("evidenceIds");assertEquals(oldCopy,newCopy);
+            }
+            assertEquals(8,count(ws,"s3o_serp_advanced_import"));
+        }
+    }
+    @Test void denseV084WithExactV083SharedCorpus673PhysicalRefsSixSecuredOperations()throws Exception{
+        try(var c=context()){
+            MockMvc mvc=mvc(c);Instant obs=previousPacificNoon();List<Selection> selected=new ArrayList<>();
+            var feature=n09Original(mvc,"dense","v080-shared-feature",obs);selected.add(feature.selection());
+            for(int i=0;i<9;i++)selected.add(hostOriginal(mvc,p,cfg,"joint","v080-dense-"+i,9,obs));
+            long bytes=selectedFeatureBytes(p,cfg,selected);
+            assertTrue(bytes>=(SerpCorpusReceipt.MAX_SOURCE_BYTES*95L+99)/100&&bytes<=SerpCorpusReceipt.MAX_SOURCE_BYTES);assertEquals(2039951,bytes);
+            var saved=corpus(mvc,p,cfg,selected);assertEquals(10,saved.path("receipt").path("eligibleDepth10Count").asInt());
+            var page=n12Page(mvc,F09NativeFixture.denseCsv(false));var open=f09Open(p,cfg,true,true,databaseObservation());
+            var query=queryDense(mvc,p,cfg);Choice q=new Choice("GSC_QUERY_CSV",uuid(query,"importId"));
+            var completed=databaseObservation().minusSeconds(1).truncatedTo(ChronoUnit.MICROS);
+            var crawl=CrawlSeoCompletionNativeFixture.create(db,tm,json,ws,p,cfg,OWNER,completed.minusSeconds(120).minusNanos(7_000),completed,777,500,500);
+            var lh=LighthouseReportInventoryNativeFixture.create(db,tm,json,ws,p,cfg,OWNER,completed,ru.adops.app.connector.lighthouse.LighthouseNativeReportParser.DeclaredOrigin.PSI_NATIVE_LHR_EXPORT,LighthouseReportInventoryNativeFixture.measuredAll(),500);
+            var queries=denseQueries("v080-shared-feature");var j=jointOriginal(mvc,pacific(obs),jointCsv(pacific(obs),queries));
+            assertEquals(1000,j.receipt().path("rows").size());for(int i=0;i<1000;i++)assertEquals(textSha(queries.get(i)),j.receipt().path("rows").get(i).path("querySha256").asText());
+            assertEquals(50,feature.receipt().path("counts").path("paaQuestions").asInt());assertEquals(100,feature.raw().path("items").size());assertEquals(90920,j.csvBytes());assertEquals(342019,j.receiptBytes());
+            var har=hOriginal(mvc,cfg,"dense",databaseObservation(),"all");
+            assertEquals(101,har.mask().file().path("nativeEntriesCount").asInt());assertEquals(210756,har.mask().file().path("nativeFileBytes").asInt());assertEquals(4020,har.mask().file().path("manifestFileBytes").asInt());assertEquals(46408,har.mask().bytes().length);assertEquals(50,har.mask().count("retainedPairCount"));
+            var body=n08Request(cfg,List.of(F09,"S-06","N-01","N-03","N-04","N-14","N-15","S-17","S-07",N09,"M-24","M-X3",N12NativeFixture.RULE,N08NativeFixture.RULE),List.of(textSha("https://example.com/fixture-shared-1")),aiChoice(page),openChoice(open),q,choice(saved),featureChoice(feature),new Choice("CRAWLSEO",crawl.id()),new Choice("LIGHTHOUSE_REPORT",lh.id()),jointChoice(j),har.choice());body.set("n09Policy",n09Policy(1));
+            var t=measuredN08(mvc,body);
+            assertEquals(9,t.plan().path("sources").size());assertEquals(13,t.run().path("verdictCounts").path("PARTIAL").asInt());assertEquals(1,t.run().path("verdictCounts").path("NO_DATA").asInt());
+            assertF09Evidence(p,t,page,open,500);assertAiRule(t.rules(),"GSC_AI_PAGE_SCOPE_INCOMPATIBLE",0);
+            var n=rule(t.rules(),"N-01");assertEquals("PARTIAL",n.path("verdict").asText());assertEquals(100,n.path("matchedEvidenceCount").asInt());assertEquals(100,n.path("evidenceIds").size());
+            var source=assertCorpusSnapshot(t.plan(),saved,10,10,10,N08NativeFixture.REV,"N-14");
+            var h=assertHostRule(t.rules(),HOST_POS,71);var pair=assertRule(t.rules(),POS,45);var ranks=assertRankRule(t.rules(),RANK_POS,10);
+            assertHosts(t.evidence(),h,source,saved);assertPairs(t.evidence(),pair,source,saved,true);assertMemberRanks(t.evidence(),ranks,source,saved);
+            assertPhysicalKind(p,t.run(),h,71,HOST_KIND,"N-14");assertPhysical(p,t.run(),pair,45);assertPhysicalKind(p,t.run(),ranks,10,RANK_KIND,"N-15");
+            var f=assertFeatureRule(t.rules(),FEATURE_POS,90);assertFeatureEvidence(p,t.run(),t.evidence(),f,oneSource(t.plan(),FEATURE_SOURCE),feature,90,45,45);
+            var s17=assertS17Rule(t,"RETAINED_CRAWLSEO_COMPLETION",crawl);
+            var s07=assertS07Rule(t,LighthouseReportInventoryNativeFixture.POS,lh);
+            var union=new HashSet<String>();for(var row:List.of(h,pair,ranks,f,n,rule(t.rules(),F09),s17,s07))for(String id:strings(row.path("evidenceIds")))assertTrue(union.add(id));
+            assertEquals(418,union.size());var n09=assertN09Evidence(t,j,feature,50,1);for(String id:strings(n09.path("evidenceIds")))assertTrue(union.add(id));assertEquals(517,union.size());
+            assertHSnapshot(t,har,"FRESH");for(String name:List.of("M-24","M-X3"))for(String id:strings(assertHRule(t,name,har,"FRESH").path("evidenceIds")))assertTrue(union.add(id));assertEquals(567,union.size());for(String id:strings(assertN12Evidence(t,page,open,166).path("evidenceIds")))assertTrue(union.add(id));assertEquals(667,union.size());
+            var added=assertN08Evidence(t,feature,new N08NativeFixture.Oracle(N08NativeFixture.POS,8,List.of(1,4,5,6,7,8)));for(String id:strings(added.path("evidenceIds")))assertTrue(union.add(id));assertEquals(673,union.size());assertEquals(union,new HashSet<>(java.util.stream.StreamSupport.stream(t.evidence().path("items").spliterator(),false).map(x->x.path("evidenceId").asText()).toList()));
+            assertEquals(10,count(ws,"s3o_serp_advanced_import"));assertEquals(1,count(ws,"s3x_serp_corpus_import"));assertEquals(1,count(ws,"s3_gsc_page_import"));assertEquals(1,count(ws,"s3_openseo_import"));
+            assertEquals(500,crawl.result().issues().size());assertEquals(1,crawl.dials());assertEquals(68982,crawl.rawBytes());assertEquals(152229,lh.rawBytes());
+            assertEquals(1,count(ws,"s3_crawlseo_import"));
+            UUID pid=uuid(t.plan(),"planId");
+            var oldView=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6as_residual_sources(evaluator_revision,rule_ids,sources)::text FROM s6_stored_plan WHERE id=?",String.class,pid)));
+            var oldRules=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6as_residual_rules(evaluator_revision,rule_ids)::text FROM s6_stored_plan WHERE id=?",String.class,pid)));
+            assertEquals(13,oldRules.size());assertFalse(oldRules.toString().contains("N-08"));assertEquals(9,oldView.size());
+            assertEquals(json.readTree(scoped(ws,()->db.queryForObject("SELECT sources::text FROM s6_stored_plan WHERE id=?",String.class,pid))),oldView);
+            assertEquals("stored-import-evaluator-v40",scoped(ws,()->db.queryForObject("SELECT s6as_prior_revision(p) FROM s6_stored_plan p WHERE id=?",String.class,pid)));
+            var v40=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6ar_residual_sources('stored-import-evaluator-v40',?::jsonb,?::jsonb)::text",String.class,oldRules.toString(),oldView.toString())));
+            assertEquals(oldView,v40);
+            assertEquals(json.readTree(scoped(ws,()->db.queryForObject("SELECT sources::text FROM s6_stored_plan WHERE id=?",String.class,pid))),v40);assertEquals(9,v40.size());
+            assertEquals("stored-import-evaluator-v39",scoped(ws,()->db.queryForObject("SELECT s6ar_prior_revision(p) FROM s6_stored_plan p WHERE id=?",String.class,pid)));
+            var priorRules=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6ar_residual_rules('stored-import-evaluator-v40',?::jsonb)::text",String.class,oldRules.toString())));
+            var outer=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6aq_residual_sources('stored-import-evaluator-v39',?::jsonb,?::jsonb)::text",String.class,priorRules.toString(),v40.toString())));
+            assertEquals(8,outer.size());assertFalse(outer.toString().contains(har.id().toString()));assertTrue(outer.toString().contains(j.id().toString()));assertTrue(outer.toString().contains(feature.selection().importId().toString()));
+            var rules38=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6aq_residual_rules('stored-import-evaluator-v39',?::jsonb)::text",String.class,priorRules.toString())));
+            var prior=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6ao_residual_sources('stored-import-evaluator-v38',?::jsonb,?::jsonb)::text",String.class,rules38.toString(),outer.toString())));
+            assertEquals(7,prior.size());assertFalse(prior.toString().contains(j.id().toString()));assertTrue(prior.toString().contains(feature.selection().importId().toString()));
+            var rules37=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6ao_residual_rules('stored-import-evaluator-v38',?::jsonb)::text",String.class,rules38.toString())));
+            var projected=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6an_residual_sources('stored-import-evaluator-v37',?::jsonb,?::jsonb)::text",String.class,rules37.toString(),prior.toString())));
+            assertEquals(6,projected.size());assertTrue(projected.toString().contains(crawl.id().toString()));assertFalse(projected.toString().contains(lh.id().toString()));
+            var rules36=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6an_residual_rules('stored-import-evaluator-v37',?::jsonb)::text",String.class,rules37.toString())));
+            var inner=json.readTree(scoped(ws,()->db.queryForObject("SELECT s6am_residual_sources('stored-import-evaluator-v36',?::jsonb,?::jsonb)::text",String.class,rules36.toString(),projected.toString())));
+            assertEquals(5,inner.size());assertFalse(inner.toString().contains(crawl.id().toString()));
+            f09Timing("n08-shared-v083",page,open,10,bytes,673,t);n09Timing("n08-mixed",j,feature,t,50,673,bytes);assertEquals(1,count(ws,"s3_gsc_joint_import"));
+            assertEquals(1,count(ws,"s3_lighthouse_report_import"));
+            assertEquals(300,lh.receipt().audits().stream().mapToInt(x->x.retainedItemCount()).sum());
+            long lhReceiptBytes=scoped(ws,()->db.queryForObject("SELECT pg_column_size(receipt)::bigint FROM s3_lighthouse_report_preview WHERE id=?",Long.class,lh.previewId()));
+            System.out.printf(Locale.ROOT,"V084 mixed S07 native fixture physicalRefs=673 lighthouseReported=1500 lighthouseRetained=300 lighthouseRawBytes=%d lighthouseReceiptBytes=%d crawlRows=%d crawlRawBytes=%d crawlDials=%d createPlanMs=%d getPlanMs=%d launchCommitMs=%d getRunMs=%d rulesMs=%d evidenceMs=%d%n",lh.rawBytes(),lhReceiptBytes,crawl.result().issues().size(),crawl.rawBytes(),crawl.dials(),t.createMs(),t.getPlanMs(),t.launchMs(),t.getRunMs(),t.rulesMs(),t.evidenceMs());
+            hTiming(har,t,673,"C673");
+            System.out.printf(Locale.ROOT,"N08 native fixture scenario=C673 candidates=8 matched=8 omitted=2 retained=6 physicalRefs=673 createPlanMs=%d getPlanMs=%d launchCommitMs=%d getRunMs=%d rulesMs=%d evidenceMs=%d%n",t.createMs(),t.getPlanMs(),t.launchMs(),t.getRunMs(),t.rulesMs(),t.evidenceMs());
+            assertEquals(t.plan().path("planHash").asText(),independentN09Digest(uuid(t.plan(),"planId"),n09Policy(1),false,true));
+            assertFeatureRollingQuota(mvc,obs);
+        }
+    }
+
+    @Test void v084StrictExplicitOriginalEvenProjectedAwayAndHistoricalFailures()throws Exception{
+        try(var c=context()){
+            var mvc=mvc(c);Instant obs=databaseObservation();var target=List.of(textSha(N08NativeFixture.OWN));
+            var feature=n08Original(mvc,"sparse","v084-strict",obs);
+            var q=new Choice("GSC_QUERY_CSV",uuid(queryDense(mvc,p,cfg),"importId"));
+            var body=n08Request(cfg,List.of("N-01",N08NativeFixture.RULE),target,q,featureChoice(feature));
+            var run=measuredN08(mvc,body);assertN08Evidence(run,feature,new N08NativeFixture.Oracle(N08NativeFixture.POS,8,List.of(4,8,6,9,10,11)));
+            var priorAbsent=measuredN08(mvc,n08Request(cfg,List.of("N-01",N08NativeFixture.RULE),target,q));assertN08Evidence(priorAbsent,null,n08No(N08NativeFixture.ABSENT));
+            var pending=plan(mvc,p,body);
+            String plans=path(p,"stored-import-plans"),runs=path(p,"stored-import-runs"),detail=runPath(p,run.run());
+            String replay=scoped(ws,()->db.queryForObject("SELECT idem_key FROM s6_stored_run WHERE id=?",String.class,uuid(run.run(),"runId")));
+            error(writeStored(mvc,plans,ws,VIEWER,body,null,true),403,null);
+            error(writeStored(mvc,plans,ws,OWNER,body,null,false),403,null);
+            error(getStored(mvc,detail,ws2,OWNER),404,"STORED_RUN_NOT_FOUND");
+            var foreign=n08Original(mvc,ws2,"three","v084-foreign",obs);
+            for(var bad:List.of(new Choice(FEATURE_SOURCE,UUID.randomUUID()),featureChoice(foreign)))
+                n08Error(writeStored(mvc,plans,ws,OWNER,n08Request(cfg,List.of("N-01",N08NativeFixture.RULE),List.of(),q,bad),null,true),409,"SOURCE_IMPORT_UNAVAILABLE",feature);
+            UUID id=feature.selection().importId();String table="s3o_serp_advanced_import";
+            String original=scoped(ws,()->db.queryForObject("SELECT to_jsonb(i)::text FROM s3o_serp_advanced_import i WHERE id=?",String.class,id));
+            replaceDisposableN09Import(table,id,null);
+            try{
+                n08Error(writeStored(mvc,plans,ws,OWNER,body,null,true),409,"SOURCE_IMPORT_UNAVAILABLE",feature);
+                n08Error(writeStored(mvc,runs,ws,OWNER,launch(pending),key(),true),409,"SOURCE_IMPORT_UNAVAILABLE",feature);
+                for(String path:List.of(planPath(p,run.plan()),detail,detail+"/rules",detail+"/evidence"))n08Error(getStored(mvc,path,ws,VIEWER),500,"INVALID_STORED_SOURCE",feature);
+                n08Error(writeStored(mvc,runs,ws,OWNER,launch(run.plan()),replay,true),500,"INVALID_STORED_SOURCE",feature);
+            }finally{replaceDisposableN09Import(table,id,original);}
+            assertEquals(original,scoped(ws,()->db.queryForObject("SELECT to_jsonb(i)::text FROM s3o_serp_advanced_import i WHERE id=?",String.class,id)));
+            assertEquals(run.evidence(),storedRead(mvc,detail+"/evidence"));
+            for(String mutation:List.of("host","rank","normalized","previewTime","request")){
+                String originalRequest=scoped(ws,()->db.queryForObject("SELECT request_sha256 FROM s3o_serp_advanced_import WHERE id=?",String.class,id));
+                String originalReceipt=scoped(ws,()->db.queryForObject("SELECT pr.receipt::text FROM s3o_serp_advanced_import i JOIN s3o_serp_advanced_preview pr ON (i.workspace_id,i.project_id,i.preview_id)=(pr.workspace_id,pr.project_id,pr.id) WHERE i.id=?",String.class,id));
+                Instant originalPreviewAt=scoped(ws,()->db.queryForObject("SELECT pr.created_at FROM s3o_serp_advanced_import i JOIN s3o_serp_advanced_preview pr ON (i.workspace_id,i.project_id,i.preview_id)=(pr.workspace_id,pr.project_id,pr.id) WHERE i.id=?",java.time.OffsetDateTime.class,id).toInstant());
+                if(mutation.equals("request"))replaceDisposableN09Request(table,id,HASH_FOR_N08_TEST);
+                else if(mutation.equals("previewTime"))replaceDisposableN08PreviewAt(id,originalPreviewAt.plusSeconds(1));
+                else{
+                    var changed=(ObjectNode)json.readTree(originalReceipt);
+                    var row=(ObjectNode)changed.path("items").get(0);
+                    if(mutation.equals("host"))((ObjectNode)row.path("url")).put("hostSha256",HASH_FOR_N08_TEST);
+                    else if(mutation.equals("rank"))row.put("rankGroup",11);
+                    else changed.put("normalizedSha256",HASH_FOR_N08_TEST);
+                    replaceDisposableOriginal(p,id,changed.toString());
+                }
+                try{
+                    int np=count(ws,"s6_stored_plan"),nr=count(ws,"s6_stored_run"),ne=count(ws,"s6_stored_evidence");
+                    var absentCommitment=n08Request(cfg,List.of("N-01",N08NativeFixture.RULE),List.of(),q,featureChoice(feature));
+                    for(var req:List.of(body,absentCommitment))n08Error(writeStored(mvc,plans,ws,OWNER,req,null,true),500,"INVALID_STORED_SOURCE",feature);
+                    n08Error(writeStored(mvc,runs,ws,OWNER,launch(pending),key(),true),500,"INVALID_STORED_SOURCE",feature);
+                    for(String path:List.of(planPath(p,run.plan()),detail,detail+"/rules",detail+"/evidence"))n08Error(getStored(mvc,path,ws,VIEWER),500,"INVALID_STORED_SOURCE",feature);
+                    n08Error(writeStored(mvc,runs,ws,OWNER,launch(run.plan()),replay,true),500,"INVALID_STORED_SOURCE",feature);
+                    assertEquals(np,count(ws,"s6_stored_plan"));assertEquals(nr,count(ws,"s6_stored_run"));assertEquals(ne,count(ws,"s6_stored_evidence"));
+                    assertEquals(priorAbsent.evidence(),storedRead(mvc,runPath(p,priorAbsent.run())+"/evidence"));
+                }finally{
+                    if(mutation.equals("request"))replaceDisposableN09Request(table,id,originalRequest);
+                    else if(mutation.equals("previewTime"))replaceDisposableN08PreviewAt(id,originalPreviewAt);
+                    else replaceDisposableOriginal(p,id,originalReceipt);
+                }
+                assertEquals(run.evidence(),storedRead(mvc,detail+"/evidence"));assertEquals(run.run(),run(mvc,p,run.plan(),replay));
+            }
+            // Direct source projection measures the exact inclusive 30-day and configured cutoff;
+            // both strict and historical paths preserve true database lock/cancel SQLSTATE.
+            for(int age:List.of(1,30,90)){
+                Instant at=obs.plusSeconds(Math.min(30,age)*86400L);
+                assertEquals("FRESH",json.readTree(n09Projection(FEATURE_SOURCE,id,at,age,true)).path("source").path("freshness").asText());
+                assertEquals("STALE",json.readTree(n09Projection(FEATURE_SOURCE,id,at.plusNanos(1000),age,false)).path("source").path("freshness").asText());
+            }
+            Instant at=Instant.parse(run.plan().path("createdAt").asText());
+            try(Connection holding=migrator.getConnection()){
+                holding.setAutoCommit(false);try(Statement st=holding.createStatement()){
+                    st.execute("SET LOCAL ROLE adops_owner");st.execute("LOCK TABLE s3o_serp_advanced_preview IN ACCESS EXCLUSIVE MODE");
+                    try{
+                        for(String timeout:List.of("lock_timeout","statement_timeout"))for(boolean strict:List.of(false,true)){
+                            var blocked=assertThrows(org.springframework.dao.DataAccessException.class,()->scoped(ws,()->{
+                                db.queryForObject("SELECT set_config(?, '50ms', true)",String.class,timeout);
+                                return n09Projection(FEATURE_SOURCE,id,at,30,strict);
+                            }));
+                            assertEquals(timeout.equals("lock_timeout")?"55P03":"57014",sqlState(blocked));
+                            UUID blockedRun=UUID.randomUUID();
+                            var boundary=assertThrows(org.springframework.dao.DataAccessException.class,()->scoped(ws,()->{
+                                db.queryForObject("SELECT set_config(?, '50ms', true)",String.class,timeout);
+                                if(strict){rawN09Run(pending,blockedRun);return true;}
+                                return db.queryForObject("SELECT s6m_plan_proof(p) FROM s6_stored_plan p WHERE id=?",Boolean.class,uuid(run.plan(),"planId"));
+                            }));
+                            assertEquals(timeout.equals("lock_timeout")?"55P03":"57014",sqlState(boundary));
+                        }
+                    }finally{holding.rollback();}
+                }
+            }
+            rotate(p);UUID next=scoped(ws,()->db.queryForObject("SELECT current_config_id FROM s1_project WHERE workspace_id=? AND id=?",UUID.class,ws,p));
+            n08Error(writeStored(mvc,plans,ws,OWNER,n08Request(next,List.of(N08NativeFixture.RULE),target,featureChoice(feature)),null,true),409,"SOURCE_IMPORT_UNAVAILABLE",feature);
+            int np=count(ws,"s6_stored_plan"),nr=count(ws,"s6_stored_run"),ne=count(ws,"s6_stored_evidence");
+            n08Error(writeStored(mvc,runs,ws,OWNER,launch(pending),key(),true),409,"STORED_PLAN_STALE",feature);
+            for(boolean strict:List.of(true,false)){
+                var mismatch=assertThrows(org.springframework.dao.DataAccessException.class,()->scoped(ws,()->db.queryForObject(
+                    "SELECT s6ao_serp_source_data(?,?,?,?,?,?::timestamptz,?,?)::text",String.class,ws,p,next,CATALOG,id,at.toString(),30,strict)));
+                assertEquals(strict?"P0002":"XX000",sqlState(mismatch));
+            }
+            assertEquals(np,count(ws,"s6_stored_plan"));assertEquals(nr,count(ws,"s6_stored_run"));assertEquals(ne,count(ws,"s6_stored_evidence"));
+            assertEquals(run.run(),run(mvc,p,run.plan(),replay));assertEquals(run.evidence(),storedRead(mvc,detail+"/evidence"));
+        }
+    }
+    private void n08Error(MvcResult r,int status,String code,FeatureOriginal original)throws Exception{
+        error(r,status,code);
+        String body=r.getResponse().getContentAsString();
+        for(String forbidden:List.of(original.selection().normalizedSha256(),original.selection().importId().toString(),
+            original.receipt().path("querySha256").asText(),textSha(N08NativeFixture.OWN),N08NativeFixture.OWN,
+            "synthetic-v075-query-","peer-a.example.com","SQLSTATE","s6as_","s3o_serp_advanced_"))
+            assertFalse(body.contains(forbidden),"N08 error must not expose source commitments, raw data or SQL internals");
+    }
+    private static final String HASH_FOR_N08_TEST="0".repeat(64);
+    private void replaceDisposableN08PreviewAt(UUID id,Instant at)throws SQLException{
+        try(Connection conn=migrator.getConnection()){
+            conn.setAutoCommit(false);try(Statement st=conn.createStatement()){
+                st.execute("SET LOCAL ROLE adops_owner");try(PreparedStatement p=conn.prepareStatement("SELECT set_config('adops.workspace_id',?,true)")){p.setString(1,ws.toString());p.execute();}
+                st.execute("ALTER TABLE s3o_serp_advanced_preview DISABLE TRIGGER s3o_serp_advanced_preview_immutable");
+                try(PreparedStatement change=conn.prepareStatement("UPDATE s3o_serp_advanced_preview pr SET created_at=?::timestamptz,expires_at=?::timestamptz+interval '15 minutes' FROM s3o_serp_advanced_import i WHERE (i.workspace_id,i.project_id,i.preview_id)=(pr.workspace_id,pr.project_id,pr.id) AND i.workspace_id=? AND i.project_id=? AND i.id=?")){
+                    change.setString(1,at.toString());change.setString(2,at.toString());change.setObject(3,ws);change.setObject(4,p);change.setObject(5,id);assertEquals(1,change.executeUpdate());
+                }
+                st.execute("ALTER TABLE s3o_serp_advanced_preview ENABLE TRIGGER s3o_serp_advanced_preview_immutable");conn.commit();
+            }catch(RuntimeException|SQLException|Error e){conn.rollback();throw e;}
+        }
+    }
+    @Test void v084RawWriterCannotForgeOriginalOrdinalsAndPartitionIncludingCommit()throws Exception{
+        try(var c=context()){
+            var mvc=mvc(c);var feature=n08Original(mvc,"sparse","v084-raw",previousPacificNoon());
+            var target=List.of(textSha(N08NativeFixture.OWN));var body=n08Request(cfg,List.of(N08NativeFixture.RULE),target,featureChoice(feature));
+            var good=assertN08Evidence(measuredN08(mvc,body),feature,new N08NativeFixture.Oracle(N08NativeFixture.POS,8,List.of(4,8,6,9,10,11)));
+            UUID imported=feature.selection().importId();String digest=feature.selection().normalizedSha256();
+            for(String attack:List.of("WRONG_SOURCE","WRONG_IMPORT","WRONG_HASH","WRONG_KIND","ZERO","TOO_LARGE","LATE_PREFIX","SAME_HOST_OTHER","DUPLICATE","REVERSED","DROP","PASS","FAIL","COMPLETE","BAD_REASON","BAD_MISSING","BAD_COUNT","BAD_OMITTED","FOREIGN_REF","ORPHAN")){
+                var pending=plan(mvc,p,body);UUID id=UUID.randomUUID();var failure=assertThrows(RuntimeException.class,()->scoped(ws,()->{
+                    rawN09Run(pending,id);
+                    UUID own=rawN09Leaf(id,attack.equals("WRONG_SOURCE")?"OPENSEO":FEATURE_SOURCE,attack.equals("WRONG_IMPORT")?UUID.randomUUID():imported,
+                        attack.equals("WRONG_HASH")?HASH_FOR_N08_TEST:digest,attack.equals("WRONG_KIND")?"SERP_ROW":N08NativeFixture.KIND,
+                        switch(attack){case "ZERO"->0;case "TOO_LARGE"->501;case "SAME_HOST_OTHER"->14;default->4;});
+                    var refs=new ArrayList<>(List.of(own));for(int ordinal:List.of(8,6,9,10,attack.equals("LATE_PREFIX")?12:11))
+                        refs.add(rawN09Leaf(id,FEATURE_SOURCE,imported,digest,N08NativeFixture.KIND,ordinal));
+                    if(attack.equals("DUPLICATE"))rawN09Leaf(id,FEATURE_SOURCE,imported,digest,N08NativeFixture.KIND,4);
+                    if(attack.equals("ORPHAN"))return true;
+                    if(attack.equals("REVERSED"))Collections.swap(refs,0,1);
+                    if(attack.equals("DROP"))refs.removeLast();
+                    if(attack.equals("FOREIGN_REF")){refs.clear();refs.addAll(strings(good.path("evidenceIds")).stream().map(UUID::fromString).toList());}
+                    db.update("""
+                        INSERT INTO s6_stored_rule_result(workspace_id,project_id,run_id,rule_id,catalog_version,status,verdict,complete,reason_codes,missing_sources,evidence_ids,matched_evidence_count,omitted_evidence_count)
+                        VALUES(?,?,?,'N-08','2026-12-23-v1','COMPLETED',?,?,?::jsonb,?::jsonb,?::jsonb,?,?)
+                        """,ws,p,id,switch(attack){case "PASS"->"PASS";case "FAIL"->"FAIL";default->"PARTIAL";},attack.equals("COMPLETE"),
+                        attack.equals("BAD_REASON")?"[\"RULE_UNSUPPORTED\"]":good.path("reasonCodes").toString(),attack.equals("BAD_MISSING")?"[]":good.path("missingSources").toString(),json.valueToTree(refs).toString(),attack.equals("BAD_COUNT")?7:8,attack.equals("BAD_OMITTED")?1:2);
+                    return true;
+                }),attack);
+                if(attack.equals("ORPHAN"))assertEquals("XX000",sqlState(failure),attack);
+                else if(attack.equals("DUPLICATE"))assertTrue(Set.of("P0001","23505").contains(sqlState(failure)),attack);
+                else if(Set.of("WRONG_SOURCE","WRONG_KIND","ZERO","TOO_LARGE","COMPLETE","PASS","FAIL").contains(attack))assertTrue(Set.of("P0001","23514").contains(sqlState(failure)),attack);
+                else assertEquals("P0001",sqlState(failure),attack);assertN09Rollback(id);
+            }
+            var legacy=plan(mvc,p,request(cfg,List.of("N-04"),featureChoice(feature)));UUID old=UUID.randomUUID();
+            assertEquals("P0001",sqlState(assertThrows(RuntimeException.class,()->scoped(ws,()->{rawN09Run(legacy,old);rawN09Leaf(old,FEATURE_SOURCE,imported,digest,N08NativeFixture.KIND,4);return true;}))));assertN09Rollback(old);
+        }
+    }
+
 }

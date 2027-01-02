@@ -459,7 +459,7 @@ with sync_playwright() as pw:
         for endpoint in (page_commit+"/"+first["importId"],open_path+"/"+first_open["importId"],plan_path+"/"+frozen["planId"],run_path+"/"+rid,run_path+"/"+rid+"/rules",run_path+"/"+rid+"/evidence"):
             foreign=page.request.get(base+endpoint,headers=wrong,max_redirects=0,timeout=20000);assert foreign.status in (403,404)
         cap=read("/api/v1/catalog/versions/current/evaluation-paths/v2")
-        assert cap["supportedEvaluationPathCount"]==114 and cap["storedImport"]["revision"]==revision and "N-12" in cap["storedImport"]["ruleIds"]
+        assert cap["supportedEvaluationPathCount"]==115 and cap["storedImport"]["revision"]=="stored-import-evaluator-v41" and "N-12" in cap["storedImport"]["ruleIds"]
         assert read("/api/v1/catalog/versions/current/evaluation-paths")["supportedEvaluationPathCount"]==62
         assert not blocked and not leaks and len(ui_posts)==4 and len(page_details)==detail_count
         print("Browser S6ar actual V018 native and V015 normal guarded lifecycle, explicit N12/N12+F09 UI, sparse reciprocal pairs 1↔4,4↔1,5↔9, dense 55/50, finite outcomes/strict 400/409/500 restored, V39/H/no-H and prior N01 equality, F5/replay/masked dashboard+export/mock viewer PASS; no provider/target navigation.")

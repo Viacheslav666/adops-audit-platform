@@ -106,7 +106,7 @@ final class StagingV080Fixture {
         owner.update("UPDATE flyway_schema_history SET version='999' WHERE version='080'");try{assertThrows(IllegalStateException.class,guard::verify);}finally{owner.update("UPDATE flyway_schema_history SET version='080' WHERE version='999'");}guard.verify();
         ddl(NEW,"[\"N-09\"]",null,null);ddl(NEW,"[\"N-09\"]",POLICY,null);ddl(OLD,"[\"S-07\",\"N-09\"]",null,null);
         ddl(NEW,"[\"S-07\"]",null,"s6ao_v38_required_rule");ddl(OLD,"[\"N-09\"]",null,"s6an_v37_required_rule");ddl(OLD,"[\"S-07\"]",POLICY,"s6ao_n09_policy_revision");
-        ddl("stored-import-evaluator-v41","[\"N-09\"]",null,"s6_stored_plan_evaluator_revision_check");
+        ddl("stored-import-evaluator-v42","[\"N-09\"]",null,"s6_stored_plan_evaluator_revision_check");
         for(String invalid:List.of("null","[]","{}",POLICY.replace("true","false"),POLICY.replace(":1,",":1001,"),POLICY.replace(":1,",":1.5,"),POLICY.replace(":1,",":\"1\","),POLICY.replace("USA","usa"),POLICY.replace("USA","ZZZ"),POLICY.replace("DESKTOP","TABLET"),POLICY.replace("2840","0"),POLICY.replace("true}","true,\"extra\":true}")))ddl(NEW,"[\"N-09\"]",invalid,"s6ao_n09_policy_shape");
     }
     private static boolean priorAllowed(List<String> r,List<StoredImportRepository.SourceSelection> selected){

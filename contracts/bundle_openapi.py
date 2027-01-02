@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bundle this contract's local V40 companions without network access.
+"""Bundle this contract's local V40/V41 companions without network access.
 
 Requires Python 3 and PyYAML. Leaves all canonical internal JSON references
 intact; it does not dereference recursive/aliased legacy schema graphs.
@@ -27,6 +27,18 @@ def bundle(directory: Path):
             "openapi-v40-n12.yaml", "openapi-v40-retain-all.yaml",
             "openapi-v40-without-openseo.yaml", "openapi-v40-without-gsc-page.yaml",
             "openapi-v40-without-both.yaml",
+            "openapi-v41-retain-serp-older.yaml",
+            "openapi-v41-drop-serp-older.yaml",
+            "openapi-v41-retain-serp-n12-retain-all.yaml",
+            "openapi-v41-drop-serp-n12-retain-all.yaml",
+            "openapi-v41-retain-serp-n12-without-openseo.yaml",
+            "openapi-v41-drop-serp-n12-without-openseo.yaml",
+            "openapi-v41-retain-serp-n12-without-gsc-page.yaml",
+            "openapi-v41-drop-serp-n12-without-gsc-page.yaml",
+            "openapi-v41-retain-serp-n12-without-both.yaml",
+            "openapi-v41-drop-serp-n12-without-both.yaml",
+            "openapi-v41-admission.yaml",
+            "openapi-v41-n08.yaml",
         } or not fragment.startswith("/$defs/"):
             raise ValueError(f"Unexpected external contract reference: {reference}")
         if filename not in documents:
@@ -56,13 +68,20 @@ def bundle(directory: Path):
         memo[key] = result
         return result
 
-    # V40 components are named aliases in the canonical document.
+    # V40/V41 components are named aliases in the canonical document.
+    # The canonical root retains old YAML anchor declarations inside harmless
+    # annotations; parsed alias targets survive removing these annotations.
+    for name in ('StoredImportPlanCreate', 'StoredImportPlan', 'StoredImportRun',
+                 'StoredImportRule', 'StoredImportEvidence', 'StoredImportEvidenceList',
+                 'EvaluationPathsV2'):
+        schemas[name].pop('x-v41-preserved-v40-structure', None)
     for name, schema in list(schemas.items()):
-        if isinstance(schema, dict) and set(schema) == {"$ref"} and schema["$ref"].startswith("./openapi-v40-n12.yaml#"):
+        if isinstance(schema, dict) and set(schema) == {"$ref"} and schema["$ref"].startswith(("./openapi-v40-n12.yaml#", "./openapi-v41-n08.yaml#")):
             schemas[name] = canonicalize(local_target(schema["$ref"]))
-    projections = schemas["V40Projection"]["$defs"]
-    for name, schema in list(projections.items()):
-        projections[name] = canonicalize(local_target(schema["$ref"]))
+    for projection_name in ("V40Projection", "V41Projection"):
+        projections = schemas[projection_name]["$defs"]
+        for name, schema in list(projections.items()):
+            projections[name] = canonicalize(local_target(schema["$ref"]))
 
     # A bundle must not retain an external reference, including remote URLs.
     seen, pending = set(), [document]

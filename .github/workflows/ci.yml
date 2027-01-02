@@ -660,6 +660,10 @@ jobs:
         env:
           ADOPS_N12_PAGE_PAIRS_UI_SMOKE: fixture
         run: python scripts/browser_smoke_s6ar_retained_gsc_encoded_zero_page_pairs.py
+      - name: S6as retained SERP organic candidates through local API (synthetic fixture only)
+        env:
+          ADOPS_N08_ORGANIC_CANDIDATES_UI_SMOKE: fixture
+        run: python scripts/browser_smoke_s6as_retained_serp_organic_candidates.py
       - name: S6f local stored GEO sample browser fixture (no provider traffic)
         env:
           ADOPS_GEO_SAMPLE_UI_MOCK: fixture

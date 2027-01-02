@@ -261,7 +261,7 @@ with sync_playwright() as pw:
         assert bad_body.status==400;assert_no_store(bad_body)
         foreign=page.request.get(base+corpus_commit+"/"+first_id,headers={**headers,"X-Workspace-Id":str(uuid.uuid4())},max_redirects=0,timeout=20000)
         assert foreign.status in (403,404)
-        assert read("/api/v1/catalog/versions/current/evaluation-paths/v2")["supportedEvaluationPathCount"]==114
+        assert read("/api/v1/catalog/versions/current/evaluation-paths/v2")["supportedEvaluationPathCount"]==115
         assert read("/api/v1/catalog/versions/current/evaluation-paths")["supportedEvaluationPathCount"]==62
         viewer=True;reopen()
         expect(corpus.get_by_role("button",name="Открыть корпус SERP "+second_id,exact=True)).to_be_visible(timeout=20000)
