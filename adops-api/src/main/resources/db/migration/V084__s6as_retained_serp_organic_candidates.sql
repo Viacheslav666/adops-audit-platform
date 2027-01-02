@@ -503,6 +503,10 @@ BEGIN
  IF p.evaluator_revision='stored-import-evaluator-v41' THEN
   v084_rev:=s6as_prior_revision(p);v084_rules:=s6as_residual_rules(p.evaluator_revision,p.rule_ids);
   v084_sources:=s6as_residual_sources(p.evaluator_revision,p.rule_ids,p.sources);
+  -- Only pure immutable nested selector calls consume p in this helper.
+  -- The complete original V41 selector and projection succeeded above;
+  -- reuse that projected value locally, never the persisted plan/proof.
+  p.evaluator_revision:=v084_rev;p.rule_ids:=v084_rules;p.sources:=v084_sources;
  ELSE v084_rev:=p.evaluator_revision;v084_rules:=p.rule_ids;v084_sources:=p.sources;END IF;
  v083_rev:=s6ar_prior_revision(p);
  IF v083_rev IS DISTINCT FROM 'stored-import-evaluator-v39' THEN RETURN v083_rev;END IF;
@@ -613,6 +617,10 @@ BEGIN
  IF p.evaluator_revision='stored-import-evaluator-v41' THEN
   v084_rev:=s6as_prior_revision(p);v084_rules:=s6as_residual_rules(p.evaluator_revision,p.rule_ids);
   v084_sources:=s6as_residual_sources(p.evaluator_revision,p.rule_ids,p.sources);
+  -- Only pure immutable nested selector calls consume p in this helper.
+  -- The complete original V41 selector and projection succeeded above;
+  -- reuse that projected value locally, never the persisted plan/proof.
+  p.evaluator_revision:=v084_rev;p.rule_ids:=v084_rules;p.sources:=v084_sources;
  ELSE v084_rev:=p.evaluator_revision;v084_rules:=p.rule_ids;v084_sources:=p.sources;END IF;
  IF v084_rev='stored-import-evaluator-v40' THEN
   v083_rev:=s6ar_prior_revision(p);v083_rules:=s6ar_residual_rules(v084_rev,v084_rules);
@@ -775,6 +783,10 @@ BEGIN
  IF p.evaluator_revision='stored-import-evaluator-v41' THEN
   v084_rev:=s6as_prior_revision(p);v084_rules:=s6as_residual_rules(p.evaluator_revision,p.rule_ids);
   v084_sources:=s6as_residual_sources(p.evaluator_revision,p.rule_ids,p.sources);
+  -- Only pure immutable nested selector calls consume p in this helper.
+  -- The complete original V41 selector and projection succeeded above;
+  -- reuse that projected value locally, never the persisted plan/proof.
+  p.evaluator_revision:=v084_rev;p.rule_ids:=v084_rules;p.sources:=v084_sources;
  ELSE v084_rev:=p.evaluator_revision;v084_rules:=p.rule_ids;v084_sources:=p.sources;END IF;
  IF v084_rev='stored-import-evaluator-v40' THEN
   v083_rev:=s6ar_prior_revision(p);v083_rules:=s6ar_residual_rules(v084_rev,v084_rules);
@@ -873,6 +885,10 @@ BEGIN
  IF p.evaluator_revision='stored-import-evaluator-v41' THEN
   v084_rev:=s6as_prior_revision(p);v084_rules:=s6as_residual_rules(p.evaluator_revision,p.rule_ids);
   v084_sources:=s6as_residual_sources(p.evaluator_revision,p.rule_ids,p.sources);
+  -- Only pure immutable nested selector calls consume p in this helper.
+  -- The complete original V41 selector and projection succeeded above;
+  -- reuse that projected value locally, never the persisted plan/proof.
+  p.evaluator_revision:=v084_rev;p.rule_ids:=v084_rules;p.sources:=v084_sources;
  ELSE v084_rev:=p.evaluator_revision;v084_rules:=p.rule_ids;v084_sources:=p.sources;END IF;
  IF v084_rev='stored-import-evaluator-v40' THEN
   v083_rev:=s6ar_prior_revision(p);v083_rules:=s6ar_residual_rules(v084_rev,v084_rules);
@@ -1025,6 +1041,10 @@ BEGIN
  IF p.evaluator_revision='stored-import-evaluator-v41' THEN
   v084_rev:=s6as_prior_revision(p);v084_rules:=s6as_residual_rules(p.evaluator_revision,p.rule_ids);
   v084_sources:=s6as_residual_sources(p.evaluator_revision,p.rule_ids,p.sources);
+  -- Only pure immutable nested selector calls consume p in this helper.
+  -- The complete original V41 selector and projection succeeded above;
+  -- reuse that projected value locally, never the persisted plan/proof.
+  p.evaluator_revision:=v084_rev;p.rule_ids:=v084_rules;p.sources:=v084_sources;
  ELSE v084_rev:=p.evaluator_revision;v084_rules:=p.rule_ids;v084_sources:=p.sources;END IF;
  IF v084_rev='stored-import-evaluator-v40' THEN
   v083_rev:=s6ar_prior_revision(p);v083_rules:=s6ar_residual_rules(v084_rev,v084_rules);
@@ -1083,6 +1103,10 @@ BEGIN
  IF p.evaluator_revision='stored-import-evaluator-v41' THEN
   v084_rev:=s6as_prior_revision(p);v084_rules:=s6as_residual_rules(p.evaluator_revision,p.rule_ids);
   v084_sources:=s6as_residual_sources(p.evaluator_revision,p.rule_ids,p.sources);
+  -- Only pure immutable nested selector calls consume p in this helper.
+  -- The complete original V41 selector and projection succeeded above;
+  -- reuse that projected value locally, never the persisted plan/proof.
+  p.evaluator_revision:=v084_rev;p.rule_ids:=v084_rules;p.sources:=v084_sources;
  ELSE v084_rev:=p.evaluator_revision;v084_rules:=p.rule_ids;v084_sources:=p.sources;END IF;
  IF v084_rev='stored-import-evaluator-v40' THEN
   v083_rev:=s6ar_prior_revision(p);v083_rules:=s6ar_residual_rules(v084_rev,v084_rules);
@@ -1151,6 +1175,10 @@ BEGIN
  IF p.evaluator_revision='stored-import-evaluator-v41' THEN
   v084_rev:=s6as_prior_revision(p);v084_rules:=s6as_residual_rules(p.evaluator_revision,p.rule_ids);
   v084_sources:=s6as_residual_sources(p.evaluator_revision,p.rule_ids,p.sources);
+  -- Only pure immutable nested selector calls consume p in this helper.
+  -- The complete original V41 selector and projection succeeded above;
+  -- reuse that projected value locally, never the persisted plan/proof.
+  p.evaluator_revision:=v084_rev;p.rule_ids:=v084_rules;p.sources:=v084_sources;
  ELSE v084_rev:=p.evaluator_revision;v084_rules:=p.rule_ids;v084_sources:=p.sources;END IF;
  IF v084_rev='stored-import-evaluator-v40' THEN
   v083_rev:=s6ar_prior_revision(p);v083_rules:=s6ar_residual_rules(v084_rev,v084_rules);

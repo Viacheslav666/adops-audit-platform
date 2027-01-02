@@ -1114,7 +1114,7 @@ class StagingDatabaseRolesPostgresTest {
         assertFalse(runtime.queryForObject("SELECT pg_has_role(current_user,'adops_owner','MEMBER')",Boolean.class));assertFalse(runtime.queryForObject("SELECT has_schema_privilege(current_user,'public','CREATE') OR has_database_privilege(current_user,current_database(),'CREATE,TEMP')",Boolean.class));
         assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles r ON r.oid=c.relowner WHERE n.nspname='public' AND c.relkind='r' AND r.rolname<>'adops_owner'",Integer.class));
         assertEquals(0,runtime.queryForObject("SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname ~ '^s[1236]_' AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)",Integer.class));assertEquals(83,runtime.queryForObject("SELECT count(*)::int FROM flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class));
-        assertEquals(java.util.stream.IntStream.rangeClosed(1,83).filter(v->v!=14).boxed().toList(),runtime.queryForList("SELECT CAST(version AS int) FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY CAST(version AS int)",Integer.class));
+        assertEquals(java.util.stream.IntStream.rangeClosed(1,84).filter(v->v!=14).boxed().toList(),runtime.queryForList("SELECT CAST(version AS int) FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY CAST(version AS int)",Integer.class));
         for(String sql:List.of("CREATE TABLE public.forbidden(id int)","CREATE TEMP TABLE forbidden(id int)","CREATE SCHEMA forbidden","CREATE ROLE forbidden","SET ROLE adops_owner","ALTER TABLE s1_workspace DISABLE ROW LEVEL SECURITY","TRUNCATE s1_workspace","DELETE FROM catalog_rule","INSERT INTO catalog_version(version,source_sha256,rule_count) VALUES('bad','"+HASH+"',184)"))assertThrows(DataAccessException.class,()->runtime.execute(sql),sql);
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("INSERT INTO s1_member(workspace_id,principal,role) VALUES(?,?,'OWNER')",ws1,"oidc:"+HASH)));
         assertThrows(DataAccessException.class,()->in(ws1,()->runtime.update("UPDATE s1_member SET role='OWNER' WHERE principal=?",principal)));
@@ -1883,9 +1883,9 @@ class StagingDatabaseRolesPostgresTest {
                 try{assertEquals("READ_DESCRIPTOR_STALE",assertThrows(GscReadRepository.Problem.class,()->worker.verify(binding)).code());}
                 finally{owner.update("UPDATE flyway_schema_history SET success=true WHERE version='083'");}
                 worker.verify(binding);
-                owner.update("INSERT INTO flyway_schema_history(installed_rank,version,description,type,script,checksum,installed_by,installed_on,execution_time,success) SELECT installed_rank+1000,'084',description,type,script,checksum,installed_by,installed_on,execution_time,true FROM flyway_schema_history WHERE version='083'");
+                owner.update("INSERT INTO flyway_schema_history(installed_rank,version,description,type,script,checksum,installed_by,installed_on,execution_time,success) SELECT installed_rank+1000,'999',description,type,script,checksum,installed_by,installed_on,execution_time,true FROM flyway_schema_history WHERE version='083'");
                 try{assertEquals("READ_DESCRIPTOR_STALE",assertThrows(GscReadRepository.Problem.class,()->worker.verify(binding)).code());}
-                finally{owner.update("DELETE FROM flyway_schema_history WHERE version='084'");}
+                finally{owner.update("DELETE FROM flyway_schema_history WHERE version='999'");}
                 worker.verify(binding);
                 var c=worker.claim(binding,property).orElseThrow();assertEquals(jid,c.jobId());assertTrue(worker.claim(binding,property).isEmpty());
                 assertThrows(GscReadRepository.Problem.class,()->worker.preDial(c,new GscReadModels.Intent(UUID.randomUUID(),0)));
